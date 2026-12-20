@@ -169,8 +169,11 @@ export interface OpenCodePilotInfo {
   experimental: true;
   tierAlias: OpenCodePilotTierAlias | null;
   modelSlug: string | null;
+  maxOutputTokens: number;
   baseUrl: string;
   warning: string;
+  billingNotice: string;
+  cancellationNotice: string;
 }
 
 export interface OpenCodeCredentialView {

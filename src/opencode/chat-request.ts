@@ -2,8 +2,6 @@ import { badRequest } from '../lib/errors.ts';
 
 const MAX_MESSAGES = 200;
 const MAX_TOOLS = 64;
-const MAX_OUTPUT_TOKENS = 65_536;
-const DEFAULT_OUTPUT_TOKEN_RESERVE = 4_096;
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ROUTING_FIELDS = new Set(['models', 'provider', 'route', 'transforms', 'plugins', 'fallback', 'fallbacks']);
 const ALLOWED_FIELDS = new Set([
@@ -60,6 +58,16 @@ function validateNumberInRange(value: unknown, field: string, min: number, max: 
 function validatePositiveInteger(value: unknown, field: string, max: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
     throw badRequest('invalid_parameter', `${field} must be a whole number between 1 and ${max}.`);
+  }
+  return value;
+}
+
+function validateOutputCap(value: unknown, field: string, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw badRequest('invalid_parameter', `${field} must be a positive whole number.`);
+  }
+  if (value > max) {
+    throw badRequest('output_cap_exceeded', `${field} must be at most ${max} tokens.`);
   }
   return value;
 }
@@ -203,7 +211,7 @@ function validateStop(value: unknown): string | string[] {
 
 export function buildOpenCodeChatRequest(
   body: unknown,
-  pilot: { tierAlias: string; modelSlug: string },
+  pilot: { tierAlias: string; modelSlug: string; maxOutputTokens: number },
 ): SanitizedChatRequest {
   const input = requireRecord(body, 'Request body');
   for (const key of Object.keys(input)) {
@@ -242,15 +250,22 @@ export function buildOpenCodeChatRequest(
   if (input.stream_options !== undefined) upstreamBody.stream_options = validateStreamOptions(input.stream_options);
   if (input.temperature !== undefined) upstreamBody.temperature = validateNumberInRange(input.temperature, 'temperature', 0, 2);
   if (input.top_p !== undefined) upstreamBody.top_p = validateNumberInRange(input.top_p, 'top_p', 0, 1);
-  if (input.max_tokens !== undefined) {
-    upstreamBody.max_tokens = validatePositiveInteger(input.max_tokens, 'max_tokens', MAX_OUTPUT_TOKENS);
+  if (input.max_tokens !== undefined && input.max_completion_tokens !== undefined) {
+    throw badRequest(
+      'conflicting_output_caps',
+      'Send only one of max_tokens or max_completion_tokens; conflicting output caps are rejected.',
+    );
   }
-  if (input.max_completion_tokens !== undefined) {
-    upstreamBody.max_completion_tokens = validatePositiveInteger(
+  if (input.max_tokens !== undefined) {
+    upstreamBody.max_tokens = validateOutputCap(input.max_tokens, 'max_tokens', pilot.maxOutputTokens);
+  } else if (input.max_completion_tokens !== undefined) {
+    upstreamBody.max_completion_tokens = validateOutputCap(
       input.max_completion_tokens,
       'max_completion_tokens',
-      MAX_OUTPUT_TOKENS,
+      pilot.maxOutputTokens,
     );
+  } else {
+    upstreamBody.max_tokens = pilot.maxOutputTokens;
   }
   if (input.stop !== undefined) upstreamBody.stop = validateStop(input.stop);
   if (input.presence_penalty !== undefined) {
@@ -289,9 +304,7 @@ export function buildOpenCodeChatRequest(
   const outputReserve =
     typeof upstreamBody.max_tokens === 'number'
       ? upstreamBody.max_tokens
-      : typeof upstreamBody.max_completion_tokens === 'number'
-        ? upstreamBody.max_completion_tokens
-        : DEFAULT_OUTPUT_TOKEN_RESERVE;
+      : (upstreamBody.max_completion_tokens as number);
   const estimatedTokens = Math.max(1, Math.ceil(JSON.stringify(upstreamBody).length / 4) + outputReserve);
   return { upstreamBody, stream, estimatedTokens };
 }

@@ -16,8 +16,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const MAX_REPORTED_TOKENS = 1_000_000_000;
+
 function tokenCount(value: unknown): number | null {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_REPORTED_TOKENS
+    ? value
+    : null;
 }
 
 function extractUsage(value: unknown): ProviderUsage | null {

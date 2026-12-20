@@ -7,7 +7,13 @@ import { requireTrimmedString } from '../lib/validate.ts';
 import { recordAudit } from './audit.ts';
 
 export const OPENCODE_PILOT_EXPERIMENTAL_WARNING =
-  'Experimental self-hosted pilot. OpenRouter and model provider terms may not authorize proxying access through another service. Confirm the terms for your connection and model before enabling it. Family Gateway uses only your own active OpenRouter API key, never shares allowances, never uses subscriptions, and never falls back to another model or connection.';
+  'Experimental self-hosted pilot. OpenRouter and model provider terms may not authorize proxying access through another service. Confirm the terms for your connection and model before enabling it. Family Gateway uses only your own active OpenRouter API key, never shares allowances, never uses subscriptions, and never falls back to another model or connection. Your own OpenRouter account can incur charges for these calls; Family Gateway provides no spending limit or billing guarantee.';
+
+export const OPENCODE_PILOT_BILLING_NOTICE =
+  'Calls use your own OpenRouter API key and can incur charges on your account. The output cap is a requested provider parameter, not a spending limit or bill guarantee; provider billing and model behavior are authoritative.';
+
+export const OPENCODE_PILOT_CANCELLATION_NOTICE =
+  'Cancellation is best effort. Revoking a credential, disconnecting the provider, or closing the client aborts active upstream requests where Family Gateway can. Tokens, generation, or charges OpenRouter or the model provider already incurred cannot be undone.';
 
 const OPENCODE_TOKEN_PREFIX = 'fgw_oc_';
 const OPENCODE_TOKEN_PREFIX_LENGTH = OPENCODE_TOKEN_PREFIX.length + 6;
@@ -17,8 +23,11 @@ export interface OpenCodePilotInfo {
   experimental: true;
   tierAlias: OpenCodePilotTierAlias | null;
   modelSlug: string | null;
+  maxOutputTokens: number;
   baseUrl: string;
   warning: string;
+  billingNotice: string;
+  cancellationNotice: string;
 }
 
 export interface OpenCodeCredentialView {
@@ -100,8 +109,11 @@ export function opencodePilotInfo(config: Config): OpenCodePilotInfo {
     experimental: true,
     tierAlias: config.opencodePilot.tierAlias,
     modelSlug: config.opencodePilot.modelSlug,
+    maxOutputTokens: config.opencodePilot.maxOutputTokens,
     baseUrl: `${config.appBaseUrl}/api/tools/opencode/v1`,
     warning: OPENCODE_PILOT_EXPERIMENTAL_WARNING,
+    billingNotice: OPENCODE_PILOT_BILLING_NOTICE,
+    cancellationNotice: OPENCODE_PILOT_CANCELLATION_NOTICE,
   };
 }
 

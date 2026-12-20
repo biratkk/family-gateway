@@ -38,6 +38,7 @@ before(async () => {
       OPENCODE_PILOT_ENABLED: 'true',
       OPENCODE_PILOT_TIER_ALIAS: 'standard',
       OPENCODE_PILOT_MODEL_SLUG: PILOT_SLUG,
+      OPENCODE_PILOT_MAX_OUTPUT_TOKENS: '4096',
       OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
       ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
       OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
@@ -170,16 +171,30 @@ test('OpenCode pilot is disabled by default and exposes an explicit experimental
   const status = await ada.request({ method: 'GET', url: '/api/tools/opencode' });
   assert.equal(status.statusCode, 200);
   const body = status.json() as {
-    pilot: { enabled: boolean; experimental: boolean; tierAlias: string; modelSlug: string; baseUrl: string; warning: string };
+    pilot: {
+      enabled: boolean;
+      experimental: boolean;
+      tierAlias: string;
+      modelSlug: string;
+      maxOutputTokens: number;
+      baseUrl: string;
+      warning: string;
+      billingNotice: string;
+      cancellationNotice: string;
+    };
   };
   assert.equal(body.pilot.enabled, true);
   assert.equal(body.pilot.experimental, true);
   assert.equal(body.pilot.tierAlias, 'standard');
   assert.equal(body.pilot.modelSlug, PILOT_SLUG);
+  assert.equal(body.pilot.maxOutputTokens, 4096);
   assert.equal(body.pilot.baseUrl, 'http://localhost:3000/api/tools/opencode/v1');
   assert.match(body.pilot.warning, PILOT_WARNING_PATTERN);
   assert.match(body.pilot.warning, /never shares allowances/);
   assert.match(body.pilot.warning, /never falls back/);
+  assert.match(body.pilot.warning, /can incur charges/);
+  assert.match(body.pilot.billingNotice, /not a spending limit or bill guarantee/);
+  assert.match(body.pilot.cancellationNotice, /charges.*already incurred cannot be undone/);
 
   const signedOut = await harness.app.inject({ method: 'GET', url: '/api/tools/opencode' });
   assert.equal(signedOut.statusCode, 401);
@@ -570,6 +585,7 @@ test('streaming chat completions pass SSE chunks and tool round-trips through an
   const body = upstreamCall.bodyJson as Record<string, unknown>;
   assert.equal(body.model, PILOT_SLUG);
   assert.equal(body.stream, true);
+  assert.equal(body.max_tokens, 4096);
   assert.deepEqual(body.stream_options, { include_usage: true });
   assert.equal(body.parallel_tool_calls, false);
   assert.deepEqual(body.tool_choice, { type: 'function', function: { name: 'read_file' } });
@@ -592,6 +608,65 @@ test('streaming chat completions pass SSE chunks and tool round-trips through an
   const usageText = JSON.stringify(usage);
   assert.ok(!usageText.includes('Stream prompt secret'), 'streamed prompt is not stored');
   assert.ok(!usageText.includes('old file contents'), 'tool result is not stored');
+});
+
+test('output caps are always bounded for upstream calls, conflicts are rejected, and reported usage is validated', async () => {
+  const { connection } = await connectOpenRouter(ada);
+  const issued = await issueCredential(ada, connection.id);
+  upstream.requests.length = 0;
+
+  const omittedCap = await chat(issued.token, {
+    model: 'standard',
+    messages: [{ role: 'user', content: 'no explicit cap' }],
+  });
+  assert.equal(omittedCap.statusCode, 200, omittedCap.body);
+  const firstBody = chatRequests()[0]!.bodyJson as Record<string, unknown>;
+  assert.equal(firstBody.max_tokens, 4096);
+  assert.equal(firstBody.max_completion_tokens, undefined);
+
+  upstream.onChat = () => ({
+    status: 200,
+    body: {
+      id: 'chatcmpl-invalid-usage',
+      object: 'chat.completion',
+      created: 1,
+      model: PILOT_SLUG,
+      choices: [{ index: 0, message: { role: 'assistant', content: 'Reply.' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: -4, completion_tokens: 1.5, total_tokens: 99 },
+    },
+  });
+  const invalidUsage = await chat(issued.token, {
+    model: 'standard',
+    messages: [{ role: 'user', content: 'bad usage' }],
+    max_completion_tokens: 100,
+  });
+  assert.equal(invalidUsage.statusCode, 200, invalidUsage.body);
+  const secondBody = chatRequests()[1]!.bodyJson as Record<string, unknown>;
+  assert.equal(secondBody.max_completion_tokens, 100);
+  assert.equal(secondBody.max_tokens, undefined);
+  const usage = latestUsageEvent(issued.credential.id)!;
+  assert.equal(usage.prompt_tokens, null);
+  assert.equal(usage.completion_tokens, null);
+  assert.equal(usage.cost_source, 'gateway_estimate');
+  assert.equal(usage.status, 'completed');
+
+  upstream.requests.length = 0;
+  const conflicting = await chat(issued.token, {
+    model: 'standard',
+    messages: [{ role: 'user', content: 'hi' }],
+    max_tokens: 100,
+    max_completion_tokens: 100,
+  });
+  assert.equal(conflicting.statusCode, 400);
+  assert.equal((conflicting.json() as { error: { code: string } }).error.code, 'conflicting_output_caps');
+  const overCap = await chat(issued.token, {
+    model: 'standard',
+    messages: [{ role: 'user', content: 'hi' }],
+    max_tokens: 4097,
+  });
+  assert.equal(overCap.statusCode, 400);
+  assert.equal((overCap.json() as { error: { code: string } }).error.code, 'output_cap_exceeded');
+  assert.equal(chatRequests().length, 0, 'rejected caps never reach OpenRouter');
 });
 
 test('upstream errors are mapped safely without echoing provider bodies or falling back', async () => {

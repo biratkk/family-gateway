@@ -23,6 +23,7 @@ export interface OpenCodePilotConfig {
   enabled: boolean;
   tierAlias: OpenCodePilotTierAlias | null;
   modelSlug: string | null;
+  maxOutputTokens: number;
 }
 
 export interface RateLimitConfig {
@@ -92,10 +93,14 @@ function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: s
 
 const OPENCODE_TIER_ALIASES: readonly OpenCodePilotTierAlias[] = ['quick', 'standard', 'deep'];
 const OPENCODE_MODEL_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const DEFAULT_OPENCODE_MAX_OUTPUT_TOKENS = 32_768;
+const MAX_OPENCODE_MAX_OUTPUT_TOKENS = 131_072;
 
 function parseOpenCodePilotConfig(env: NodeJS.ProcessEnv): OpenCodePilotConfig {
   const enabled = parseBool(env.OPENCODE_PILOT_ENABLED, false);
-  if (!enabled) return { enabled: false, tierAlias: null, modelSlug: null };
+  if (!enabled) {
+    return { enabled: false, tierAlias: null, modelSlug: null, maxOutputTokens: DEFAULT_OPENCODE_MAX_OUTPUT_TOKENS };
+  }
   const tierAlias = (env.OPENCODE_PILOT_TIER_ALIAS ?? '').trim().toLowerCase() as OpenCodePilotTierAlias;
   if (!OPENCODE_TIER_ALIASES.includes(tierAlias)) {
     throw new ConfigError('OPENCODE_PILOT_TIER_ALIAS must be quick, standard, or deep when OPENCODE_PILOT_ENABLED=true.');
@@ -110,7 +115,17 @@ function parseOpenCodePilotConfig(env: NodeJS.ProcessEnv): OpenCodePilotConfig {
       'OPENCODE_PILOT_MODEL_SLUG must be one fixed OpenRouter model slug (vendor/model) that you have verified against the provider and model terms. Routing aliases such as openrouter/auto are not allowed.',
     );
   }
-  return { enabled: true, tierAlias, modelSlug };
+  const maxOutputTokens = parsePositiveInt(
+    'OPENCODE_PILOT_MAX_OUTPUT_TOKENS',
+    env.OPENCODE_PILOT_MAX_OUTPUT_TOKENS,
+    DEFAULT_OPENCODE_MAX_OUTPUT_TOKENS,
+  );
+  if (maxOutputTokens > MAX_OPENCODE_MAX_OUTPUT_TOKENS) {
+    throw new ConfigError(
+      `OPENCODE_PILOT_MAX_OUTPUT_TOKENS must be at most ${MAX_OPENCODE_MAX_OUTPUT_TOKENS} tokens.`,
+    );
+  }
+  return { enabled: true, tierAlias, modelSlug, maxOutputTokens };
 }
 
 function parseEncryptionKey(raw: string | undefined): Buffer {

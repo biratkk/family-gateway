@@ -77,6 +77,7 @@ export function registerOpenCodeRoutes(app: FastifyInstance, ctx: AppContext): v
     const sanitized = buildOpenCodeChatRequest(request.body, {
       tierAlias: caller.tierAlias,
       modelSlug: caller.modelSlug,
+      maxOutputTokens: ctx.config.opencodePilot.maxOutputTokens,
     });
     const tokens = ctx.rateLimiter.consume(
       `opencode-tokens:${caller.userId}`,
