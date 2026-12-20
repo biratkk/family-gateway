@@ -41,6 +41,8 @@ modern-minimal (ledger console)
 ## Shape and depth
 - Every UI surface and control uses a consistent 4px corner radius: frames, panels, cards, navigation links, buttons, inputs, badges, menus and progress meters. Semantic status dots (and the signature eyebrow/status chip dots) stay circular.
 - Depth comes from the near-white canvas, white panels and 1px hairlines. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
+- Logged-in pages keep white panels, ledger outlines, status alerts, focus rings and 4px corners meaningful; form fields, empty states, and disclosure notes sit directly on the canvas without extra grey boxes or dashed frames.
+- Group activity is a semantic table with Time, Actor, Event and Details columns that stacks with visible field labels on narrow screens. Member rows are compact roster rows: blue initial, name with quiet `(you)` marker, email below, and a quiet role badge above the joined date on the right, moving below the email on narrow screens.
 - No gradients, glows, colored shadows, blobs or decorative left-edge borders. All borders are 1px and consistent on all sides.
 - Touch targets: header controls (brand, navigation links, Sign in, Sign out, mobile menu), footer brand and links, primary/secondary landing actions, and provider documentation links are at least 44px in both width and height at every viewport.
 
@@ -58,6 +60,7 @@ modern-minimal (ledger console)
 - Landing product moments use only real existing statuses (provider readiness, request flow, capability availability, OpenCode pilot availability). No fake metrics, fake screenshots or invented features.
 - Gating stays explicit: sharing is off for every launch provider, OpenCode is an opt-in experimental pilot off by default and unavailable on PostgreSQL, and T3Code and Pi are unavailable.
 - Detailed security and reporting disclosures live on the Providers page (key secrecy, media-neutral disconnect cleanup caveat, OpenRouter estimate/calculated/unknown labels), the Coding tools page (pilot billing, cap, revocation and scope limits), and the Group and dashboard privacy copy.
+- Dashboard usage window badges show only real provider data: estimated resets derived from a reported cadence are labelled estimated, weekly limits are labelled provider-reported, and missing values say `Not available` or `Unknown` rather than inventing reset times or limits.
 - Analytics render only from real loaded values. The allowance meter renders only when the provider reported a positive limit and spend; raw over-limit percentages stay unclamped in text while only the visual bar clamps. Missing spend and unknown limits stay labelled unknown.
 - Zero limits never render a meter or produce non-finite values.
 

@@ -136,7 +136,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
 
     for (const expected of [
       'Sharing readiness',
-      'Read-only. Nothing here creates a request or changes a balance.',
+      'Read-only; nothing here creates a request or changes a balance.',
       'No request can be sent from this group yet.',
       'Approval, reservation, and balance changes remain gated',
       'Anthropic',
@@ -150,7 +150,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
       'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',
       'Usage tracking only',
       'Track OpenRouter usage',
-      'Usage tracking does not enable sharing.',
+      'usage tracking does not enable sharing',
     ]) {
       assert.ok(readinessText.includes(expected), `readiness view should include: ${expected} (got: ${readinessText})`);
     }

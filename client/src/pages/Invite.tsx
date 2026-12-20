@@ -127,8 +127,8 @@ export function InvitePage() {
           {reason === 'signed_out' && invitation.status === 'pending' ? (
             <>
               <p className="small">
-                Sign in with the Google account for <strong>{invitation.email}</strong> to accept. The invitation is tied
-                to that email address and can only be used once.
+                Sign in with the Google account for <strong>{invitation.email}</strong> to accept; this invitation is
+                tied to that email address and works once.
               </p>
               <div className="btn-row">
                 <Button asChild>
@@ -142,7 +142,7 @@ export function InvitePage() {
             <>
               <Alert className={WARN_ALERT_CLASS}>
                 This invitation was sent to <strong>{invitation.email}</strong>, but you are signed in as{' '}
-                <strong>{session.user.email}</strong>. Nothing was changed.
+                <strong>{session.user.email}</strong>; nothing was changed.
               </Alert>
               <div className="btn-row">
                 <Button
@@ -185,8 +185,8 @@ export function InvitePage() {
           {canAccept && signedIn ? (
             <>
               <p className="small">
-                Accepting adds you to <strong>{invitation.groupName}</strong>. Group members can see each other’s names
-                and requests inside the group. Allowance sharing stays off until a provider is verified for it.
+                Accepting adds you to <strong>{invitation.groupName}</strong>; members can see each other’s names and
+                requests, and allowance sharing stays off until a provider is verified for it.
               </p>
               <div className="btn-row">
                 <Button type="button" onClick={accept} disabled={busy} aria-busy={busy}>

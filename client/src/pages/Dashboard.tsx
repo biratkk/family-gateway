@@ -14,7 +14,7 @@ import {
   replaceConnection,
   type RefreshedConnection,
 } from '../lib/connections.ts';
-import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
+import { formatDateTime, formatUsd, formatResetTime } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, type BadgeStyle } from '../lib/ui.ts';
 import type {
   ConnectionView,
@@ -105,13 +105,49 @@ function reportedAllowance(connection: ConnectionView): ReportedAllowance | null
   };
 }
 
-function AllowanceOverview({
-  activeConnections,
-  resetsLabel,
-}: {
-  activeConnections: ConnectionView[];
-  resetsLabel: string;
-}) {
+function usageWindowBadges(activeConnections: ConnectionView[]): { daily: string; weekly: string } {
+  const tracking = activeConnections.filter((connection) => connection.tracking.capability === 'supported');
+  const reported = tracking.filter((connection) => connection.usage.providerLimitKnown);
+  const daily = reported.filter((connection) => connection.usage.resetCadence === 'daily');
+  const weekly = reported.filter(
+    (connection) => connection.usage.resetCadence === 'weekly' && connection.usage.limitUnits !== null,
+  );
+
+  let dailyLabel = 'Not available';
+  if (daily.length > 0) {
+    if (daily.some((connection) => !connection.usage.resetsAt)) {
+      dailyLabel = 'Reset time unknown';
+    } else {
+      const resetTimes = new Set(daily.map((connection) => connection.usage.resetsAt));
+      if (resetTimes.size > 1) {
+        dailyLabel = 'Resets vary by connection';
+      } else {
+        const resetAt = daily[0]?.usage.resetsAt ?? null;
+        const estimated = daily.some((connection) => connection.usage.resetTimeEstimated);
+        dailyLabel = resetAt
+          ? `${estimated ? 'Estimated reset' : 'Resets'} ${formatDateTime(resetAt)}`
+          : 'Reset time unknown';
+      }
+    }
+  }
+
+  let weeklyLabel = 'Not available';
+  if (weekly.length > 0) {
+    const limits = new Set(weekly.map((connection) => connection.usage.limitUnits));
+    if (limits.size === 1) {
+      const limit = weekly[0]?.usage.limitUnits ?? null;
+      weeklyLabel = limit !== null ? `${formatUsd(limit)} provider-reported` : 'Unknown';
+    } else {
+      weeklyLabel = 'Reported limits vary by connection';
+    }
+  } else if (tracking.length > 0) {
+    weeklyLabel = 'Unknown';
+  }
+
+  return { daily: dailyLabel, weekly: weeklyLabel };
+}
+
+function AllowanceOverview({ activeConnections }: { activeConnections: ConnectionView[] }) {
   const rows = activeConnections.flatMap((connection) => {
     const row = reportedAllowance(connection);
     return row ? [row] : [];
@@ -129,7 +165,6 @@ function AllowanceOverview({
             Provider-reported limits only. An unknown limit is never shown as a confirmed balance.
           </p>
         </div>
-        <span className="overview-meta">Window resets {resetsLabel}</span>
       </div>
 
       {rows.length === 0 ? (
@@ -362,7 +397,7 @@ export function DashboardPage() {
   const ownedGroups = data.groups.filter((group) => group.role === 'owner').length;
   const disconnectedCount = data.connections.length - activeConnections.length;
   const pendingTotal = incomingPending.length + outgoingPending.length;
-  const resetsLabel = windowResetLabel();
+  const windowStatus = usageWindowBadges(activeConnections);
 
   const stats = [
     {
@@ -391,10 +426,11 @@ export function DashboardPage() {
     <>
       <header className="page-head">
         <h1 className="page-title">Your ledger</h1>
-        <p className="page-lede">
-          Your groups, provider connections, requests, and notifications in one place. The current usage window resets{' '}
-          {windowResetLabel()}.
-        </p>
+        <p className="page-lede">Your groups, provider connections, requests, and notifications in one place.</p>
+        <div className="dashboard-windows" role="group" aria-label="Usage windows">
+          <Badge variant="outline">Daily usage window: {windowStatus.daily}</Badge>
+          <Badge variant="outline">Weekly window limit: {windowStatus.weekly}</Badge>
+        </div>
       </header>
 
       <Alert className={WARN_ALERT_CLASS} role="status">
@@ -427,7 +463,7 @@ export function DashboardPage() {
       ) : null}
 
       <section className="overview-grid mt-5" aria-label="Ledger overview">
-        <AllowanceOverview activeConnections={activeConnections} resetsLabel={resetsLabel} />
+        <AllowanceOverview activeConnections={activeConnections} />
         <section className="stat-stack" aria-label="At a glance">
           {stats.map((stat) => (
             <div className="stat-card" key={stat.label}>
@@ -446,8 +482,8 @@ export function DashboardPage() {
               Groups
             </h2>
             <p className="section-lede">
-              Only its current members can see the group and its activity. Requests are visible only to current members
-              who sent or received them, and the owner can invite, revoke, or remove people.
+              Only current members can see the group and its activity, and only members who sent or received a request
+              can see it; the owner can invite, revoke, or remove people.
             </p>
           </div>
         </div>
@@ -512,9 +548,8 @@ export function DashboardPage() {
           Requests
         </h2>
         <p className="section-lede">
-          A request asks for a percentage of another member’s total allowance for the current window. Nothing moves
-          until the recipient approves, and nothing can be sent while sharing is gated. Only requests involving you in
-          groups you currently belong to appear here.
+          Requests ask for a percentage of another member’s allowance for the current window; nothing moves without
+          approval, sharing stays gated, and only requests involving you appear.
         </p>
 
         {incomingPending.length > 0 ? (
@@ -589,10 +624,7 @@ export function DashboardPage() {
         ) : null}
 
         {data.requests.length === 0 ? (
-          <p className="empty-note">
-            No requests involving you yet. Open a group to see why sharing is unavailable for each provider. Requests
-            can be sent only after a provider verifies a supported sharing mechanism.
-          </p>
+          <p className="empty-note">No requests involving you yet.</p>
         ) : (
           <div className="ledger">
             {[...incomingPending, ...outgoingPending, ...history].map((request) => (
@@ -630,8 +662,8 @@ export function DashboardPage() {
               Provider allowances
             </h2>
             <p className="section-lede">
-              Limits appear only when the provider reports them. An unknown limit is never shown as a confirmed balance,
-              and any limit set by Family Gateway would be labelled a gateway limit.
+              Limits appear only when the provider reports them; an unknown limit is never shown as a balance, and any
+              gateway-set limit would be labelled a gateway limit.
             </p>
           </div>
           <Button asChild variant="outline" size="sm">
@@ -641,8 +673,8 @@ export function DashboardPage() {
 
         {activeConnections.length === 0 ? (
           <p className="empty-note">
-            No active provider connections. Connect an OpenRouter key to see tracked spend and any provider-reported
-            limit, or verify an Anthropic or OpenAI key. Nothing is shown as a balance until the provider reports one.
+            No active provider connections; connect an OpenRouter key to see provider-reported spend and limits, or
+            verify an Anthropic or OpenAI key.
           </p>
         ) : (
           <div className="ledger">
@@ -722,8 +754,7 @@ export function DashboardPage() {
               ) : null}
             </h2>
             <p className="section-lede">
-              Invitations, group changes, and request decisions that involve you. Notifications are private to your
-              account.
+              Invitations, group changes, and request decisions that involve you appear here, private to your account.
             </p>
           </div>
           {data.unreadCount > 0 ? (
@@ -742,7 +773,7 @@ export function DashboardPage() {
 
         {data.notifications.length === 0 ? (
           <p className="empty-note">
-            No notifications yet. Accept an invitation or join a group and updates will appear here.
+            No notifications yet — accept an invitation or join a group and updates will appear here.
           </p>
         ) : (
           <ul className="ledger list-none p-0">

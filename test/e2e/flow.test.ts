@@ -1329,7 +1329,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
     'Sharing readiness',
     'No request can be sent from this group yet.',
     'Approval, reservation, and balance changes remain gated',
-    'Nothing on this page creates a request or changes a balance.',
+    'Read-only; nothing here creates a request or changes a balance.',
     'Anthropic',
     'Sharing not supported',
     'Claude Pro and Max subscriptions cannot be shared between accounts',
@@ -1340,7 +1340,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
     'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',
     'Usage tracking only',
     'Track OpenRouter usage',
-    'Usage tracking does not enable sharing.',
+    'usage tracking does not enable sharing',
   ]) {
     assert.ok(readinessText.includes(expected), `sharing readiness should include: ${expected} (got: ${readinessText})`);
   }
@@ -1548,7 +1548,7 @@ test('request history is visible only to current group members who are parties',
   await theoSection.getByText('No requests involving you in this group yet.').waitFor({ state: 'visible' });
   assert.equal((await theoSection.innerText()).includes(message), false, 'unrelated members cannot see request content');
   const theoActivity = theoPage.page.locator('section[aria-labelledby="activity-title"]');
-  assert.equal((await theoActivity.innerText()).includes('sent an allowance request'), false);
+  assert.equal((await theoActivity.innerText()).toLowerCase().includes('sent an allowance request'), false);
   await theoPage.page.goto(`${server.baseUrl}/app`);
   await theoPage.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
   await theoPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
