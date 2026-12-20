@@ -12,8 +12,24 @@ export async function refreshConnectionSnapshot(
   return result.connection;
 }
 
+export interface RefreshedConnection {
+  version: number;
+  connection: ConnectionView;
+}
+
 export function replaceConnection(connections: ConnectionView[], updated: ConnectionView): ConnectionView[] {
   return connections.map((connection) => (connection.id === updated.id ? updated : connection));
+}
+
+export function mergeLoadedConnections(
+  loaded: ConnectionView[],
+  refreshed: ReadonlyMap<string, RefreshedConnection>,
+  sinceVersion: number,
+): ConnectionView[] {
+  return loaded.map((connection) => {
+    const update = refreshed.get(connection.id);
+    return update && update.version > sinceVersion ? update.connection : connection;
+  });
 }
 
 export function refreshFailureMessage(connection: ConnectionView, error: unknown): string {

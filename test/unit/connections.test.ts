@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ApiError } from '../../client/src/lib/api.ts';
-import { refreshFailureMessage, replaceConnection } from '../../client/src/lib/connections.ts';
+import { mergeLoadedConnections, refreshFailureMessage, replaceConnection } from '../../client/src/lib/connections.ts';
 import type { ConnectionView } from '../../client/src/lib/types.ts';
 
 function connectionView(overrides: Partial<ConnectionView> = {}): ConnectionView {
@@ -59,4 +59,15 @@ test('replaceConnection updates only the matching card', () => {
   const second = connectionView({ id: 'con_2', label: 'Second' });
   const updated = { ...first, label: 'First updated' };
   assert.deepEqual(replaceConnection([first, second], updated), [updated, second]);
+});
+
+test('mergeLoadedConnections keeps refreshes newer than the load', () => {
+  const loaded = connectionView({ id: 'con_1', label: 'Old snapshot' });
+  const other = connectionView({ id: 'con_2', label: 'Other card' });
+  const refreshed = connectionView({ id: 'con_1', label: 'Fresh refresh' });
+  const updates = new Map<string, { version: number; connection: ConnectionView }>([
+    [refreshed.id, { version: 2, connection: refreshed }],
+  ]);
+  assert.deepEqual(mergeLoadedConnections([loaded, other], updates, 1), [refreshed, other]);
+  assert.deepEqual(mergeLoadedConnections([loaded, other], updates, 2), [loaded, other]);
 });

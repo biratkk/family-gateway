@@ -7,7 +7,13 @@ import { Button } from '../components/ui/button.tsx';
 import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
-import { refreshConnectionSnapshot, refreshFailureMessage, replaceConnection } from '../lib/connections.ts';
+import {
+  mergeLoadedConnections,
+  refreshConnectionSnapshot,
+  refreshFailureMessage,
+  replaceConnection,
+  type RefreshedConnection,
+} from '../lib/connections.ts';
 import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, type BadgeStyle } from '../lib/ui.ts';
 import type {
@@ -81,8 +87,13 @@ export function DashboardPage() {
   const [creatingGroup, setCreatingGroup] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [refreshingIds, setRefreshingIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const loadSequence = React.useRef(0);
+  const refreshVersion = React.useRef(0);
+  const refreshedConnections = React.useRef(new Map<string, RefreshedConnection>());
 
   const load = React.useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    const refreshWatermark = refreshVersion.current;
     try {
       const [groupsRes, providersRes, requestsRes, notificationsRes] = await Promise.all([
         apiRequest<{ groups: GroupSummary[] }>('/api/groups'),
@@ -90,19 +101,24 @@ export function DashboardPage() {
         apiRequest<{ requests: RequestSummary[] }>('/api/requests'),
         apiRequest<{ notifications: NotificationRecord[]; unreadCount: number }>('/api/notifications'),
       ]);
+      if (sequence !== loadSequence.current) return;
       setData({
         groups: groupsRes.groups,
         providers: providersRes.providers,
-        connections: providersRes.connections,
+        connections: mergeLoadedConnections(
+          providersRes.connections,
+          refreshedConnections.current,
+          refreshWatermark,
+        ),
         requests: requestsRes.requests,
         notifications: notificationsRes.notifications,
         unreadCount: notificationsRes.unreadCount,
       });
       setLoadError(null);
     } catch (error) {
-      setLoadError(errorMessage(error));
+      if (sequence === loadSequence.current) setLoadError(errorMessage(error));
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, []);
 
@@ -185,6 +201,8 @@ export function DashboardPage() {
     setActionNote(null);
     try {
       const updated = await refreshConnectionSnapshot(connection.id, session.csrfToken);
+      const version = ++refreshVersion.current;
+      refreshedConnections.current.set(updated.id, { version, connection: updated });
       setData((current) =>
         current ? { ...current, connections: replaceConnection(current.connections, updated) } : current,
       );

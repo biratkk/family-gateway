@@ -14,7 +14,13 @@ import {
   SelectValue,
 } from '../components/ui/select.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
-import { refreshConnectionSnapshot, refreshFailureMessage, replaceConnection } from '../lib/connections.ts';
+import {
+  mergeLoadedConnections,
+  refreshConnectionSnapshot,
+  refreshFailureMessage,
+  replaceConnection,
+  type RefreshedConnection,
+} from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
@@ -114,21 +120,27 @@ export function ProvidersPage() {
   const [actionNote, setActionNote] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [refreshingIds, setRefreshingIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const loadSequence = React.useRef(0);
+  const refreshVersion = React.useRef(0);
+  const refreshedConnections = React.useRef(new Map<string, RefreshedConnection>());
 
   const [provider, setProvider] = React.useState<ProviderId>('openrouter');
   const [apiKey, setApiKey] = React.useState('');
   const [label, setLabel] = React.useState('');
 
   const load = React.useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    const refreshWatermark = refreshVersion.current;
     try {
       const result = await apiRequest<{ providers: ProviderInfo[]; connections: ConnectionView[] }>('/api/providers');
+      if (sequence !== loadSequence.current) return;
       setProviders(result.providers);
-      setConnections(result.connections);
+      setConnections(mergeLoadedConnections(result.connections, refreshedConnections.current, refreshWatermark));
       setLoadError(null);
     } catch (error) {
-      setLoadError(errorMessage(error));
+      if (sequence === loadSequence.current) setLoadError(errorMessage(error));
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, []);
 
@@ -173,6 +185,8 @@ export function ProvidersPage() {
     setActionNote(null);
     try {
       const updated = await refreshConnectionSnapshot(connection.id, session.csrfToken);
+      const version = ++refreshVersion.current;
+      refreshedConnections.current.set(updated.id, { version, connection: updated });
       setConnections((current) => replaceConnection(current, updated));
       setActionNote(`Refreshed ${updated.label}. ${updated.usage.note}`);
     } catch (error) {
