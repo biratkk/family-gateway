@@ -797,20 +797,156 @@ test('legacy OpenRouter snapshots stay unverified until refreshed', async () => 
   assert.equal(unverifiedText.includes('Limit: $20.00'), false, 'legacy stored limit is not shown as verified');
   assert.equal(unverifiedText.includes('Remaining: $15.00'), false, 'legacy stored remaining is hidden');
 
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: /Your ledger, Legacy\./ }).waitFor({ state: 'visible' });
+  const allowances = page.locator('section[aria-labelledby="allowances-title"]');
+  const dashboardLegacy = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Legacy key' });
+  await dashboardLegacy.waitFor({ state: 'visible' });
+  const hiddenDashboardText = await dashboardLegacy.innerText();
+  for (const expected of [
+    'Unverified snapshot',
+    'Refresh required',
+    'Last verified',
+    'saved without balance provenance',
+  ]) {
+    assert.ok(hiddenDashboardText.includes(expected), `legacy dashboard card should include: ${expected} (got: ${hiddenDashboardText})`);
+  }
+  assert.equal(hiddenDashboardText.includes('$15.00'), false, 'legacy dashboard figures stay hidden before refresh');
+  assert.equal(hiddenDashboardText.includes('$20.00'), false, 'legacy dashboard limit stays hidden before refresh');
+  assert.equal(await dashboardLegacy.getByRole('button', { name: 'Refresh Legacy key' }).isVisible(), true);
+
   upstream.openRouter = () => ({
     status: 200,
     body: { data: { label: 'Legacy key', limit: 30, limit_remaining: 20, usage: 10, limit_reset: 'daily' } },
   });
-  await page.getByRole('button', { name: 'Refresh Legacy key' }).click();
+  await dashboardLegacy.getByRole('button', { name: 'Refresh Legacy key' }).click();
   await page.getByRole('status').filter({ hasText: /Refreshed Legacy key\./ }).waitFor({ state: 'visible' });
   await waitForCondition(
-    async () => (await legacyCard.innerText()).includes('Limit: $30.00'),
-    'refreshed legacy connection should show verified usage',
+    async () => (await dashboardLegacy.innerText()).includes('$20.00 remaining'),
+    'refreshed legacy dashboard card should reveal verified usage',
   );
-  const verifiedText = await legacyCard.innerText();
-  assert.ok(verifiedText.includes('Remaining: $20.00'));
+  const verifiedText = await dashboardLegacy.innerText();
+  assert.ok(verifiedText.includes('$10.00 used of $30.00'));
   assert.equal(verifiedText.includes('Unverified snapshot'), false);
   assert.equal(verifiedText.includes('saved without balance provenance'), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('dashboard OpenRouter cards refresh in place, keep the last verified snapshot on failure, and keep missing spend unknown', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Dash key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
+  });
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'dashboard-refresh');
+  await devSignIn(page, { email: 'dash.providers@example.test', name: 'Dash Provider' });
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Dash key');
+  await page.locator('#connect-key').fill('sk-or-v1-dash-key-11112222');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  await page.locator('article.ledger-row').filter({ hasText: 'Dash key' }).waitFor({ state: 'visible' });
+
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Dash missing', limit: 20, limit_remaining: null, usage: null, limit_reset: 'weekly' } },
+  });
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Dash missing');
+  await page.locator('#connect-key').fill('sk-or-v1-dash-missing-key-33334444');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  await page.locator('article.ledger-row').filter({ hasText: 'Dash missing' }).waitFor({ state: 'visible' });
+
+  withDatabase((db) => {
+    db.prepare(
+      "UPDATE provider_connections SET verified_at = '2020-01-01T00:00:00.000Z' WHERE label IN ('Dash key', 'Dash missing')",
+    ).run();
+  });
+
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: /Your ledger, Dash\./ }).waitFor({ state: 'visible' });
+  const allowances = page.locator('section[aria-labelledby="allowances-title"]');
+  const dashCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Dash key' });
+  const missingCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Dash missing' });
+  await dashCard.waitFor({ state: 'visible' });
+  await missingCard.waitFor({ state: 'visible' });
+
+  const initialDashText = await dashCard.innerText();
+  for (const expected of [
+    'Last verified Jan 1, 2020',
+    '$15.00 remaining',
+    '$5.00 used of $20.00',
+  ]) {
+    assert.ok(initialDashText.includes(expected), `dashboard card should include: ${expected} (got: ${initialDashText})`);
+  }
+  assert.equal(await dashCard.getByRole('button', { name: 'Refresh Dash key' }).isVisible(), true);
+  const initialMissingText = await missingCard.innerText();
+  for (const expected of ['Last verified Jan 1, 2020', 'Remaining unknown', 'Spend unknown of $20.00']) {
+    assert.ok(initialMissingText.includes(expected), `missing-spend card should include: ${expected} (got: ${initialMissingText})`);
+  }
+  assert.equal(initialMissingText.includes('$0.00 used'), false, 'unknown spend is never shown as zero');
+  assert.equal(await missingCard.getByRole('button', { name: 'Refresh Dash missing' }).isVisible(), true);
+
+  upstream.openRouter = (request) => {
+    if (request.authorization?.includes('dash-missing-key')) {
+      return {
+        status: 200,
+        body: { data: { label: 'Dash missing', limit: 20, limit_remaining: null, usage: null, limit_reset: 'weekly' } },
+      };
+    }
+    return {
+      status: 200,
+      body: { data: { label: 'Dash key', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' } },
+    };
+  };
+  await dashCard.getByRole('button', { name: 'Refresh Dash key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Dash key\./ }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => (await dashCard.innerText()).includes('$4.00 remaining'),
+    'dashboard refresh should update the OpenRouter card',
+  );
+  const refreshedDashText = await dashCard.innerText();
+  for (const expected of ['$6.00 used of $10.00', 'Last verified']) {
+    assert.ok(refreshedDashText.includes(expected), `refreshed dashboard card should include: ${expected}`);
+  }
+  assert.equal(refreshedDashText.includes('Jan 1, 2020'), false, 'Last verified timestamp updates after refresh');
+
+  upstream.openRouter = () => ({ status: 500, body: { error: 'upstream down' } });
+  await dashCard.getByRole('button', { name: 'Refresh Dash key' }).click();
+  const failureAlert = page
+    .getByRole('alert')
+    .filter({ hasText: /Could not refresh Dash key\. The last verified snapshot was kept\./ });
+  await failureAlert.waitFor({ state: 'visible' });
+  assert.match(await failureAlert.innerText(), /OpenRouter/);
+  const afterFailureText = await dashCard.innerText();
+  assert.ok(afterFailureText.includes('$4.00 remaining'), 'failed refresh keeps the last verified snapshot');
+  assert.ok(afterFailureText.includes('$6.00 used of $10.00'));
+
+  upstream.openRouter = (request) => {
+    if (request.authorization?.includes('dash-missing-key')) {
+      return {
+        status: 200,
+        body: { data: { label: 'Dash missing', limit: 20, limit_remaining: null, usage: null, limit_reset: 'weekly' } },
+      };
+    }
+    return { status: 500, body: { error: 'upstream down' } };
+  };
+  await missingCard.getByRole('button', { name: 'Refresh Dash missing' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Dash missing\./ }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => !(await missingCard.innerText()).includes('Jan 1, 2020'),
+    'missing-spend card should finish refreshing',
+  );
+  const refreshedMissingText = await missingCard.innerText();
+  for (const expected of ['Remaining unknown', 'Spend unknown of $20.00']) {
+    assert.ok(refreshedMissingText.includes(expected), `refreshed missing-spend card should include: ${expected}`);
+  }
+  assert.equal(refreshedMissingText.includes('$0.00 used'), false, 'refreshed unknown spend is never shown as zero');
+  assert.equal(refreshedMissingText.includes('$0.00 remaining'), false);
+
   assert.deepEqual(errors, []);
   await context.close();
 });

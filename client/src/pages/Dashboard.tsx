@@ -7,8 +7,9 @@ import { Button } from '../components/ui/button.tsx';
 import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
+import { refreshConnectionSnapshot, refreshFailureMessage } from '../lib/connections.ts';
 import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
-import { WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, type BadgeStyle } from '../lib/ui.ts';
 import type {
   ConnectionView,
   GroupDetail,
@@ -27,8 +28,6 @@ interface DashboardData {
   unreadCount: number;
 }
 
-type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
-
 const STATUS_BADGE: Record<RequestSummary['status'], BadgeStyle> = {
   pending: { variant: 'outline', className: WARN_BADGE_CLASS },
   approved: { variant: 'default' },
@@ -36,12 +35,6 @@ const STATUS_BADGE: Record<RequestSummary['status'], BadgeStyle> = {
   canceled: { variant: 'secondary' },
   expired: { variant: 'secondary' },
 };
-
-function capabilityBadge(label: string): BadgeStyle {
-  if (label === 'Usage tracking only') return { variant: 'default' };
-  if (label === 'Neither yet') return { variant: 'secondary' };
-  return { variant: 'outline', className: WARN_BADGE_CLASS };
-}
 
 function usageSummary(connection: ConnectionView): { label: string; figure: string; detail: string } {
   const usage = connection.usage;
@@ -83,6 +76,7 @@ export function DashboardPage() {
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [actionNote, setActionNote] = React.useState<string | null>(null);
   const [groupName, setGroupName] = React.useState('');
   const [creatingGroup, setCreatingGroup] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -118,6 +112,7 @@ export function DashboardPage() {
   async function createGroup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setActionError(null);
+    setActionNote(null);
     const name = groupName.trim();
     if (name.length < 2) {
       setActionError('Give the group a name of at least 2 characters.');
@@ -141,6 +136,7 @@ export function DashboardPage() {
   async function markNotificationRead(id: string) {
     setBusyId(id);
     setActionError(null);
+    setActionNote(null);
     try {
       await apiRequest(`/api/notifications/${id}/read`, { method: 'POST', csrfToken: session.csrfToken });
       await load();
@@ -154,6 +150,7 @@ export function DashboardPage() {
   async function markAllRead() {
     setBusyId('all');
     setActionError(null);
+    setActionNote(null);
     try {
       await apiRequest('/api/notifications/read-all', { method: 'POST', csrfToken: session.csrfToken });
       await load();
@@ -167,6 +164,7 @@ export function DashboardPage() {
   async function decideRequest(request: RequestSummary, action: 'cancel' | 'decline') {
     setBusyId(request.id);
     setActionError(null);
+    setActionNote(null);
     try {
       await apiRequest(`/api/groups/${request.groupId}/requests/${request.id}/${action}`, {
         method: 'POST',
@@ -175,6 +173,22 @@ export function DashboardPage() {
       await load();
     } catch (error) {
       setActionError(errorMessage(error));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function refreshConnection(connection: ConnectionView) {
+    setBusyId(`refresh:${connection.id}`);
+    setActionError(null);
+    setActionNote(null);
+    try {
+      const updated = await refreshConnectionSnapshot(connection.id, session.csrfToken);
+      setActionNote(`Refreshed ${updated.label}. ${updated.usage.note}`);
+      await load();
+    } catch (error) {
+      setActionError(refreshFailureMessage(connection.label, error));
+      await load();
     } finally {
       setBusyId(null);
     }
@@ -228,6 +242,11 @@ export function DashboardPage() {
       {actionError ? (
         <Alert variant="destructive" className="mt-6" role="alert">
           {actionError}
+        </Alert>
+      ) : null}
+      {actionNote ? (
+        <Alert className={`${ACCENT_ALERT_CLASS} mt-6`} role="status">
+          {actionNote}
         </Alert>
       ) : null}
 
@@ -435,16 +454,23 @@ export function DashboardPage() {
           <div className="ledger mt-6">
             {activeConnections.map((connection) => {
               const usage = usageSummary(connection);
+              const refreshing = busyId === `refresh:${connection.id}`;
               return (
-                <div className="ledger-row" key={connection.id}>
+                <article
+                  className="ledger-row"
+                  key={connection.id}
+                  aria-labelledby={`dashboard-connection-${connection.id}`}
+                >
                   <div className="flex flex-wrap items-center gap-3">
-                    <h3 className="ledger-row__title">
+                    <h3 className="ledger-row__title" id={`dashboard-connection-${connection.id}`}>
                       {connection.providerName} · {connection.label}
                     </h3>
                     <Badge {...capabilityBadge(connection.capabilityLabel)}>{connection.capabilityLabel}</Badge>
                   </div>
                   <p className="ledger-row__meta">
-                    Key {connection.credentialHint} · Sharing {connection.sharing.capability === 'supported' ? 'supported' : 'not available'}
+                    Key {connection.credentialHint} · Sharing{' '}
+                    {connection.sharing.capability === 'supported' ? 'supported' : 'not available'}
+                    {connection.verifiedAt ? ` · Last verified ${formatDateTime(connection.verifiedAt)}` : ''}
                   </p>
                   <div className="mt-2">
                     <p className="stat-line">
@@ -453,7 +479,22 @@ export function DashboardPage() {
                     </p>
                     <p className="ledger-row__body mt-1">{usage.detail}</p>
                   </div>
-                </div>
+                  {connection.tracking.capability === 'supported' ? (
+                    <div className="btn-row mt-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={refreshing}
+                        aria-busy={refreshing}
+                        onClick={() => void refreshConnection(connection)}
+                        aria-label={`Refresh ${connection.label}`}
+                      >
+                        {refreshing ? 'Refreshing…' : 'Refresh usage'}
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
               );
             })}
           </div>
