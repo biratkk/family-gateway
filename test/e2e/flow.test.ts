@@ -44,6 +44,7 @@ function collectPageErrors(page: Page, label: string): string[] {
     if (message.type() !== 'error') return;
     const text = message.text();
     if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(text)) return;
+    if (/^Failed to load resource: net::ERR_/.test(text)) return;
     errors.push(`${label} console: ${text}`);
   });
   return errors;
@@ -797,6 +798,17 @@ test('legacy OpenRouter snapshots stay unverified until refreshed', async () => 
   assert.equal(unverifiedText.includes('Limit: $20.00'), false, 'legacy stored limit is not shown as verified');
   assert.equal(unverifiedText.includes('Remaining: $15.00'), false, 'legacy stored remaining is hidden');
 
+  upstream.openRouter = () => ({ status: 500, body: { error: 'upstream down' } });
+  await legacyCard.getByRole('button', { name: 'Refresh Legacy key' }).click();
+  const providerFailure = page.getByRole('alert').filter({ hasText: /Could not refresh Legacy key\./ });
+  await providerFailure.waitFor({ state: 'visible' });
+  const providerFailureText = await providerFailure.innerText();
+  assert.match(providerFailureText, /no verified figures yet, so stored figures stay hidden/);
+  assert.equal(providerFailureText.includes('last verified snapshot was kept'), false);
+  const stillUnverifiedText = await legacyCard.innerText();
+  assert.equal(stillUnverifiedText.includes('Limit: $20.00'), false);
+  assert.equal(stillUnverifiedText.includes('Remaining: $15.00'), false);
+
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: /Your ledger, Legacy\./ }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
@@ -814,6 +826,20 @@ test('legacy OpenRouter snapshots stay unverified until refreshed', async () => 
   assert.equal(hiddenDashboardText.includes('$15.00'), false, 'legacy dashboard figures stay hidden before refresh');
   assert.equal(hiddenDashboardText.includes('$20.00'), false, 'legacy dashboard limit stays hidden before refresh');
   assert.equal(await dashboardLegacy.getByRole('button', { name: 'Refresh Legacy key' }).isVisible(), true);
+
+  await dashboardLegacy.getByRole('button', { name: 'Refresh Legacy key' }).click();
+  const legacyFailure = page.getByRole('alert').filter({ hasText: /Could not refresh Legacy key\./ });
+  await legacyFailure.waitFor({ state: 'visible' });
+  const legacyFailureText = await legacyFailure.innerText();
+  assert.match(legacyFailureText, /no verified figures yet, so stored figures stay hidden/);
+  assert.equal(legacyFailureText.includes('last verified snapshot was kept'), false);
+  const stillHiddenDashboardText = await dashboardLegacy.innerText();
+  assert.equal(stillHiddenDashboardText.includes('$15.00'), false, 'failed legacy refresh leaves stored figures hidden');
+  assert.equal(stillHiddenDashboardText.includes('$20.00'), false, 'failed legacy refresh leaves stored limit hidden');
+  await waitForCondition(
+    async () => !(await dashboardLegacy.getByRole('button', { name: 'Refresh Legacy key' }).isDisabled()),
+    'legacy refresh button should return to idle after failure',
+  );
 
   upstream.openRouter = () => ({
     status: 200,
@@ -946,6 +972,87 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
   }
   assert.equal(refreshedMissingText.includes('$0.00 used'), false, 'refreshed unknown spend is never shown as zero');
   assert.equal(refreshedMissingText.includes('$0.00 remaining'), false);
+
+  await context.setOffline(true);
+  await dashCard.getByRole('button', { name: 'Refresh Dash key' }).click();
+  const offlineAlert = page
+    .getByRole('alert')
+    .filter({ hasText: /Could not refresh Dash key\. The last verified snapshot was kept\./ });
+  await offlineAlert.waitFor({ state: 'visible' });
+  assert.match(await offlineAlert.innerText(), /Could not reach Family Gateway/);
+  const offlineText = await dashCard.innerText();
+  assert.ok(offlineText.includes('$4.00 remaining'), 'offline refresh keeps last verified remaining balance visible');
+  assert.ok(offlineText.includes('$6.00 used of $10.00'), 'offline refresh keeps last verified spend visible');
+  await context.setOffline(false);
+  await waitForCondition(
+    async () => !(await dashCard.getByRole('button', { name: 'Refresh Dash key' }).isDisabled()),
+    'offline refresh button should return to idle',
+  );
+
+  let releaseDashKey!: (reply: { status: number; body: unknown }) => void;
+  let releaseDashMissing!: (reply: { status: number; body: unknown }) => void;
+  const dashKeyReply = new Promise<{ status: number; body: unknown }>((resolve) => {
+    releaseDashKey = resolve;
+  });
+  const dashMissingReply = new Promise<{ status: number; body: unknown }>((resolve) => {
+    releaseDashMissing = resolve;
+  });
+  let markDashKeyStarted!: () => void;
+  const dashKeyStarted = new Promise<void>((resolve) => {
+    markDashKeyStarted = resolve;
+  });
+  let markDashMissingStarted!: () => void;
+  const dashMissingStarted = new Promise<void>((resolve) => {
+    markDashMissingStarted = resolve;
+  });
+  upstream.openRouter = (request) => {
+    if (request.authorization?.includes('dash-missing-key')) {
+      markDashMissingStarted();
+      return dashMissingReply;
+    }
+    markDashKeyStarted();
+    return dashKeyReply;
+  };
+
+  const dashRefreshButton = dashCard.getByRole('button', { name: 'Refresh Dash key' });
+  const missingRefreshButton = missingCard.getByRole('button', { name: 'Refresh Dash missing' });
+  await dashRefreshButton.click();
+  await dashKeyStarted;
+  assert.match(await dashRefreshButton.innerText(), /Refreshing…/);
+  assert.equal(await dashRefreshButton.isDisabled(), true, 'the pending card disables its own refresh button');
+  assert.equal(await missingRefreshButton.isDisabled(), false, 'the other card stays independently refreshable');
+
+  await missingRefreshButton.click();
+  await dashMissingStarted;
+  assert.match(await missingRefreshButton.innerText(), /Refreshing…/);
+  assert.equal(await missingRefreshButton.isDisabled(), true);
+  assert.match(await dashRefreshButton.innerText(), /Refreshing…/);
+  assert.equal(await dashRefreshButton.isDisabled(), true, 'both cards show pending independently');
+
+  releaseDashMissing({
+    status: 200,
+    body: { data: { label: 'Dash missing', limit: 30, limit_remaining: 22, usage: 8, limit_reset: 'weekly' } },
+  });
+  await waitForCondition(
+    async () => (await missingCard.innerText()).includes('$22.00 remaining'),
+    'the first finished card should update on its own',
+  );
+  assert.equal(await missingRefreshButton.isDisabled(), false, 'the first finished card returns to idle');
+  assert.match(await dashRefreshButton.innerText(), /Refreshing…/, 'the other card is still pending');
+  assert.equal(await dashRefreshButton.isDisabled(), true);
+  assert.ok((await dashCard.innerText()).includes('$4.00 remaining'), 'the pending card keeps its previous figures');
+
+  releaseDashKey({
+    status: 200,
+    body: { data: { label: 'Dash key', limit: 12, limit_remaining: 2, usage: 10, limit_reset: 'daily' } },
+  });
+  await waitForCondition(
+    async () => (await dashCard.innerText()).includes('$2.00 remaining'),
+    'the second finished card should update on its own',
+  );
+  assert.equal(await dashRefreshButton.isDisabled(), false);
+  assert.ok((await missingCard.innerText()).includes('$22.00 remaining'), 'the first card keeps its refreshed figures');
+  assert.ok((await dashCard.innerText()).includes('$10.00 used of $12.00'));
 
   assert.deepEqual(errors, []);
   await context.close();
