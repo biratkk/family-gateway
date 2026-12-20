@@ -1,5 +1,5 @@
 /* Hallmark · theme: Ledger Console (custom) · paper-band: light · display-style: grotesk-sans · accent-hue: cool (signal blue)
- * vibe: "grey desk, near-white ledger, navy and signal-blue ink"
+ * vibe: "deep navy desk, near-white ledger sheet, near-black and signal-blue ink"
  * All colour, type, spacing, motion, rule and radius values live here. Do not inline raw values elsewhere.
  */
 
@@ -47,7 +47,7 @@
   color-scheme: light;
 
   /* Neutral ramp: cool light grey desk, near-white ledger sheet, ink type. */
-  --color-page: oklch(95.6% 0.005 258);
+  --color-page: oklch(20% 0.034 264);
   --color-paper: oklch(98.8% 0.0015 258);
   --color-paper-2: oklch(96.6% 0.004 258);
   --color-paper-3: oklch(93.4% 0.006 258);

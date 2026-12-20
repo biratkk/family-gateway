@@ -67,7 +67,7 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('landing follows the centered editorial format without copying the reference brand or inventing claims', async () => {
+test('landing follows the asymmetric split editorial format without copying the reference brand or inventing claims', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);
@@ -110,11 +110,11 @@ test('landing follows the centered editorial format without copying the referenc
       secondaryHasArrow: Boolean(secondary.querySelector('svg')),
     };
   });
-  assert.equal(hero.titleAlign, 'center');
+  assert.equal(hero.titleAlign, 'left');
   assert.equal(hero.titleWeight, 600, 'hero title uses the 600 display weight');
   assert.ok(hero.titleSize >= 60, 'hero title is a large editorial display');
   assert.match(hero.titleFont, /Manrope/);
-  assert.equal(hero.ledeAlign, 'center');
+  assert.equal(hero.ledeAlign, 'left');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');
   assert.equal(hero.eyebrowBackground, 'rgba(0, 0, 0, 0)', 'eyebrow is quiet text, not a pill');
@@ -141,8 +141,21 @@ test('landing follows the centered editorial format without copying the referenc
   for (const text of ['Anthropic', 'OpenAI', 'OpenRouter', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only', 'Step 01', 'Step 02', 'Step 03']) {
     assert.ok((await preview.innerText()).includes(text), `specimen strip includes ${text}`);
   }
+  const heroLayout = await page.evaluate(() => {
+    const layout = document.querySelector('.landing-hero-layout') as HTMLElement;
+    const copy = document.querySelector('.landing-hero') as HTMLElement;
+    const preview = document.querySelector('.preview-panel') as HTMLElement;
+    const copyRect = copy.getBoundingClientRect();
+    const previewRect = preview.getBoundingClientRect();
+    return {
+      columns: getComputedStyle(layout).gridTemplateColumns.split(' ').length,
+      previewToRight: previewRect.left >= copyRect.right - 1,
+    };
+  });
+  assert.equal(heroLayout.columns, 2, 'hero is an asymmetric split on desktop');
+  assert.equal(heroLayout.previewToRight, true, 'product specimen board sits to the right of the hero copy');
   const desktopTracks = await preview.locator('.specimen-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-  assert.equal(desktopTracks, 6, 'specimen strip shows six columns on desktop');
+  assert.equal(desktopTracks, 2, 'specimen board uses two columns on desktop');
 
   const sectionReport = await page.evaluate(() => {
     const sections = Array.from(document.querySelectorAll('.landing-page .doc-section')) as HTMLElement[];
@@ -439,8 +452,7 @@ test('landing format fits 320, 375, 414, 768 and desktop with stacked tiles and 
     assert.ok(titleSize >= 36, `hero title stays legible at ${width}px`);
 
     const tracks = await page.locator('.specimen-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-    const expectedTracks = width <= 560 ? 2 : width <= 1024 ? 3 : 6;
-    assert.equal(tracks, expectedTracks, `specimen grid uses ${expectedTracks} columns at ${width}px`);
+    assert.equal(tracks, 2, `specimen grid uses 2 columns at ${width}px`);
 
     if (width < 900) {
       const signIn = await page.locator('.site-nav .nav-cta').boundingBox();

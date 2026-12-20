@@ -205,35 +205,37 @@ export function LandingPage() {
     <div className="landing-page">
       <section className="hero">
         <div className="container">
-          <div className="landing-hero">
-            <p className="hero-eyebrow">Private AI allowance ledger</p>
-            <h1 className="hero-title">Share the AI usage you don’t need</h1>
-            <p className="hero-lede">A quiet ledger for the AI allowance your household or group can honestly share.</p>
-            <div className="hero-actions">
-              {authenticated ? (
-                <Button asChild size="lg">
-                  <Link to="/app">Open your ledger</Link>
+          <div className="landing-hero-layout">
+            <div className="landing-hero">
+              <p className="hero-eyebrow">Private AI allowance ledger</p>
+              <h1 className="hero-title">Share the AI usage you don’t need</h1>
+              <p className="hero-lede">A quiet ledger for the AI allowance your household or group can honestly share.</p>
+              <div className="hero-actions">
+                {authenticated ? (
+                  <Button asChild size="lg">
+                    <Link to="/app">Open your ledger</Link>
+                  </Button>
+                ) : (
+                  <Button asChild size="lg">
+                    <Link to="/signin">Sign in to start a group</Link>
+                  </Button>
+                )}
+                <Button asChild variant="outline" size="lg">
+                  <a href="#provider-status">
+                    Read the provider ledger
+                    <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </a>
                 </Button>
-              ) : (
-                <Button asChild size="lg">
-                  <Link to="/signin">Sign in to start a group</Link>
-                </Button>
-              )}
-              <Button asChild variant="outline" size="lg">
-                <a href="#provider-status">
-                  Read the provider ledger
-                  <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
-                </a>
-              </Button>
+              </div>
+              <div className="hero-foot">
+                <Badge variant="outline" className={WARN_BADGE_CLASS}>
+                  Sharing is gated
+                </Badge>
+                <span>No launch provider has verified allowance sharing between accounts yet.</span>
+              </div>
             </div>
-            <div className="hero-foot">
-              <Badge variant="outline" className={WARN_BADGE_CLASS}>
-                Sharing is gated
-              </Badge>
-              <span>No launch provider has verified allowance sharing between accounts yet.</span>
-            </div>
+            <ReadinessPreview />
           </div>
-          <ReadinessPreview />
         </div>
       </section>
 

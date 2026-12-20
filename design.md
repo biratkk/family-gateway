@@ -6,12 +6,12 @@ A locked design system for this app. Every page reads this file before changing 
 modern-minimal (ledger console)
 
 ## Macrostructure family
-- Marketing landing: centered editorial format adapted from the Fonting reference — short centered hero with quiet descriptor, one large display title, one-sentence lede, 4px primary CTA, outline secondary button with arrow, gating note, and a six-tile specimen strip of real provider and flow statuses; then four sections separated by centered 1px hairlines, each with a centered heading and product UI sitting directly on the canvas (request flow panel, bordered provider ledger cards with smaller badges below each title, bordered capability cards, bordered house rules + closing panel) without redundant grey outer frames.
+- Marketing landing: asymmetric split editorial format on a light ledger sheet framed by a deep-navy desk, adapting the composition DNA of the NFT Website reference without its brand, copy or artwork — oversized left-aligned Manrope display title, quiet descriptor, one-sentence lede, 4px primary CTA, outline secondary button with arrow, gating note on the left, and a six-tile product specimen board of real provider and flow statuses in two columns on the right; then four sections separated by centered 1px hairlines, each with a centered heading and product UI sitting directly on the canvas (request flow panel, bordered provider ledger cards with smaller badges below each title, bordered capability cards, bordered house rules + closing panel) without redundant grey outer frames.
 - App pages: Workbench — short page title on the canvas, then stacked white panels; the dashboard opens with a weighted allowance overview next to quiet grey stat cards.
 - Auth pages: single centred panel on the shared canvas with header and footer.
 
 ## Theme
-- `--color-page` (outer desk) `oklch(95.6% 0.005 258)` — light grey
+- `--color-page` (outer desk) `oklch(20% 0.034 264)` — deep navy
 - `--color-paper` (canvas) `oklch(98.8% 0.0015 258)` — near-white
 - `--color-card` (panels) `oklch(100% 0 0)`
 - `--color-paper-2` (quiet cards, subtle surfaces) `oklch(96.6% 0.004 258)`
@@ -40,7 +40,7 @@ modern-minimal (ledger console)
 
 ## Shape and depth
 - Every UI surface and control uses a consistent 4px corner radius: frames, panels, cards, navigation links, buttons, inputs, badges, menus and progress meters. Semantic status dots (and the signature eyebrow/status chip dots) stay circular.
-- Depth comes from the near-white canvas, white panels and 1px hairlines. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
+- Depth comes from the deep-navy outer desk framing the near-white ledger sheet, white panels and 1px hairlines. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
 - Logged-in pages keep white panels, ledger outlines, status alerts, focus rings and 4px corners meaningful; form fields, empty states, and disclosure notes sit directly on the canvas without extra grey boxes or dashed frames.
 - Group activity is a semantic table with Time, Actor, Event and Details columns that stacks with visible field labels on narrow screens. Member rows are compact roster rows: blue initial, name with quiet `(you)` marker, email below, and a quiet role badge above the joined date on the right, moving below the email on narrow screens.
 - No gradients, glows, colored shadows, blobs or decorative left-edge borders. All borders are 1px and consistent on all sides.

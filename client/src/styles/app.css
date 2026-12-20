@@ -143,10 +143,9 @@
   /* ---------- Frame ---------- */
 
   .app-frame {
-    width: calc(100% - 32px);
-    max-width: var(--frame);
-    min-height: calc(100dvh - 40px);
-    margin: 16px auto 24px;
+    width: min(calc(100% - clamp(32px, 8vw, 96px)), var(--frame));
+    min-height: calc(100dvh - 48px);
+    margin: 24px auto;
     display: flex;
     flex-direction: column;
     background: var(--color-paper);
