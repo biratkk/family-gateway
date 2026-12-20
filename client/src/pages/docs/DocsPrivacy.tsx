@@ -49,8 +49,12 @@ export function DocsPrivacyPage() {
           </li>
           <li>
             <strong>Transport.</strong> Production requires HTTPS for the app, provider endpoints, and OIDC endpoints.
-            Database TLS is configurable; use <code>verify-full</code> with a trusted CA where certificate verification
-            is required.
+            Non-loopback PostgreSQL in production requires verified TLS: <code>verify-full</code> is the production
+            default, and production rejects <code>require</code>, unverified URL <code>sslmode</code> values, and{' '}
+            <code>disable</code> for non-loopback hosts. <code>verify-full</code> verifies the server certificate and
+            hostname using system CAs or a configured CA via <code>DATABASE_SSL_CA_PATH</code>/
+            <code>DATABASE_SSL_CA_PEM</code>. Migration connections use their own{' '}
+            <code>DATABASE_MIGRATION_SSL_CA_PATH</code>/<code>DATABASE_MIGRATION_SSL_CA_PEM</code>.
           </li>
         </ul>
       </DocsSection>
@@ -77,8 +81,9 @@ export function DocsPrivacyPage() {
       <DocsSection id="coding-tool-usage-records" title="Coding-tool usage records">
         <p>
           When the opt-in OpenCode pilot is enabled, usage events record the tier, model, status, latency, error code, and
-          valid provider-reported prompt and completion token counts. They do not store prompts, responses, or tool
-          results. Missing, partial, or invalid usage is stored as unknown rather than invented.
+          any valid provider-reported prompt and completion token counts. The prompt and completion counts are stored
+          individually; if only one is valid, the other stays unknown, and missing or invalid counts are never invented.
+          Failed or canceled calls record no token counts. Prompts, responses, and tool results are not stored.
         </p>
         <ul className="docs-list">
           <li>

@@ -14,8 +14,9 @@ export function DocsTroubleshootingPage() {
             <Link to="/signin">Sign in</Link>. Each sign-in attempt works once and expires after a short time.
           </li>
           <li>
-            <strong>Google sign-in is not configured.</strong> An operator needs to set <code>OIDC_CLIENT_ID</code>,{' '}
-            <code>OIDC_CLIENT_SECRET</code>, and <code>OIDC_ISSUER</code> (or <code>OIDC_DISCOVERY_URL</code>). See{' '}
+            <strong>Google sign-in is not configured.</strong> An operator needs to set <code>OIDC_CLIENT_ID</code> and{' '}
+            <code>OIDC_CLIENT_SECRET</code>; <code>OIDC_ISSUER</code> defaults to{' '}
+            <code>https://accounts.google.com</code>, or set <code>OIDC_DISCOVERY_URL</code>. See{' '}
             <Link to="/docs/google-sign-in">Google sign in</Link>.
           </li>
           <li>

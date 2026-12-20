@@ -151,8 +151,9 @@ export function DocsCodingToolsPage() {
           </li>
           <li>
             <strong>Usage events without content.</strong> Events record tier, model, status, latency, error code, and
-            valid provider-reported token counts. Prompts, responses, and tool results are not stored. Missing or invalid
-            usage is stored as unknown rather than invented.
+            any valid provider-reported prompt and completion token counts. Prompt and completion counts are stored
+            individually; if only one is valid, the other stays unknown, and missing or invalid counts are never
+            invented. Prompts, responses, and tool results are not stored.
           </li>
           <li>
             <strong>No allowance sharing.</strong> The pilot uses only your own connection and never shares allowance,
@@ -171,8 +172,9 @@ export function DocsCodingToolsPage() {
           <li>
             <strong>Rate limits are not spending limits.</strong> AI call and estimated token limits are enforced in
             memory per process. A preflight token estimate from request size plus the output reserve is an abuse
-            throttle, not an accurate bill; valid provider-reported usage reconciles only that in-memory throttle entry,
-            not provider billing.
+            throttle, not an accurate bill. Only when both provider-reported prompt and completion token counts are
+            present and valid do they reconcile that in-memory throttle entry; missing or partial usage leaves the
+            preflight estimate in place, invalid usage is not invented, and provider billing is never changed.
           </li>
           <li>
             <strong>Revocation blocks new calls first.</strong> Revoking a credential blocks new calls immediately.

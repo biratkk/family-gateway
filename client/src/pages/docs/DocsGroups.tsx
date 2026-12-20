@@ -9,13 +9,13 @@ export function DocsGroupsPage() {
     >
       <DocsSection id="private-by-default" title="Private by default">
         <p>
-          A private group is visible only to its current members. Members can see each other’s names, group activity,
-          and requests they sent or received. One member never sees another member’s prompts, responses, or unrelated
-          usage, and invitation details stay visible only to the owner.
+          A private group is visible only to its current members. Members can see each other’s names and group activity.
+          Requests are visible only to the current members who sent or received that request. One member never sees
+          another member’s prompts, responses, or unrelated usage, and invitation details stay visible only to the owner.
         </p>
         <p>
-          Membership does not switch on allowance sharing. Groups stay ready for sharing only after a provider verifies
-          a supported mechanism. See <Link to="/docs/sharing">sharing availability</Link>.
+          Membership does not switch on allowance sharing. Groups stay read-only for sharing until Family Gateway
+          verifies a provider-supported member-sharing mechanism. See <Link to="/docs/sharing">sharing availability</Link>.
         </p>
       </DocsSection>
 

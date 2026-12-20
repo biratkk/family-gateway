@@ -5,12 +5,12 @@ export function DocsSharingPage() {
   return (
     <DocsArticle
       title="Sharing availability"
-      lede="Allowance sharing is not available today. No launch provider has verified it, and no balance changes."
+      lede="Allowance sharing is not available today. Family Gateway has no verified provider-supported member-sharing mechanism, and no balance changes."
     >
       <DocsSection id="current-status" title="Current status">
         <DocsCallout tone="warn" title="Sharing is off for every launch provider.">
-          Anthropic, OpenAI, and OpenRouter are not verified as supporting allowance sharing between Family Gateway
-          members. There is no request form, and approval, reservation, and balance transfers stay off.
+          Family Gateway has no verified provider-supported allowance-sharing mechanism for Anthropic, OpenAI, or
+          OpenRouter members. There is no request form, and approval, reservation, and balance transfers stay off.
         </DocsCallout>
         <p>
           A request attempt is refused before anything is written. The API returns <code>409 sharing_unsupported</code>,

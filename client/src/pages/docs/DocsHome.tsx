@@ -34,7 +34,7 @@ const START_LINKS = [
   {
     to: '/docs/sharing',
     title: 'Sharing availability',
-    body: 'Why allowance sharing is off for every launch provider and what stays blocked.',
+    body: 'Why allowance sharing is off in Family Gateway and what stays blocked.',
   },
   {
     to: '/docs/troubleshooting',
@@ -78,7 +78,7 @@ const STATUS_ROWS: Array<{
   {
     title: 'Allowance sharing',
     badges: [{ label: 'Gated', variant: 'destructive' }],
-    body: 'Sharing, approval, reservation, and balance transfers are gated off for every launch provider. No request can be created and no balance changes.',
+    body: 'Sharing, approval, reservation, and balance transfers are gated off in Family Gateway for every launch provider. No request can be created and no balance changes.',
   },
   {
     title: 'Coding tools',
@@ -146,8 +146,9 @@ export function DocsHomePage() {
 
       <DocsSection id="current-limits" title="Current limits">
         <DocsCallout tone="warn" title="Sharing is off for now.">
-          No launch provider has verified allowance sharing between accounts. Family Gateway never pools subscription
-          logins, never treats a subscription as transferable, and never falls back to spending without consent.
+          Family Gateway has no verified provider-approved allowance-sharing mechanism for any launch provider. Family
+          Gateway never pools subscription logins, never treats a subscription as transferable, and never falls back to
+          spending without consent.
         </DocsCallout>
         <ul className="docs-list">
           <li>

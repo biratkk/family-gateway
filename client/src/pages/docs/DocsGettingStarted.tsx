@@ -15,8 +15,8 @@ export function DocsGettingStartedPage() {
           connections, and read-only OpenRouter usage tracking.
         </p>
         <p>
-          It does not share or transfer allowance yet. No launch provider has confirmed that allowance can move between
-          accounts, so request creation is refused and no balance changes.
+          Family Gateway does not share or transfer allowance yet. It has no verified provider-approved allowance-sharing
+          mechanism for any launch provider, so request creation is refused and no balance changes.
         </p>
       </DocsSection>
 

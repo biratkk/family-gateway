@@ -53,9 +53,10 @@ export function DocsGoogleSignInPage() {
           <div className="docs-status-row">
             <h3 className="docs-status-row__title">Google sign-in is not configured on this server</h3>
             <p className="docs-status-row__body">
-              An operator needs to set <code>OIDC_CLIENT_ID</code> and <code>OIDC_CLIENT_SECRET</code>, plus{' '}
-              <code>OIDC_ISSUER</code> (or <code>OIDC_DISCOVERY_URL</code>). <code>OIDC_REDIRECT_URI</code> defaults to{' '}
-              <code>&lt;APP_BASE_URL&gt;/auth/callback</code>.
+              An operator needs to set <code>OIDC_CLIENT_ID</code> and <code>OIDC_CLIENT_SECRET</code>.{' '}
+              <code>OIDC_ISSUER</code> defaults to <code>https://accounts.google.com</code>; set{' '}
+              <code>OIDC_DISCOVERY_URL</code> to use a discovery document instead. <code>OIDC_REDIRECT_URI</code>{' '}
+              defaults to <code>&lt;APP_BASE_URL&gt;/auth/callback</code>.
             </p>
           </div>
           <div className="docs-status-row">

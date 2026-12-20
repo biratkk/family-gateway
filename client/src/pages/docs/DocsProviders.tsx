@@ -23,8 +23,8 @@ export function DocsProvidersPage() {
         </p>
         <ul className="docs-list">
           <li>
-            Connections use API keys only. No provider sign-in or OAuth connection flow exists, and Family Gateway never
-            asks you to share a subscription login.
+            Connections in Family Gateway use API keys only. Family Gateway does not offer a provider sign-in or OAuth
+            connection flow, and it never asks you to share a subscription login.
           </li>
           <li>
             Family Gateway verifies the key with the provider before saving anything. Rejected or unreachable keys save
@@ -35,13 +35,14 @@ export function DocsProvidersPage() {
             to logs. A connection shows only a short key hint and an optional label.
           </li>
           <li>
-            A verified key does not enable allowance sharing. Sharing stays off for every launch provider.
+            A verified key does not enable allowance sharing. Sharing stays off in Family Gateway for every launch
+            provider.
           </li>
         </ul>
-        <DocsCallout tone="warn" title="Sharing is not supported or not verified">
-          No launch provider is marked as supporting allowance sharing between Family Gateway members. Family Gateway
-          never pools subscription logins, treats a subscription as transferable, or spends from a connected key on
-          someone else’s behalf.
+        <DocsCallout tone="warn" title="Sharing is off in Family Gateway">
+          No launch provider has a verified member-sharing mechanism in Family Gateway. Family Gateway never pools
+          subscription logins, treats a subscription as transferable, or spends from a connected key on someone else’s
+          behalf.
         </DocsCallout>
       </DocsSection>
 
@@ -54,9 +55,9 @@ export function DocsProvidersPage() {
               <Badge variant="secondary">Usage tracking not available yet</Badge>
             </div>
             <p className="docs-status-row__body">
-              Claude Pro and Max subscriptions cannot be shared between accounts, and Anthropic does not offer delegated
-              usage between accounts. Family Gateway verifies the API key but does not read Anthropic usage or limits
-              yet, so nothing is shown as a balance.
+              Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins. It has
+              not verified or implemented a provider-delegated usage mechanism for member sharing. Family Gateway
+              verifies the API key but does not read Anthropic usage or limits yet, so nothing is shown as a balance.
             </p>
             <p className="docs-status-row__body">
               API keys are metered per Anthropic account; connecting one only proves the key works.{' '}
@@ -78,9 +79,9 @@ export function DocsProvidersPage() {
               <Badge variant="secondary">Usage tracking not available yet</Badge>
             </div>
             <p className="docs-status-row__body">
-              ChatGPT subscriptions cannot be shared between accounts, and OpenAI does not offer delegated usage between
-              accounts. Family Gateway verifies the API key but does not read OpenAI usage or limits yet, so nothing is
-              shown as a balance.
+              Family Gateway does not support allowance sharing for OpenAI and never pools subscription logins. It has
+              not verified or implemented a provider-delegated usage mechanism for member sharing. Family Gateway
+              verifies the API key but does not read OpenAI usage or limits yet, so nothing is shown as a balance.
             </p>
             <p className="docs-status-row__body">
               API keys are metered per OpenAI account; connecting one only proves the key works.{' '}
@@ -99,8 +100,9 @@ export function DocsProvidersPage() {
               <Badge variant="default">Usage tracking only</Badge>
             </div>
             <p className="docs-status-row__body">
-              OpenRouter has not been verified as supporting allowance sharing between Family Gateway members, so
-              sharing stays off and Family Gateway will not spend from a connected key on anyone else’s behalf.
+              Family Gateway has not verified provider-supported allowance sharing for OpenRouter between Family Gateway
+              members, so sharing stays off and Family Gateway will not spend from a connected key on anyone else’s
+              behalf.
             </p>
             <p className="docs-status-row__body">
               Family Gateway reads spend and any key limit from OpenRouter’s key endpoint. A key limit is a
