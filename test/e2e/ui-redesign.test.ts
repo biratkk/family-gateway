@@ -195,8 +195,8 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.getByRole('button', { name: 'Open menu' }).click();
   const sheet = page.locator('#site-menu');
   await sheet.waitFor({ state: 'visible' });
-  await sheet.getByRole('link', { name: 'Provider status' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await sheet.getByRole('link', { name: 'How it works' }).click();
+  await page.waitForFunction(() => window.location.hash === '#how-it-works');
   const sheetClosed = await page.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded');
   assert.equal(sheetClosed, 'false', 'mobile menu closes after navigation');
 

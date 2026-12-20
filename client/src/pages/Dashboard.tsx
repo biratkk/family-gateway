@@ -499,7 +499,7 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      <section className="overview-grid mt-5" aria-label="Ledger overview">
+      <section className="overview-grid" aria-label="Ledger overview">
         <AllowanceOverview activeConnections={activeConnections} />
         <section className="stat-stack" aria-label="At a glance">
           {stats.map((stat) => (

@@ -4,6 +4,7 @@ import { Button } from './components/ui/button.tsx';
 import { DocsLayout } from './components/docs-layout.tsx';
 import { AppLayout, HashScroller, RouteFocus, SiteLayout } from './components/layout.tsx';
 import { SessionProvider, useSession } from './lib/session.tsx';
+import { ThemeProvider } from './lib/theme.tsx';
 import { useDocumentTitle } from './lib/use-document-title.ts';
 import { DashboardPage } from './pages/Dashboard.tsx';
 import { DocsCodingToolsPage } from './pages/docs/DocsCodingTools.tsx';
@@ -80,37 +81,39 @@ function NotFoundPage() {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <SessionProvider>
-        <HashScroller />
-        <RouteFocus />
-        <Routes>
-          <Route element={<SiteLayout />}>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/signin" element={<SignInPage />} />
-            <Route path="/invite/:token" element={<InvitePage />} />
-            <Route path="/docs" element={<DocsLayout />}>
-              <Route index element={<DocsHomePage />} />
-              <Route path="getting-started" element={<DocsGettingStartedPage />} />
-              <Route path="google-sign-in" element={<DocsGoogleSignInPage />} />
-              <Route path="groups-and-invites" element={<DocsGroupsPage />} />
-              <Route path="providers" element={<DocsProvidersPage />} />
-              <Route path="coding-tools" element={<DocsCodingToolsPage />} />
-              <Route path="sharing" element={<DocsSharingPage />} />
-              <Route path="troubleshooting" element={<DocsTroubleshootingPage />} />
-              <Route path="privacy-and-security" element={<DocsPrivacyPage />} />
-              <Route path="*" element={<DocsNotFoundPage />} />
+    <ThemeProvider>
+      <BrowserRouter>
+        <SessionProvider>
+          <HashScroller />
+          <RouteFocus />
+          <Routes>
+            <Route element={<SiteLayout />}>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/signin" element={<SignInPage />} />
+              <Route path="/invite/:token" element={<InvitePage />} />
+              <Route path="/docs" element={<DocsLayout />}>
+                <Route index element={<DocsHomePage />} />
+                <Route path="getting-started" element={<DocsGettingStartedPage />} />
+                <Route path="google-sign-in" element={<DocsGoogleSignInPage />} />
+                <Route path="groups-and-invites" element={<DocsGroupsPage />} />
+                <Route path="providers" element={<DocsProvidersPage />} />
+                <Route path="coding-tools" element={<DocsCodingToolsPage />} />
+                <Route path="sharing" element={<DocsSharingPage />} />
+                <Route path="troubleshooting" element={<DocsTroubleshootingPage />} />
+                <Route path="privacy-and-security" element={<DocsPrivacyPage />} />
+                <Route path="*" element={<DocsNotFoundPage />} />
+              </Route>
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
-            <Route path="*" element={<NotFoundPage />} />
-          </Route>
-          <Route path="/app" element={<ProtectedLayout />}>
-            <Route index element={<DashboardPage />} />
-            <Route path="groups/:groupId" element={<GroupPage />} />
-            <Route path="providers" element={<ProvidersPage />} />
-            <Route path="tools" element={<ToolsPage />} />
-          </Route>
-        </Routes>
-      </SessionProvider>
-    </BrowserRouter>
+            <Route path="/app" element={<ProtectedLayout />}>
+              <Route index element={<DashboardPage />} />
+              <Route path="groups/:groupId" element={<GroupPage />} />
+              <Route path="providers" element={<ProvidersPage />} />
+              <Route path="tools" element={<ToolsPage />} />
+            </Route>
+          </Routes>
+        </SessionProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   );
 }

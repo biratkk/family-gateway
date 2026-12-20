@@ -1,6 +1,6 @@
 .docs-page {
-  padding-top: var(--space-5);
-  padding-bottom: var(--space-12);
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-24);
 }
 
 .docs-container {
@@ -252,14 +252,14 @@
 
 .docs-article {
   display: grid;
-  gap: var(--space-8);
+  gap: var(--space-12);
   min-width: 0;
 }
 
 .docs-article__head {
   display: grid;
   gap: var(--space-3);
-  padding-bottom: var(--space-6);
+  padding-bottom: var(--space-8);
   border-bottom: var(--rule-hair) solid var(--color-rule);
   min-width: 0;
 }
@@ -293,7 +293,7 @@
 
 .docs-sections {
   display: grid;
-  gap: var(--space-10);
+  gap: var(--docs-section-gap);
   min-width: 0;
 }
 
@@ -602,8 +602,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
-  margin-top: var(--space-10);
-  padding-top: var(--space-6);
+  margin-top: var(--space-16);
+  padding-top: var(--space-8);
   border-top: var(--rule-hair) solid var(--color-rule);
   max-width: var(--docs-content);
 }
@@ -663,12 +663,16 @@
 }
 
 @media (max-width: 639px) {
+  .docs-article {
+    gap: var(--space-10);
+  }
+
   .docs-article__head {
-    padding-bottom: var(--space-5);
+    padding-bottom: var(--space-6);
   }
 
   .docs-sections {
-    gap: var(--space-8);
+    gap: var(--space-12);
   }
 
   .docs-steps li {
