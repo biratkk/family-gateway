@@ -1,6 +1,8 @@
-/* Hallmark · theme: Ledger Console (custom) · paper-band: light · display-style: grotesk-sans · accent-hue: cool (signal blue)
- * vibe: "deep navy desk, near-white ledger sheet, near-black and signal-blue ink"
- * All colour, type, spacing, motion, rule and radius values live here. Do not inline raw values elsewhere.
+/* Hallmark · theme: Exploremiam (adapted) · paper-band: light/dark · display-style: grotesk-sans (Inter 600 headings) · accent-hue: chromatic-other (emerald)
+ * Source direction: shadcnblocks Exploremiam theme tokens (cream canvas, navy ink, emerald primary; deep-navy dark canvas, lifted emerald).
+ * Full-bleed canvas in both themes: the page background matches the paper canvas, with no contrasting outer frame.
+ * Verified reference direction: solid emerald default badges, dark-slate filled secondary controls with near-white text, Inter 600 headings.
+ * The product keeps its locked 4px corner radius and Family Gateway mark. All colour, type, spacing, motion, rule and radius values live here.
  */
 
 @font-face {
@@ -20,25 +22,17 @@
 }
 
 @font-face {
-  font-family: 'IBM Plex Sans';
-  src: url('/fonts/ibm-plex-sans-latin-wght-normal.woff2') format('woff2');
-  font-weight: 100 700;
+  font-family: 'Inter';
+  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
 @font-face {
-  font-family: 'IBM Plex Mono';
-  src: url('/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'IBM Plex Mono';
-  src: url('/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
-  font-weight: 500;
+  font-family: 'JetBrains Mono';
+  src: url('/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 800;
   font-style: normal;
   font-display: swap;
 }
@@ -46,38 +40,42 @@
 :root {
   color-scheme: light;
 
-  /* Neutral ramp: cool light grey desk, near-white ledger sheet, ink type. */
-  --color-page: oklch(20% 0.034 264);
-  --color-paper: oklch(98.8% 0.0015 258);
-  --color-paper-2: oklch(96.6% 0.004 258);
-  --color-paper-3: oklch(93.4% 0.006 258);
-  --color-card: oklch(100% 0 0);
-  --color-ink: oklch(17% 0.016 264);
-  --color-ink-2: oklch(41% 0.014 262);
-  --color-ink-3: oklch(52% 0.013 260);
-  --color-rule: oklch(91.2% 0.006 260);
-  --color-rule-2: oklch(84.5% 0.009 260);
-  --color-control-border: oklch(62% 0.012 260);
+  /* Light: full-bleed cream canvas, navy ink, emerald primary, dark-slate filled secondary and near-white secondary text from Exploremiam. */
+  --color-page: var(--color-paper);
+  --color-paper: oklch(98.58% 0.0045 78.2984);
+  --color-paper-2: oklch(96.83% 0.0069 247.8956);
+  --color-paper-3: oklch(94.1% 0.009 248);
+  --color-card: oklch(99.6% 0.002 80);
+  --color-ink: oklch(20.77% 0.0398 265.7549);
+  --color-ink-2: oklch(40% 0.038 257);
+  --color-ink-3: oklch(50% 0.035 257);
+  --color-rule: oklch(92.88% 0.0126 255.5078);
+  --color-rule-2: oklch(84% 0.016 255.5);
+  --color-control-border: oklch(54% 0.035 257);
 
-  /* Brand: navy and signal blue sampled from the Family Gateway mark. */
-  --color-accent: oklch(49% 0.19 260);
-  --color-accent-bright: oklch(62% 0.195 256);
-  --color-accent-strong: oklch(28% 0.13 264);
-  --color-accent-soft: oklch(96% 0.024 258);
-  --color-accent-ink: oklch(99% 0 0);
-  --color-chart-track: oklch(92.6% 0.008 260);
+  /* Accent: emerald primary tuned slightly deeper in light mode so white text clears 4.5:1. */
+  --color-accent: oklch(53% 0.127 163.2);
+  --color-accent-bright: oklch(59.6% 0.1274 163.2254);
+  --color-accent-strong: oklch(40% 0.10 163);
+  --color-accent-soft: oklch(95.6% 0.032 163);
+  --color-accent-ink: oklch(100% 0 0);
+  --color-secondary-fill: oklch(30% 0.04 259);
+  --color-secondary-fill-hover: oklch(24% 0.038 259);
+  --color-secondary-ink: oklch(98% 0.006 248);
+  --color-chart-track: oklch(92% 0.008 260);
 
-  --color-warn: oklch(48% 0.105 70);
+  --color-warn: oklch(46% 0.10 70);
   --color-warn-soft: oklch(96.5% 0.034 85);
-  --color-danger: oklch(48% 0.18 25);
+  --color-danger: oklch(47.5% 0.18 25);
   --color-danger-soft: oklch(96.5% 0.018 25);
-  --color-positive: oklch(49% 0.12 150);
+  --color-positive: oklch(44% 0.115 150);
   --color-positive-soft: oklch(96% 0.026 150);
-  --color-focus: oklch(49% 0.19 260);
+  --color-focus: oklch(50% 0.125 163);
 
-  --font-display: 'Manrope', 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
-  --font-body: 'IBM Plex Sans', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-brand: 'Manrope', 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
@@ -104,6 +102,13 @@
   --space-20: 80px;
   --space-24: 96px;
   --space-28: 112px;
+  --space-32: 128px;
+
+  /* Section rhythm: distinct page sections use these; related controls keep the tighter --space-* steps. */
+  --section-gap: clamp(var(--space-10), 4vw, var(--space-12));
+  --docs-section-gap: clamp(var(--space-12), 5vw, var(--space-20));
+  --section-space: clamp(var(--space-16), 8vw, var(--space-28));
+  --landing-gutter: clamp(var(--space-4), 4vw, var(--space-16));
 
   --rule-hair: 1px;
   --rule-strong: 2px;
@@ -119,8 +124,8 @@
   --radius-2xl: var(--radius-base);
   --radius-3xl: var(--radius-base);
 
-  --shadow-card: 0 1px 2px oklch(17% 0.016 264 / 0.04);
-  --shadow-lift: 0 8px 28px oklch(17% 0.016 264 / 0.07);
+  --shadow-card: 0 1px 2px oklch(20.77% 0.0398 265.7549 / 0.05);
+  --shadow-lift: 0 12px 32px oklch(20.77% 0.0398 265.7549 / 0.10);
 
   --dur-fast: 140ms;
   --dur-base: 200ms;
@@ -135,7 +140,7 @@
   --docs-content: 880px;
   --tap: 44px;
 
-  /* shadcn/ui semantic theme mapped to the Ledger Console palette. */
+  /* shadcn/ui semantic theme mapped to the Family Gateway palette. */
   --background: var(--color-card);
   --foreground: var(--color-ink);
   --card: var(--color-card);
@@ -144,8 +149,8 @@
   --popover-foreground: var(--color-ink);
   --primary: var(--color-accent);
   --primary-foreground: var(--color-accent-ink);
-  --secondary: var(--color-paper-2);
-  --secondary-foreground: var(--color-ink);
+  --secondary: var(--color-secondary-fill);
+  --secondary-foreground: var(--color-secondary-ink);
   --muted: var(--color-paper-2);
   --muted-foreground: var(--color-ink-3);
   --accent: var(--color-accent-soft);
@@ -156,4 +161,42 @@
   --ring: var(--color-focus);
   --warn: var(--color-warn);
   --warn-soft: var(--color-warn-soft);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Dark: full-bleed deep navy canvas, lifted emerald primary and dark-slate filled secondary from Exploremiam. */
+  --color-page: var(--color-paper);
+  --color-paper: oklch(16.63% 0.0262 269.3709);
+  --color-paper-2: oklch(23.5% 0.033 263);
+  --color-paper-3: oklch(27.5% 0.036 262);
+  --color-card: oklch(20% 0.03 268);
+  --color-ink: oklch(96.83% 0.0069 247.8956);
+  --color-ink-2: oklch(84% 0.018 252);
+  --color-ink-3: oklch(71% 0.03 256);
+  --color-rule: oklch(29.5% 0.035 262);
+  --color-rule-2: oklch(39% 0.04 260);
+  --color-control-border: oklch(58% 0.04 258);
+
+  --color-accent: oklch(69.59% 0.1491 162.4796);
+  --color-accent-bright: oklch(78% 0.15 162);
+  --color-accent-strong: oklch(82% 0.115 162);
+  --color-accent-soft: oklch(25.5% 0.045 163);
+  --color-accent-ink: oklch(16.63% 0.0262 269.3709);
+  --color-secondary-fill: oklch(34% 0.038 260);
+  --color-secondary-fill-hover: oklch(41% 0.04 260);
+  --color-secondary-ink: oklch(97.5% 0.008 248);
+  --color-chart-track: oklch(28% 0.03 262);
+
+  --color-warn: oklch(80% 0.12 78);
+  --color-warn-soft: oklch(27.5% 0.045 76);
+  --color-danger: oklch(72% 0.16 24);
+  --color-danger-soft: oklch(27% 0.055 24);
+  --color-positive: oklch(75% 0.13 155);
+  --color-positive-soft: oklch(25% 0.04 155);
+  --color-focus: oklch(78% 0.145 162);
+
+  --shadow-card: 0 1px 2px oklch(0% 0 0 / 0.24);
+  --shadow-lift: 0 16px 40px oklch(0% 0 0 / 0.34);
 }

@@ -107,11 +107,11 @@ export function DocsHomePage() {
             <Link to="/docs/getting-started">Start with setup</Link>
           </Button>
           {authenticated ? (
-            <Button asChild variant="outline">
+            <Button asChild variant="secondary">
               <Link to="/app">Open your ledger</Link>
             </Button>
           ) : (
-            <Button asChild variant="outline">
+            <Button asChild variant="secondary">
               <Link to="/signin">Sign in</Link>
             </Button>
           )}

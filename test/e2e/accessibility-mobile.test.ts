@@ -565,19 +565,26 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
 
   await page.getByRole('button', { name: 'Open menu' }).tap();
   await page.locator('#site-menu').waitFor({ state: 'visible' });
-  await page.locator('#site-menu').getByRole('link', { name: 'Provider status' }).tap();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.locator('#site-menu').getByRole('link', { name: 'How it works' }).tap();
+  await page.waitForFunction(() => window.location.hash === '#how-it-works');
   await page.locator('#site-menu').waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => document.activeElement?.id === 'provider-status');
-  await assertHashTargetInView(page, 'provider-status', 'mobile menu hash navigation');
+  await page.waitForFunction(() => document.activeElement?.id === 'how-it-works');
+  await assertHashTargetInView(page, 'how-it-works', 'mobile menu hash navigation');
 
   await page.getByRole('button', { name: 'Open menu' }).tap();
   await page.locator('#site-menu').waitFor({ state: 'visible' });
-  await page.locator('#site-menu').getByRole('link', { name: 'Provider status' }).tap();
+  await page.locator('#site-menu').getByRole('link', { name: 'Docs' }).tap();
+  await page.waitForURL(/\/docs$/);
+  await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Open menu' }).tap();
+  await page.locator('#site-menu').waitFor({ state: 'visible' });
+  await page.locator('#site-menu').getByRole('link', { name: 'How it works' }).tap();
   await page.locator('#site-menu').waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.waitForFunction(() => document.activeElement?.id === 'provider-status');
-  await assertHashTargetInView(page, 'provider-status', 'mobile same-route hash navigation');
+  await page.waitForFunction(() => window.location.hash === '#how-it-works');
+  await page.waitForFunction(() => document.activeElement?.id === 'how-it-works');
+  await assertHashTargetInView(page, 'how-it-works', 'mobile same-route hash navigation');
 
   await page.locator('.site-nav .nav-cta').tap();
   await page.waitForURL(/\/signin$/);

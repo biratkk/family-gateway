@@ -125,6 +125,44 @@ test('Vercel gateway proxy configuration fails closed without leaking secrets', 
     GATEWAY_PROXY_SECRET: PROXY_SECRET,
   });
   assert.deepEqual(valid, { backendOrigin: 'https://family-gateway.up.railway.app', proxySecret: PROXY_SECRET });
+  assert.deepEqual(
+    loadGatewayProxyConfig({
+      GATEWAY_BACKEND_ORIGIN: 'https://family-gateway.up.railway.app',
+      GATEWAY_PROXY_SECRET: PROXY_SECRET,
+      VERCEL_ENV: 'production',
+    }),
+    valid,
+    'production and stable staging deployments with VERCEL_ENV=production stay enabled without a preview opt-in',
+  );
+  assert.deepEqual(
+    loadGatewayProxyConfig({
+      GATEWAY_BACKEND_ORIGIN: 'https://family-gateway.up.railway.app',
+      GATEWAY_PROXY_SECRET: PROXY_SECRET,
+      VERCEL_ENV: 'preview',
+      GATEWAY_ALLOW_PREVIEW_PROXY: 'true',
+    }),
+    valid,
+    'preview deployments are allowed only after explicit opt-in',
+  );
+  for (const previewEnv of [
+    { VERCEL_ENV: 'preview' },
+    { VERCEL_ENV: 'preview', GATEWAY_ALLOW_PREVIEW_PROXY: 'false' },
+    { VERCEL_ENV: 'preview', GATEWAY_ALLOW_PREVIEW_PROXY: 'banana' },
+  ]) {
+    assert.throws(
+      () =>
+        loadGatewayProxyConfig({
+          GATEWAY_BACKEND_ORIGIN: 'https://family-gateway.up.railway.app',
+          GATEWAY_PROXY_SECRET: PROXY_SECRET,
+          ...previewEnv,
+        }),
+      (error: unknown) =>
+        error instanceof ProxyConfigError &&
+        /GATEWAY_ALLOW_PREVIEW_PROXY=true/.test(error.message) &&
+        !String(error.message).includes(PROXY_SECRET),
+      JSON.stringify(previewEnv),
+    );
+  }
 
   const invalidEnvs: Array<Record<string, string | undefined>> = [
     {},
@@ -166,16 +204,22 @@ test('Vercel gateway proxy configuration fails closed and the entry handler retu
     { GATEWAY_BACKEND_ORIGIN: 'http://backend.example', GATEWAY_PROXY_SECRET: PROXY_SECRET },
     { GATEWAY_BACKEND_ORIGIN: 'https://backend.example', GATEWAY_PROXY_SECRET: 'short' },
     { GATEWAY_BACKEND_ORIGIN: 'https://backend.example/path', GATEWAY_PROXY_SECRET: PROXY_SECRET },
+    {
+      GATEWAY_BACKEND_ORIGIN: 'https://backend.example',
+      GATEWAY_PROXY_SECRET: PROXY_SECRET,
+      VERCEL_ENV: 'preview',
+    },
   ];
-  const previousOrigin = process.env.GATEWAY_BACKEND_ORIGIN;
-  const previousSecret = process.env.GATEWAY_PROXY_SECRET;
+  const envKeys = ['GATEWAY_BACKEND_ORIGIN', 'GATEWAY_PROXY_SECRET', 'VERCEL_ENV', 'GATEWAY_ALLOW_PREVIEW_PROXY'] as const;
+  const previousEnv = new Map<string, string | undefined>();
+  for (const key of envKeys) previousEnv.set(key, process.env[key]);
   try {
     for (const [index, env] of envCases.entries()) {
-      delete process.env.GATEWAY_BACKEND_ORIGIN;
-      delete process.env.GATEWAY_PROXY_SECRET;
-      if (env.GATEWAY_BACKEND_ORIGIN) process.env.GATEWAY_BACKEND_ORIGIN = env.GATEWAY_BACKEND_ORIGIN;
-      if (env.GATEWAY_PROXY_SECRET) process.env.GATEWAY_PROXY_SECRET = env.GATEWAY_PROXY_SECRET;
-      const entryUrl = pathToFileURL(join(import.meta.dirname, '../../api/[...path].ts'));
+      for (const key of envKeys) delete process.env[key];
+      for (const key of envKeys) {
+        if (env[key]) process.env[key] = env[key];
+      }
+      const entryUrl = pathToFileURL(join(import.meta.dirname, '../../api/gateway.ts'));
       entryUrl.searchParams.set('fail-closed-case', String(index));
       const entry = (await import(entryUrl.href)) as {
         default: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
@@ -194,10 +238,11 @@ test('Vercel gateway proxy configuration fails closed and the entry handler retu
       }
     }
   } finally {
-    if (previousOrigin === undefined) delete process.env.GATEWAY_BACKEND_ORIGIN;
-    else process.env.GATEWAY_BACKEND_ORIGIN = previousOrigin;
-    if (previousSecret === undefined) delete process.env.GATEWAY_PROXY_SECRET;
-    else process.env.GATEWAY_PROXY_SECRET = previousSecret;
+    for (const key of envKeys) {
+      const previous = previousEnv.get(key);
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
   }
 });
 
@@ -300,7 +345,7 @@ test('Vercel gateway proxy forwards allowlisted headers, overwrites trusted head
       headers: { location: '/signin?error=state', 'set-cookie': 'fg_oidc=; Path=/auth; Max-Age=0' },
       body: '',
     };
-    const redirect = await edgeRequest(edgePort, { path: '/api/__gateway_auth/google?returnTo=%2Fapp' });
+    const redirect = await edgeRequest(edgePort, { path: '/auth/google?returnTo=%2Fapp' });
     assert.equal(redirect.status, 302);
     assert.equal(redirect.headers.location, '/signin?error=state');
     assert.equal(redirect.headers['cache-control'], 'no-store');
@@ -312,9 +357,14 @@ test('Vercel gateway proxy forwards allowlisted headers, overwrites trusted head
     assert.equal(recorded[2]!.url, '/auth/callback?code=1&state=2');
     assert.equal(recorded[2]!.headers[PROXY_CLIENT_IP_HEADER], undefined, 'missing client IP header is not invented');
 
-    const exactRewrite = await edgeRequest(edgePort, { path: '/api/__gateway_auth' });
-    assert.equal(exactRewrite.status, 200);
+    const exactAuth = await edgeRequest(edgePort, { path: '/auth' });
+    assert.equal(exactAuth.status, 200);
     assert.equal(recorded[3]!.url, '/auth');
+
+    const legacyRewrite = await edgeRequest(edgePort, { path: '/api/__gateway_auth/google' });
+    assert.equal(legacyRewrite.status, 400, 'the removed legacy auth rewrite prefix is no longer proxied to /auth');
+    assert.equal(JSON.parse(legacyRewrite.body).error.code, 'invalid_path');
+    assert.equal(recorded.length, 4, 'rejected legacy path never reaches the backend');
 
     const arbitraryForwarded = await edgeRequest(edgePort, {
       path: '/api/session',

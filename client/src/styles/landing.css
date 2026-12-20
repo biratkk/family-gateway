@@ -3,11 +3,20 @@
  * using Family Gateway tokens, type, logo, colour and real product status. */
 
 /* Landing page only. Scoped under .landing-page so dashboard and provider screens keep the app system.
- * Asymmetric split hero on a light ledger sheet framed by a deep-navy desk, using Family Gateway tokens,
- * Manrope/IBM Plex type, logo, signal blue and real product status rather than decorative imagery. */
+ * Asymmetric split hero on a full-bleed light ledger canvas, using Family Gateway tokens,
+ * Inter headings, family logo, emerald accent and real product status rather than decorative imagery. */
+
+.landing-page .container {
+  padding-inline: var(--landing-gutter);
+}
 
 .landing-page .hero {
-  padding-block: clamp(var(--space-10), 5vw, var(--space-16)) clamp(var(--space-10), 5vw, var(--space-12));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding-block: clamp(var(--space-12), 5vw, var(--space-20));
 }
 
 .landing-page .landing-hero-layout {
@@ -54,10 +63,10 @@
   max-width: 12ch;
   margin-inline: 0;
   font-family: var(--font-display);
-  font-size: clamp(2.9rem, 6vw, 5.4rem);
+  font-size: clamp(2.9rem, 5.8vw, 5.4rem);
   font-weight: 600;
-  line-height: 0.96;
-  letter-spacing: -0.03em;
+  line-height: 1;
+  letter-spacing: -0.02em;
   text-align: left;
   text-wrap: balance;
 }
@@ -82,7 +91,7 @@
   min-height: 48px;
   padding-inline: var(--space-6);
   border-radius: var(--radius-base);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .landing-page .hero-foot {
@@ -207,8 +216,13 @@
 
 .landing-page .doc-section {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100svh;
   margin-top: 0;
-  padding-block: clamp(var(--space-12), 7vw, var(--space-24));
+  padding-block: var(--section-space);
 }
 
 .landing-page .doc-section::before {
@@ -216,7 +230,7 @@
   position: absolute;
   top: 0;
   left: 50%;
-  width: min(calc(100% - 32px), calc(var(--container) - 80px));
+  width: min(calc(100% - 2 * var(--landing-gutter)), calc(var(--container) - 2 * var(--landing-gutter)));
   height: var(--rule-hair);
   transform: translateX(-50%);
   background: var(--color-rule);
@@ -232,7 +246,7 @@
   max-width: 22ch;
   margin-inline: auto;
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 3.3vw, 2.625rem);
+  font-size: clamp(1.85rem, 3.3vw, 2.75rem);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: 0;
@@ -251,7 +265,7 @@
 /* Product-led panels sit directly on the canvas; cards keep their own borders. */
 
 .landing-page .stage {
-  margin-top: clamp(var(--space-7), 4vw, var(--space-12));
+  margin-top: clamp(var(--space-8), 4vw, var(--space-14));
   min-width: 0;
 }
 
@@ -355,8 +369,12 @@
 }
 
 @media (min-width: 900px) and (max-width: 1024px) {
+  .landing-page .landing-provider-grid {
+    gap: var(--space-2);
+  }
+
   .landing-page .landing-provider {
-    padding: var(--space-4);
+    padding: var(--space-3);
   }
 }
 
@@ -386,7 +404,7 @@
   max-width: 100%;
   height: auto;
   min-height: 20px;
-  padding-inline: 6px;
+  padding-inline: 5px;
   padding-block: 2px;
   gap: 4px;
   font-size: 0.6875rem;

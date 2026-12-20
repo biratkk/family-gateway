@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
@@ -48,10 +48,27 @@ test('Vercel config defines single-origin proxy rewrites, security headers, no-s
   assert.equal(config.outputDirectory, 'dist/client');
   assert.ok(Object.values(config.functions).some((fn) => fn.maxDuration >= 30));
 
-  const authRewrite = config.rewrites.find((rewrite) => rewrite.source === '/auth/:path*');
-  assert.equal(authRewrite?.destination, '/api/__gateway_auth/:path*');
+  const apiRewrites = config.rewrites
+    .filter((rewrite) => rewrite.destination === '/api/gateway')
+    .map((rewrite) => rewrite.source);
+  assert.deepEqual(
+    apiRewrites,
+    ['/api', '/api/(.*)', '/auth', '/auth/(.*)'],
+    'Vercel rewrites must route single and multi-segment /api and /auth paths to the gateway function',
+  );
+  assert.equal(
+    config.rewrites.some((rewrite) => rewrite.destination.startsWith('/api/__gateway_auth')),
+    false,
+    'auth paths must reach the gateway function without a single-segment auth rewrite',
+  );
   const spaRewrite = config.rewrites.find((rewrite) => rewrite.destination === '/index.html');
   assert.ok(spaRewrite?.source.includes('?!api|auth|assets|fonts|favicon|brand'));
+  assert.ok(existsSync(join(ROOT, 'api/gateway.ts')), 'the explicit gateway function entrypoint must exist');
+  assert.equal(
+    existsSync(join(ROOT, 'api/[...path].ts')),
+    false,
+    'do not rely on Vercel catch-all function route generation for multi-segment paths',
+  );
 
   const globalHeaders = config.headers.find((rule) => rule.source === '/(.*)');
   const globalMap = new Map(globalHeaders?.headers.map((header) => [header.key.toLowerCase(), header.value]));
@@ -79,7 +96,7 @@ test('Vercel config defines single-origin proxy rewrites, security headers, no-s
   }
   assert.ok(htmlRule?.source.includes('?!api|auth|assets|fonts|favicon|brand'));
 
-  for (const source of ['/api/:path*', '/api', '/auth/:path*', '/auth']) {
+  for (const source of ['/api/:path*', '/api', '/api/', '/auth/:path*', '/auth', '/auth/']) {
     const rule = config.headers.find((candidate) => candidate.source === source);
     assert.equal(
       rule?.headers.find((header) => header.key === 'Cache-Control')?.value,
@@ -92,6 +109,12 @@ test('Vercel config defines single-origin proxy rewrites, security headers, no-s
   assert.equal(assetRule?.headers.find((header) => header.key === 'Cache-Control')?.value, 'public, max-age=31536000, immutable');
   const fontRule = config.headers.find((rule) => rule.source === '/fonts/(.*)');
   assert.equal(fontRule?.headers.find((header) => header.key === 'Cache-Control')?.value, 'public, max-age=604800');
+});
+
+test('TypeScript config rewrites relative import extensions for emitted Vercel function modules', () => {
+  const tsconfig = readJson<{ compilerOptions: Record<string, unknown> }>('tsconfig.json');
+  assert.equal(tsconfig.compilerOptions.allowImportingTsExtensions, true);
+  assert.equal(tsconfig.compilerOptions.rewriteRelativeImportExtensions, true);
 });
 
 test('Railway config separates migrations, pins one process, and checks backend health', () => {
@@ -133,7 +156,7 @@ test('Railway config separates migrations, pins one process, and checks backend 
 test('deployment ignore files exclude local secrets and keys while env example stays placeholder-only', () => {
   for (const filename of ['.vercelignore', '.railwayignore']) {
     const lines = readFileSync(join(ROOT, filename), 'utf8').split(/\r?\n/).map((line) => line.trim());
-    for (const required of ['.env', '.env.*', '*.pem', '*.key']) {
+    for (const required of ['.env', '.env.*', '*.pem', '*.key', '*.sqlite*', '*.p12', '*.pfx']) {
       assert.ok(lines.includes(required), `${filename} must exclude ${required}`);
     }
     assert.ok(!lines.some((line) => line.startsWith('!.env')), `${filename} must not re-include env files`);
@@ -162,6 +185,8 @@ test('deployment ignore files exclude local secrets and keys while env example s
   );
   const envExample = readFileSync(join(ROOT, '.env.example'), 'utf8');
   assert.match(envExample, /^PROXY_SHARED_SECRET=\s*$/m);
+  assert.match(envExample, /^GATEWAY_PROXY_ONLY=false$/m);
+  assert.match(envExample, /^# GATEWAY_ALLOW_PREVIEW_PROXY=true$/m);
   assert.match(envExample, /^DATABASE_SSL_CA_PEM=\s*$/m);
   assert.match(envExample, /^DATABASE_MIGRATION_SSL_CA_PEM=\s*$/m);
   assert.match(envExample, /^# GATEWAY_BACKEND_ORIGIN=https:\/\/<railway-app-public-domain>$/m);

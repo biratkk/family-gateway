@@ -2,6 +2,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import * as React from 'react';
 import { Menu, X } from 'lucide-react';
 import { Button } from './ui/button.tsx';
+import { ThemeMenu, ThemeOptions } from './theme-switcher.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { SessionResponse } from '../lib/types.ts';
 
@@ -208,33 +209,35 @@ export function SiteHeader() {
     <header className="site-nav">
       <div className="container site-nav__inner">
         <Brand to="/" label="Family Gateway home" />
-        <nav className="nav-links" aria-label="Main">
-          <Link className="nav-link" to="/#how-it-works">
-            How it works
-          </Link>
-          <Link className="nav-link" to="/#provider-status">
-            Provider status
-          </Link>
-          <NavLink className="nav-link" to="/docs">
-            Docs
-          </NavLink>
-        </nav>
-        <div className="nav-actions">
-          {authenticated ? (
-            <Link className="nav-cta" to="/app">
-              Open dashboard
+        <div className="nav-right">
+          <nav className="nav-links" aria-label="Main">
+            <Link className="nav-link" to="/#how-it-works">
+              How it works
             </Link>
-          ) : (
-            <Link className="nav-cta" to="/signin">
-              Sign in
-            </Link>
-          )}
-          <MenuToggle
-            open={menuOpen}
-            onToggle={() => setMenuOpen((open) => !open)}
-            controls="site-menu"
-            buttonRef={toggleRef}
-          />
+            <NavLink className="nav-link" to="/docs">
+              Docs
+            </NavLink>
+          </nav>
+          <div className="nav-actions">
+            {authenticated ? (
+              <Link className="nav-cta" to="/app">
+                Open dashboard
+              </Link>
+            ) : (
+              <Link className="nav-cta" to="/signin">
+                Sign in
+              </Link>
+            )}
+            <div className="theme-menu">
+              <ThemeMenu />
+            </div>
+            <MenuToggle
+              open={menuOpen}
+              onToggle={() => setMenuOpen((open) => !open)}
+              controls="site-menu"
+              buttonRef={toggleRef}
+            />
+          </div>
         </div>
       </div>
       {menuOpen ? (
@@ -243,13 +246,13 @@ export function SiteHeader() {
             <Link className="nav-link" to="/#how-it-works" onClick={closeMobileMenu}>
               How it works
             </Link>
-            <Link className="nav-link" to="/#provider-status" onClick={closeMobileMenu}>
-              Provider status
-            </Link>
             <NavLink className="nav-link" to="/docs" onClick={closeMobileMenu}>
               Docs
             </NavLink>
           </nav>
+          <div className="container nav-sheet__theme">
+            <ThemeOptions />
+          </div>
         </div>
       ) : null}
     </header>
@@ -360,26 +363,31 @@ export function AppLayout() {
       <header className="site-nav">
         <div className="container site-nav__inner">
           <Brand to="/app" label="Family Gateway dashboard" />
-          <nav className="nav-links" aria-label="Dashboard">
-            {APP_LINKS.map((link) => (
-              <NavLink key={link.to} className="nav-link" to={link.to} end={link.end}>
-                {link.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="nav-actions">
-            <span className="nav-user" data-testid="nav-user">
-              {session.user.name}
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={handleSignOut} disabled={signingOut}>
-              {signingOut ? 'Signing out…' : 'Sign out'}
-            </Button>
-            <MenuToggle
-              open={menuOpen}
-              onToggle={() => setMenuOpen((open) => !open)}
-              controls="app-menu"
-              buttonRef={toggleRef}
-            />
+          <div className="nav-right">
+            <nav className="nav-links" aria-label="Dashboard">
+              {APP_LINKS.map((link) => (
+                <NavLink key={link.to} className="nav-link" to={link.to} end={link.end}>
+                  {link.label}
+                </NavLink>
+              ))}
+            </nav>
+            <div className="nav-actions">
+              <span className="nav-user" data-testid="nav-user">
+                {session.user.name}
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={handleSignOut} disabled={signingOut}>
+                {signingOut ? 'Signing out…' : 'Sign out'}
+              </Button>
+              <div className="theme-menu">
+                <ThemeMenu />
+              </div>
+              <MenuToggle
+                open={menuOpen}
+                onToggle={() => setMenuOpen((open) => !open)}
+                controls="app-menu"
+                buttonRef={toggleRef}
+              />
+            </div>
           </div>
         </div>
         {menuOpen ? (
@@ -390,6 +398,9 @@ export function AppLayout() {
                   {link.label}
                 </NavLink>
               ))}
+              <div className="nav-sheet__theme">
+                <ThemeOptions />
+              </div>
               <span className="nav-sheet__user">Signed in as {session.user.name}</span>
             </nav>
           </div>

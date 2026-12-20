@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { pickHostEnv } from '../helpers/host-env.ts';
 import {
   createTestAdminClient,
   getLoopbackTestDatabaseUrl,
@@ -30,7 +31,7 @@ function readJson<T>(path: string): T {
 
 function isolatedGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...pickHostEnv(),
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_SYSTEM: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -106,27 +107,8 @@ function stageRailwayContext(): string {
 }
 
 function migrationEnv(databaseUrl: string, schema: string): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  for (const key of [
-    'DATABASE_URL',
-    'DATABASE_MIGRATION_URL',
-    'DATABASE_SCHEMA',
-    'DATABASE_SSL_MODE',
-    'DATABASE_SSL_CA_PATH',
-    'DATABASE_SSL_CA_PEM',
-    'DATABASE_MIGRATION_SSL_CA_PATH',
-    'DATABASE_MIGRATION_SSL_CA_PEM',
-    'NODE_ENV',
-    'APP_BASE_URL',
-    'FAMILY_GATEWAY_ENCRYPTION_KEY',
-    'OPENCODE_PILOT_ENABLED',
-    'PROXY_SHARED_SECRET',
-    'TRUST_PROXY',
-  ]) {
-    delete env[key];
-  }
   return {
-    ...env,
+    ...pickHostEnv(),
     NODE_ENV: 'test',
     FAMILY_GATEWAY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
     DATABASE_URL: databaseUrl,
@@ -211,7 +193,7 @@ test('Railway upload context installs, builds, and migrates from the real staged
       encoding: 'utf8',
       timeout: 240_000,
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, npm_config_update_notifier: 'false' },
+      env: { ...pickHostEnv(), npm_config_update_notifier: 'false' },
     });
     assert.equal(
       install.status,
@@ -229,7 +211,7 @@ test('Railway upload context installs, builds, and migrates from the real staged
       encoding: 'utf8',
       timeout: 120_000,
       maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, npm_config_update_notifier: 'false' },
+      env: { ...pickHostEnv(), npm_config_update_notifier: 'false' },
     });
     assert.equal(
       build.status,

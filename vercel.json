@@ -10,8 +10,20 @@
   },
   "rewrites": [
     {
-      "source": "/auth/:path*",
-      "destination": "/api/__gateway_auth/:path*"
+      "source": "/api",
+      "destination": "/api/gateway"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/gateway"
+    },
+    {
+      "source": "/auth",
+      "destination": "/api/gateway"
+    },
+    {
+      "source": "/auth/(.*)",
+      "destination": "/api/gateway"
     },
     {
       "source": "/:path((?!api|auth|assets|fonts|favicon|brand).*)",
@@ -63,6 +75,15 @@
       ]
     },
     {
+      "source": "/api/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
       "source": "/auth/:path*",
       "headers": [
         {
@@ -73,6 +94,15 @@
     },
     {
       "source": "/auth",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/auth/",
       "headers": [
         {
           "key": "Cache-Control",

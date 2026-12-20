@@ -28,7 +28,6 @@ export type GatewayProxyHandler = (req: IncomingMessage, res: ServerResponse) =>
 
 const DEFAULT_MAX_BODY_BYTES = 1_000_000;
 const DEFAULT_TIMEOUT_MS = 60_000;
-const AUTH_REWRITE_PREFIX = '/api/__gateway_auth';
 const FORWARDED_REQUEST_HEADERS = ['accept', 'content-type', 'cookie', 'authorization', 'x-csrf-token'] as const;
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const HOP_BY_HOP_HEADERS = new Set([
@@ -112,13 +111,23 @@ function validateProxySecret(secret: string): string {
   return secret;
 }
 
+function previewProxyEnabled(raw: string | undefined): boolean {
+  return ['1', 'true', 'yes', 'on'].includes((raw ?? '').trim().toLowerCase());
+}
+
 export function loadGatewayProxyConfig(env: NodeJS.ProcessEnv = process.env): GatewayProxyConfig {
   const rawOrigin = env.GATEWAY_BACKEND_ORIGIN?.trim();
   if (!rawOrigin) throw new ProxyConfigError('GATEWAY_BACKEND_ORIGIN is not configured.');
   const backend = validateBackendOrigin(rawOrigin);
   const rawSecret = env.GATEWAY_PROXY_SECRET?.trim();
   if (!rawSecret) throw new ProxyConfigError('GATEWAY_PROXY_SECRET is not configured.');
-  return { backendOrigin: backend.origin, proxySecret: validateProxySecret(rawSecret) };
+  const proxySecret = validateProxySecret(rawSecret);
+  if (env.VERCEL_ENV?.trim().toLowerCase() === 'preview' && !previewProxyEnabled(env.GATEWAY_ALLOW_PREVIEW_PROXY)) {
+    throw new ProxyConfigError(
+      'Preview deployments must explicitly opt in with GATEWAY_ALLOW_PREVIEW_PROXY=true after configuring an isolated preview backend.',
+    );
+  }
+  return { backendOrigin: backend.origin, proxySecret };
 }
 
 function resolveTargetPath(rawUrl: string): { pathname: string; search: string } | null {
@@ -138,11 +147,8 @@ function resolveTargetPath(rawUrl: string): { pathname: string; search: string }
   }
   if (decoded.includes('\0') || decoded.includes('\\')) return null;
   if (decoded.split('/').some((segment) => segment === '..' || segment === '.')) return null;
-  const incomingPath = parsed.pathname;
-  let pathname = incomingPath;
-  if (incomingPath === AUTH_REWRITE_PREFIX || incomingPath.startsWith(`${AUTH_REWRITE_PREFIX}/`)) {
-    pathname = `/auth${incomingPath.slice(AUTH_REWRITE_PREFIX.length)}`;
-  }
+  const pathname = parsed.pathname;
+  if (decoded === '/api/__gateway_auth' || decoded.startsWith('/api/__gateway_auth/')) return null;
   const allowed =
     pathname === '/api' ||
     pathname.startsWith('/api/') ||

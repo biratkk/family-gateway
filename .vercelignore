@@ -11,3 +11,6 @@ coverage/
 *.crt
 railway.json
 src/scripts/
+*.sqlite*
+*.p12
+*.pfx

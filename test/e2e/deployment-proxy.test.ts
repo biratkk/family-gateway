@@ -195,11 +195,20 @@ function applyEdgeHeaders(response: ServerResponse, pathname: string, isHtml: bo
   }
 }
 
+interface SimulatedEdgeResponse {
+  method: string;
+  path: string;
+  status: number;
+  location: string | undefined;
+  setCookie: string[];
+}
+
 function startSimulatedVercelEdge(
   port: number,
   tls: { key: string; cert: string },
   proxy: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
-): Promise<{ url: string; close(): Promise<void> }> {
+): Promise<{ url: string; records: SimulatedEdgeResponse[]; close(): Promise<void> }> {
+  const records: SimulatedEdgeResponse[] = [];
   const server = createHttpsServer({ key: tls.key, cert: tls.cert }, (request, response) => {
     const rawUrl = request.url ?? '/';
     const pathname = rawUrl.split('?')[0] ?? '/';
@@ -207,10 +216,21 @@ function startSimulatedVercelEdge(
       request.headers['x-vercel-forwarded-for'] = '127.0.0.1';
       request.headers['x-real-ip'] = '198.51.100.99';
       request.headers['x-forwarded-for'] = '198.51.100.88';
-      if (pathname.startsWith('/auth/') || pathname === '/auth') {
-        const query = rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?')) : '';
-        request.url = `/api/__gateway_auth${pathname.slice('/auth'.length)}${query}`;
-      }
+      response.on('finish', () => {
+        const setCookieHeader = response.getHeader('set-cookie');
+        const location = response.getHeader('location');
+        records.push({
+          method: request.method ?? 'GET',
+          path: rawUrl,
+          status: response.statusCode,
+          location: typeof location === 'string' ? location : undefined,
+          setCookie: Array.isArray(setCookieHeader)
+            ? setCookieHeader.map(String)
+            : setCookieHeader
+              ? [String(setCookieHeader)]
+              : [],
+        });
+      });
       void proxy(request, response);
       return;
     }
@@ -250,7 +270,7 @@ function startSimulatedVercelEdge(
   return new Promise((resolveStart, rejectStart) => {
     server.once('error', rejectStart);
     listen(server, port)
-      .then(() => resolveStart({ url: `https://localhost:${port}`, close: () => closeServer(server) }))
+      .then(() => resolveStart({ url: `https://localhost:${port}`, records, close: () => closeServer(server) }))
       .catch(rejectStart);
   });
 }
@@ -390,6 +410,7 @@ test(
         tlsCa: tls.cert,
       });
       vercelEdge = await startSimulatedVercelEdge(edgePort, tls, proxy);
+      const edgeRecords = vercelEdge.records;
 
       const home = await tlsRequest(edgePort, '/');
       assert.equal(home.status, 200);
@@ -429,6 +450,17 @@ test(
       assert.equal(missingApi.headers['cache-control'], 'no-store');
       assert.equal(JSON.parse(missingApi.body).error.code, 'not_found');
 
+      const callbackWithoutState = await tlsRequest(edgePort, '/auth/callback?code=missing&state=missing');
+      assert.equal(callbackWithoutState.status, 302);
+      assert.equal(callbackWithoutState.headers.location, '/signin?error=state');
+      assert.equal(callbackWithoutState.headers['cache-control'], 'no-store');
+      const callbackCookies = callbackWithoutState.headers['set-cookie'];
+      assert.ok(
+        Array.isArray(callbackCookies) &&
+          callbackCookies.some((cookie) => cookie.startsWith('fg_oidc=') && cookie.includes('Path=/auth')),
+        'the proxied /auth/callback route clears the OIDC state cookie on the Vercel origin',
+      );
+
       const directBlocked = await plainRequest(backend.port, '/api/session');
       assert.equal(directBlocked.status, 403);
       assert.equal(directBlocked.headers['cache-control'], 'no-store');
@@ -461,12 +493,55 @@ test(
       await page.getByTestId('nav-user').waitFor({ state: 'visible' });
       assert.equal(await page.getByTestId('nav-user').textContent(), 'Grace Hopper');
 
+      assert.equal(
+        edgeRecords.some((record) => record.path.includes('__gateway_auth')),
+        false,
+        'browser auth requests reach the gateway function through the preserved /auth paths, not a legacy rewrite prefix',
+      );
+      const authStartIndex = edgeRecords.findIndex((record) => record.path.startsWith('/auth/google?'));
+      assert.ok(authStartIndex >= 0, 'the browser started Google sign-in through the simulated Vercel edge');
+      const authStart = edgeRecords[authStartIndex]!;
+      assert.equal(authStart.status, 302);
+      assert.ok(
+        authStart.setCookie.some(
+          (cookie) =>
+            cookie.startsWith('fg_oidc=') &&
+            cookie.includes('Path=/auth') &&
+            cookie.includes('HttpOnly') &&
+            cookie.includes('Secure') &&
+            cookie.includes('SameSite=Lax'),
+        ),
+        'the OIDC state cookie is scoped to /auth on the Vercel origin with Secure, HttpOnly, SameSite=Lax',
+      );
+      const authCallback = edgeRecords
+        .slice(authStartIndex + 1)
+        .find((record) => record.path.startsWith('/auth/callback?'));
+      assert.ok(authCallback, 'Google redirected back through the Vercel /auth/callback route');
+      assert.equal(authCallback.status, 302);
+      assert.equal(authCallback.location, '/app');
+      assert.ok(
+        authCallback.setCookie.some(
+          (cookie) =>
+            cookie.startsWith('fg_session=') &&
+            cookie.includes('Path=/') &&
+            cookie.includes('HttpOnly') &&
+            cookie.includes('Secure') &&
+            cookie.includes('SameSite=Lax'),
+        ),
+        'the callback sets the Secure HttpOnly SameSite session cookie on the Vercel origin',
+      );
+      assert.ok(
+        authCallback.setCookie.some((cookie) => cookie.startsWith('fg_oidc=;') && cookie.includes('Path=/auth')),
+        'the callback clears the OIDC state cookie after exchanging the code',
+      );
+
       const cookies = await context.cookies(edgeUrl);
       const sessionCookie = cookies.find((cookie) => cookie.name === 'fg_session');
       assert.ok(sessionCookie, 'session cookie is set on the Vercel origin through the proxy');
       assert.equal(sessionCookie.secure, true);
       assert.equal(sessionCookie.httpOnly, true);
       assert.equal(sessionCookie.sameSite, 'Lax');
+      assert.equal(cookies.some((cookie) => cookie.name === 'fg_oidc'), false, 'OIDC state cookie is gone after callback');
 
       const session = await fetchSession(page);
       assert.equal(session.status, 200);

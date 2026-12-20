@@ -59,6 +59,7 @@ export interface Config {
   opencodePilot: OpenCodePilotConfig;
   trustedProxies: string[];
   proxySharedSecret: string | null;
+  proxyOnly: boolean;
   maxBodyBytes: number;
   clientDistPath: string;
 }
@@ -447,9 +448,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   const maxBodyBytes = parsePositiveInt('MAX_BODY_BYTES', env.MAX_BODY_BYTES, 1_000_000);
   const trustedProxies = parseTrustedProxies(env.TRUST_PROXY);
+  const proxyOnly = parseBool(env.GATEWAY_PROXY_ONLY, false);
   const proxySharedSecret = parseProxySharedSecret(env.PROXY_SHARED_SECRET);
   if (trustedProxies.length > 0 && proxySharedSecret) {
     throw new ConfigError('Configure either TRUST_PROXY or PROXY_SHARED_SECRET, not both.');
+  }
+  if (proxyOnly && !proxySharedSecret) {
+    throw new ConfigError(
+      'GATEWAY_PROXY_ONLY=true requires PROXY_SHARED_SECRET so only the authenticated gateway proxy can reach this backend.',
+    );
   }
 
   return {
@@ -493,6 +500,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     opencodePilot,
     trustedProxies,
     proxySharedSecret,
+    proxyOnly,
     maxBodyBytes,
     clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',
   };

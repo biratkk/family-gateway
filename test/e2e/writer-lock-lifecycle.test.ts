@@ -9,6 +9,7 @@ import { openDatabase } from '../../src/db/index.ts';
 import { acquireDatabaseWriterLock, DatabaseWriterLockError } from '../../src/db/writer-lock.ts';
 import type { ConnectionView } from '../../src/domain/connections.ts';
 import { startMockOpenCodeUpstream, type MockOpenCodeUpstream } from '../helpers/mock-opencode-upstream.ts';
+import { pickHostEnv } from '../helpers/host-env.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 5).toString('base64');
@@ -45,7 +46,7 @@ function spawnServer(
   const child = spawn(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
     cwd: REPO_ROOT,
     env: {
-      ...process.env,
+      ...pickHostEnv(),
       NODE_ENV: 'development',
       PORT: String(port),
       HOST: '127.0.0.1',

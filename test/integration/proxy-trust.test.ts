@@ -15,11 +15,50 @@ test('PROXY_SHARED_SECRET is validated without echoing the value', () => {
     );
   }
   assert.equal(makeTestConfig({ PROXY_SHARED_SECRET: PROXY_SECRET }).proxySharedSecret, PROXY_SECRET);
+  assert.equal(makeTestConfig({ PROXY_SHARED_SECRET: PROXY_SECRET }).proxyOnly, false);
   assert.equal(makeTestConfig().proxySharedSecret, null);
   assert.throws(
     () => makeTestConfig({ PROXY_SHARED_SECRET: PROXY_SECRET, TRUST_PROXY: 'loopback' }),
     (error: unknown) => error instanceof ConfigError && /either TRUST_PROXY or PROXY_SHARED_SECRET/.test(error.message),
   );
+  assert.throws(
+    () => makeTestConfig({ GATEWAY_PROXY_ONLY: 'true' }),
+    (error: unknown) =>
+      error instanceof ConfigError &&
+      /GATEWAY_PROXY_ONLY=true requires PROXY_SHARED_SECRET/.test(error.message),
+    'proxy-only deployments must fail closed without a proxy secret',
+  );
+  assert.throws(
+    () => makeTestConfig({ GATEWAY_PROXY_ONLY: 'true', TRUST_PROXY: 'loopback' }),
+    (error: unknown) =>
+      error instanceof ConfigError &&
+      /GATEWAY_PROXY_ONLY=true requires PROXY_SHARED_SECRET/.test(error.message),
+  );
+  const proxyOnlyConfig = makeTestConfig({
+    NODE_ENV: 'production',
+    APP_BASE_URL: 'https://family-gateway.example.test',
+    DATABASE_URL: 'postgresql://app:pass@127.0.0.1:5432/family_gateway',
+    DATABASE_SSL_MODE: 'disable',
+    GATEWAY_PROXY_ONLY: 'true',
+    PROXY_SHARED_SECRET: PROXY_SECRET,
+  });
+  assert.equal(proxyOnlyConfig.proxyOnly, true);
+  assert.equal(proxyOnlyConfig.proxySharedSecret, PROXY_SECRET);
+  assert.throws(
+    () =>
+      makeTestConfig({
+        NODE_ENV: 'production',
+        APP_BASE_URL: 'https://family-gateway.example.test',
+        DATABASE_URL: 'postgresql://app:pass@127.0.0.1:5432/family_gateway',
+        DATABASE_SSL_MODE: 'disable',
+        GATEWAY_PROXY_ONLY: 'true',
+      }),
+    (error: unknown) =>
+      error instanceof ConfigError &&
+      /GATEWAY_PROXY_ONLY=true requires PROXY_SHARED_SECRET/.test(error.message),
+    'production proxy-only deployments must fail closed without PROXY_SHARED_SECRET',
+  );
+  assert.equal(makeTestConfig({ NODE_ENV: 'production', APP_BASE_URL: 'https://family-gateway.example.test', DATABASE_URL: 'postgresql://app:pass@127.0.0.1:5432/family_gateway', DATABASE_SSL_MODE: 'disable' }).proxyOnly, false);
 });
 
 test('configured proxy secret gates backend access, trusts only validated client IPs, and keeps health open', async () => {

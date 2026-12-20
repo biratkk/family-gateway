@@ -89,6 +89,7 @@ test('landing follows the asymmetric split editorial format without copying the 
       titleWeight: Number(titleStyle.fontWeight),
       titleSize: parseFloat(titleStyle.fontSize),
       titleFont: titleStyle.fontFamily,
+      ctaBackground: getComputedStyle(cta).backgroundColor,
       ledeAlign: getComputedStyle(lede).textAlign,
       ledeWidth: ledeRect.width,
       ledeText: lede.innerText.trim(),
@@ -106,14 +107,15 @@ test('landing follows the asymmetric split editorial format without copying the 
       secondaryBorderStyle: secondaryStyle.borderTopStyle,
       secondaryBorderColor: secondaryStyle.borderTopColor,
       secondaryBackground: secondaryStyle.backgroundColor,
+      secondaryColor: secondaryStyle.color,
       secondaryText: secondary.innerText.trim().replace(/\s+/g, ' '),
       secondaryHasArrow: Boolean(secondary.querySelector('svg')),
     };
   });
   assert.equal(hero.titleAlign, 'left');
-  assert.equal(hero.titleWeight, 600, 'hero title uses the 600 display weight');
+  assert.equal(hero.titleWeight, 600, 'hero title uses the Inter display weight from the Exploremiam reference');
   assert.ok(hero.titleSize >= 60, 'hero title is a large editorial display');
-  assert.match(hero.titleFont, /Manrope/);
+  assert.match(hero.titleFont, /Inter/, 'hero title uses the Inter display family');
   assert.equal(hero.ledeAlign, 'left');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');
@@ -123,14 +125,13 @@ test('landing follows the asymmetric split editorial format without copying the 
   assert.equal(hero.ctaShadow.includes('inset'), false, 'hero CTA has no decorative inset shadow');
   assert.equal(hero.secondaryTag, 'A');
   assert.equal(hero.secondarySlot, 'button');
-  assert.equal(hero.secondaryVariant, 'outline', 'secondary hero action uses the shadcn outline button variant');
+  assert.equal(hero.secondaryVariant, 'secondary', 'secondary hero action uses the dark-slate filled secondary variant');
   assert.equal(hero.secondaryRadius, 4, 'secondary hero action uses the 4px UI radius');
   assert.equal(hero.secondaryHref, '#provider-status');
   assert.ok(hero.secondaryHeight >= 44, 'secondary hero action keeps a 44px target');
-  assert.equal(hero.secondaryBorderWidth, 1, 'secondary hero action keeps its outline border');
-  assert.equal(hero.secondaryBorderStyle, 'solid');
-  assert.notEqual(hero.secondaryBorderColor, 'rgba(0, 0, 0, 0)');
   assert.notEqual(hero.secondaryBackground, 'rgba(0, 0, 0, 0)');
+  assert.notEqual(hero.secondaryBackground, hero.ctaBackground, 'secondary action is dark slate, distinct from the emerald primary CTA');
+  assert.notEqual(hero.secondaryColor, hero.secondaryBackground, 'secondary action uses near-white text on the dark-slate fill');
   assert.equal(hero.secondaryText, 'Read the provider ledger');
   assert.equal(hero.secondaryHasArrow, true);
 
@@ -447,7 +448,7 @@ test('landing format fits 320, 375, 414, 768 and desktop with stacked tiles and 
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero CTA fits at ${width}px`);
     assert.ok(box && box.height >= 44, `hero CTA tap target at ${width}px`);
     const secondaryBox = await page.locator('.hero-actions a[href="#provider-status"]').boundingBox();
-    assert.ok(secondaryBox && secondaryBox.height >= 44, `hero secondary outline action target at ${width}px`);
+    assert.ok(secondaryBox && secondaryBox.height >= 44, `hero secondary action target at ${width}px`);
     const titleSize = await page.locator('.hero-title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
     assert.ok(titleSize >= 36, `hero title stays legible at ${width}px`);
 

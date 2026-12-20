@@ -9,15 +9,15 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default:
-          "border-[color-mix(in_oklch,var(--color-accent),transparent_82%)] bg-[var(--color-accent-soft)] text-[var(--color-accent-strong)]",
+          "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-accent-ink)]",
         secondary:
-          "border-[var(--color-rule)] bg-[var(--color-paper-2)] text-[var(--color-ink-2)]",
+          "border-[color-mix(in_oklch,var(--color-secondary-ink),var(--color-secondary-fill)_65%)] bg-[var(--color-secondary-fill)] text-[var(--color-secondary-ink)]",
         destructive:
           "border-[color-mix(in_oklch,var(--color-danger),transparent_80%)] bg-[var(--color-danger-soft)] text-[var(--color-danger)]",
         outline:
           "border-[var(--color-rule-2)] bg-[var(--color-card)] text-[var(--color-ink-2)]",
         ghost: "border-transparent bg-transparent text-[var(--color-ink-2)]",
-        link: "h-auto border-transparent bg-transparent px-0 text-[var(--color-accent)] underline-offset-4 hover:underline",
+        link: "h-auto border-transparent bg-transparent px-0 text-[var(--color-accent-strong)] underline-offset-4 hover:underline",
       },
     },
     defaultVariants: {
