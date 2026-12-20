@@ -7,6 +7,7 @@ import { verifierFor } from '../providers/index.ts';
 import { OPENROUTER_BALANCE_PROVENANCE } from '../providers/openrouter.ts';
 import type { VerificationSnapshot } from '../providers/types.ts';
 import { recordAudit } from './audit.ts';
+import { cancelOpenCodeCallsForConnection } from '../opencode/active-calls.ts';
 import { notify } from './notifications.ts';
 import {
   isProviderId,
@@ -399,6 +400,7 @@ export function disconnectProvider(
       canceledRequests: pendingRequests.length,
     };
   });
+  cancelOpenCodeCallsForConnection(ctx.db, connectionId, 'connection_disconnected');
   tryTruncateWal(ctx.db);
   return result;
 }

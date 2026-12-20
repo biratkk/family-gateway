@@ -5,6 +5,7 @@ import type { AppContext } from '../context.ts';
 import type { OpenCodeCaller } from '../domain/opencode-credentials.ts';
 import { recordUsageEvent } from '../domain/usage.ts';
 import { AppError } from '../lib/errors.ts';
+import { registerOpenCodeCall, type OpenCodeCancelReason } from './active-calls.ts';
 import type { SanitizedChatRequest } from './chat-request.ts';
 
 interface ProviderUsage {
@@ -159,6 +160,32 @@ function recordFailed(
   });
 }
 
+function abortedError(reason: string | null): AppError {
+  const chargesNote = 'Cancellation was best effort; tokens or charges already incurred cannot be undone.';
+  if (reason === 'credential_revoked') {
+    return new AppError(
+      403,
+      'credential_revoked',
+      `This gateway credential was revoked while the call was in progress. ${chargesNote}`,
+    );
+  }
+  if (reason === 'connection_disconnected') {
+    return new AppError(
+      403,
+      'connection_disconnected',
+      `The OpenRouter connection was disconnected while the call was in progress. ${chargesNote}`,
+    );
+  }
+  if (reason === 'provider_timeout') {
+    return new AppError(
+      504,
+      'provider_timeout',
+      `OpenRouter did not finish the call within the configured timeout. ${chargesNote}`,
+    );
+  }
+  return new AppError(502, 'request_aborted', `The call was aborted before completion. ${chargesNote}`);
+}
+
 export async function proxyOpenCodeChatCompletion(
   ctx: AppContext,
   request: FastifyRequest,
@@ -168,10 +195,42 @@ export async function proxyOpenCodeChatCompletion(
 ): Promise<void> {
   const startedAt = Date.now();
   const controller = new AbortController();
-  const abort = () => controller.abort();
-  const timeout = setTimeout(abort, ctx.config.upstream.requestTimeoutMs);
+  let abortReason: string | null = null;
+  let finalized = false;
+  let cancelUpstreamBody: ((reason: string) => void) | null = null;
+  let transform: Transform | null = null;
+
+  const abortWith = (reason: OpenCodeCancelReason | string) => {
+    if (finalized) return;
+    if (!abortReason) abortReason = reason;
+    controller.abort(reason);
+    cancelUpstreamBody?.(reason);
+    if (transform && !transform.destroyed) transform.destroy(new Error(`aborted:${reason}`));
+  };
+  const onDownstreamClosed = () => abortWith('downstream_closed');
+  const activeCall = registerOpenCodeCall(ctx.db, {
+    credentialId: caller.credentialId,
+    connectionId: caller.connectionId,
+    onCancel: (reason) => abortWith(reason),
+  });
+  const timeout = setTimeout(() => abortWith('provider_timeout'), ctx.config.upstream.requestTimeoutMs);
   timeout.unref?.();
-  request.raw.once('aborted', abort);
+  request.raw.once('aborted', onDownstreamClosed);
+  reply.raw.once('close', onDownstreamClosed);
+
+  const finalize = (failed: boolean, errorCode: string | null, usage?: ProviderUsage) => {
+    if (finalized) return;
+    finalized = true;
+    clearTimeout(timeout);
+    request.raw.off('aborted', onDownstreamClosed);
+    reply.raw.off('close', onDownstreamClosed);
+    activeCall.unregister();
+    if (failed) {
+      recordFailed(ctx, caller, errorCode ?? abortReason ?? 'provider_stream_error', startedAt);
+    } else {
+      recordCompleted(ctx, caller, usage ?? { promptTokens: null, completionTokens: null }, startedAt);
+    }
+  };
 
   let upstream: Response;
   try {
@@ -187,9 +246,12 @@ export async function proxyOpenCodeChatCompletion(
       signal: controller.signal,
     });
   } catch {
-    clearTimeout(timeout);
-    request.raw.off('aborted', abort);
-    recordFailed(ctx, caller, 'provider_unreachable', startedAt);
+    if (abortReason) {
+      const error = abortedError(abortReason);
+      finalize(true, error.code);
+      throw error;
+    }
+    finalize(true, 'provider_unreachable');
     throw new AppError(
       502,
       'provider_unreachable',
@@ -197,11 +259,13 @@ export async function proxyOpenCodeChatCompletion(
     );
   }
 
+  cancelUpstreamBody = (reason) => {
+    upstream.body?.cancel(reason).catch(() => undefined);
+  };
+
   if (upstream.status >= 300 && upstream.status < 400) {
     await upstream.body?.cancel().catch(() => undefined);
-    clearTimeout(timeout);
-    request.raw.off('aborted', abort);
-    recordFailed(ctx, caller, 'provider_redirect_rejected', startedAt);
+    finalize(true, 'provider_redirect_rejected');
     throw new AppError(
       502,
       'provider_redirect_rejected',
@@ -211,10 +275,8 @@ export async function proxyOpenCodeChatCompletion(
 
   if (!upstream.ok) {
     await upstream.body?.cancel().catch(() => undefined);
-    clearTimeout(timeout);
-    request.raw.off('aborted', abort);
     const error = upstreamErrorFor(upstream.status, upstream.headers.get('retry-after'));
-    recordFailed(ctx, caller, error.code, startedAt);
+    finalize(true, error.code);
     throw error;
   }
 
@@ -223,56 +285,54 @@ export async function proxyOpenCodeChatCompletion(
     try {
       text = await upstream.text();
     } catch {
-      clearTimeout(timeout);
-      request.raw.off('aborted', abort);
-      recordFailed(ctx, caller, 'provider_unreachable', startedAt);
+      if (abortReason) {
+        const error = abortedError(abortReason);
+        finalize(true, error.code);
+        throw error;
+      }
+      finalize(true, 'provider_unreachable');
       throw new AppError(502, 'provider_unreachable', 'OpenRouter interrupted the response. Try again.');
     }
-    clearTimeout(timeout);
-    request.raw.off('aborted', abort);
-    recordCompleted(ctx, caller, parseJsonUsage(text), startedAt);
+    finalize(false, null, parseJsonUsage(text));
     reply.header('Cache-Control', 'no-store');
     reply.type('application/json; charset=utf-8');
     return reply.send(text);
   }
 
   if (!upstream.body) {
-    clearTimeout(timeout);
-    request.raw.off('aborted', abort);
-    recordFailed(ctx, caller, 'provider_empty_response', startedAt);
+    finalize(true, 'provider_empty_response');
     throw new AppError(502, 'provider_error', 'OpenRouter returned an empty stream. Try again.');
   }
 
   const collector = new SseUsageCollector();
-  let settled = false;
-  const finish = (failed: boolean, errorCode: string | null) => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timeout);
-    request.raw.off('aborted', abort);
-    if (failed) recordFailed(ctx, caller, errorCode ?? 'provider_stream_error', startedAt);
-    else recordCompleted(ctx, caller, collector.end(), startedAt);
-  };
-  const transform = new Transform({
+  const streamTransform = new Transform({
     transform(chunk: Buffer | string, _encoding, callback) {
       collector.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       callback(null, chunk);
     },
     flush(callback) {
-      finish(false, null);
+      finalize(false, null, collector.end());
       callback();
     },
     destroy(error, callback) {
-      if (error) finish(true, 'provider_stream_error');
+      if (error) finalize(true, abortReason ?? 'provider_stream_error');
       callback(error);
     },
   });
+  transform = streamTransform;
   const source = Readable.fromWeb(upstream.body as never);
-  source.on('error', () => transform.destroy(new Error('Upstream stream failed.')));
-  transform.once('close', () => finish(true, 'stream_closed'));
+  cancelUpstreamBody = (reason) => {
+    upstream.body?.cancel(reason).catch(() => undefined);
+    if (!source.destroyed) source.destroy(new Error(`aborted:${reason}`));
+    if (!streamTransform.destroyed) streamTransform.destroy(new Error(`aborted:${reason}`));
+  };
+  source.on('error', () => {
+    if (!streamTransform.destroyed) streamTransform.destroy(new Error('Upstream stream failed.'));
+  });
+  streamTransform.once('close', () => finalize(true, abortReason ?? 'stream_closed'));
 
   reply.header('Content-Type', 'text/event-stream; charset=utf-8');
   reply.header('Cache-Control', 'no-cache, no-store');
   reply.header('X-Accel-Buffering', 'no');
-  return reply.send(source.pipe(transform));
+  return reply.send(source.pipe(streamTransform));
 }

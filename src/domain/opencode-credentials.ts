@@ -5,6 +5,7 @@ import { decryptSecret, newId, randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError, badRequest, conflict, notFound, unauthorized } from '../lib/errors.ts';
 import { requireTrimmedString } from '../lib/validate.ts';
 import { recordAudit } from './audit.ts';
+import { cancelOpenCodeCallsForCredential } from '../opencode/active-calls.ts';
 
 export const OPENCODE_PILOT_EXPERIMENTAL_WARNING =
   'Experimental self-hosted pilot. OpenRouter and model provider terms may not authorize proxying access through another service. Confirm the terms for your connection and model before enabling it. Family Gateway uses only your own active OpenRouter API key, never shares allowances, never uses subscriptions, and never falls back to another model or connection. Your own OpenRouter account can incur charges for these calls; Family Gateway provides no spending limit or billing guarantee.';
@@ -276,7 +277,7 @@ export function revokeOpenCodeCredential(
   credentialId: string,
 ): OpenCodeCredentialView {
   const now = ctx.clock.now().toISOString();
-  return inImmediateTransaction(ctx.db, () => {
+  const view = inImmediateTransaction(ctx.db, () => {
     const row = getOwnedCredentialRow(ctx.db, userId, credentialId);
     if (!row.revoked_at) {
       ctx.db
@@ -293,6 +294,8 @@ export function revokeOpenCodeCredential(
     }
     return toView(getOwnedCredentialRow(ctx.db, userId, row.id), ctx.config);
   });
+  cancelOpenCodeCallsForCredential(ctx.db, credentialId, 'credential_revoked');
+  return view;
 }
 
 function parseBearerToken(authorization: string | undefined): string {

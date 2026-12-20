@@ -13,6 +13,7 @@ export interface PilotReply {
   headers?: Record<string, string>;
   body?: unknown;
   chunks?: string[];
+  open?: (response: ServerResponse) => void;
 }
 
 export type PilotHandler = (request: RecordedPilotRequest) => PilotReply | Promise<PilotReply>;
@@ -33,10 +34,14 @@ async function readBody(request: IncomingMessage): Promise<string> {
 
 function sendReply(response: ServerResponse, reply: PilotReply): void {
   const headers: Record<string, string> = {
+    'content-type': reply.chunks || reply.open ? 'text/event-stream' : 'application/json',
     ...(reply.headers ?? {}),
-    'content-type': reply.chunks ? 'text/event-stream' : 'application/json',
   };
   response.writeHead(reply.status, headers);
+  if (reply.open) {
+    reply.open(response);
+    return;
+  }
   if (reply.chunks) {
     for (const chunk of reply.chunks) response.write(chunk);
     response.end();
