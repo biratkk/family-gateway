@@ -35,13 +35,25 @@ after(async () => {
   await upstream?.close();
 });
 
-function collectPageErrors(page: Page, label: string): string[] {
+interface ExpectedHttpError {
+  status: number;
+  urlIncludes: string;
+}
+
+function collectPageErrors(page: Page, label: string, expectedHttpErrors: ExpectedHttpError[] = []): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
     const text = message.text();
-    if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(text)) return;
+    const httpMatch = text.match(/^Failed to load resource: the server responded with a status of (\d{3})\b/);
+    if (httpMatch) {
+      const status = Number(httpMatch[1]);
+      const url = message.location().url ?? '';
+      if (expectedHttpErrors.some((expected) => expected.status === status && url.includes(expected.urlIncludes))) {
+        return;
+      }
+    }
     errors.push(`${label} console: ${text}`);
   });
   return errors;
@@ -640,9 +652,90 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.getByRole('button', { name: 'Join Touch House', exact: true }).tap();
   await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
   await page.getByRole('heading', { level: 1, name: 'Touch House' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
   assert.match(await page.locator('section[aria-labelledby="members-title"]').innerText(), /Friend Mobile/);
   assert.equal(await page.title(), 'Touch House · Family Gateway');
+  await assertRouteLayout(page, 'joined group route');
   await assertFitsWidths(page, 'joined group', [320, 375, 414]);
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('provider key errors mark and focus the key only for key rejections, clear on provider change, and keep outages and expired sessions valid', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'provider-errors', [
+    { status: 400, urlIncludes: '/api/providers/connections' },
+    { status: 502, urlIncludes: '/api/providers/connections' },
+    { status: 401, urlIncludes: '/api/providers/connections' },
+  ]);
+
+  await page.goto(`${server.baseUrl}/signin`);
+  await page.locator('#dev-email').waitFor({ state: 'visible' });
+  await page.locator('#dev-email').fill('a11y.provider.errors@example.test');
+  await page.locator('#dev-name').fill('Provider Errors');
+  await page.getByRole('button', { name: 'Sign in for development' }).click();
+  await page.waitForURL(/\/app$/);
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+
+  const select = page.locator('#connect-provider');
+  const keyInput = page.locator('#connect-key');
+  const keyError = page.locator('#connect-key-error');
+  const submit = page.getByRole('button', { name: 'Verify and connect' });
+
+  upstream.openRouter = () => ({ status: 401, body: { error: { message: 'Invalid API key' } } });
+  await page.locator('#connect-label').fill('Rejected key');
+  await keyInput.fill('sk-or-v1-rejected-key-12345678');
+  await submit.click();
+  await page.getByRole('alert').filter({ hasText: /OpenRouter rejected that API key\./ }).waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'connect-key', 'a key rejection returns focus to the key field');
+  assert.equal(await keyInput.getAttribute('aria-invalid'), 'true');
+  assert.match((await keyInput.getAttribute('aria-describedby')) ?? '', /connect-key-error/);
+  assert.match(await keyError.innerText(), /OpenRouter rejected that API key\./);
+
+  await select.click();
+  await page.getByRole('option', { name: 'Anthropic', exact: true }).click();
+  await page.locator('#connect-key-error').waitFor({ state: 'detached' });
+  assert.equal(await keyInput.getAttribute('aria-invalid'), null);
+  assert.equal(await keyInput.getAttribute('aria-describedby'), 'connect-key-hint');
+  assert.match(await page.locator('label[for="connect-key"]').innerText(), /Anthropic API key/);
+
+  await select.click();
+  await page.getByRole('option', { name: 'OpenRouter', exact: true }).click();
+  upstream.openRouter = () => ({ status: 500, body: { error: 'upstream down' } });
+  await page.locator('#connect-label').fill('Outage key');
+  await keyInput.fill('sk-or-v1-outage-key-12345678');
+  await submit.click();
+  await page.getByRole('alert').filter({ hasText: /OpenRouter returned an error \(HTTP 500\) while verifying the key\./ }).waitFor({
+    state: 'visible',
+  });
+  const outageFocus = await page.evaluate(() => ({ id: document.activeElement?.id, tag: document.activeElement?.tagName }));
+  assert.notEqual(outageFocus.id, 'connect-key', 'an outage does not move focus to the key field');
+  assert.notEqual(outageFocus.tag, 'INPUT');
+  assert.equal(await keyInput.getAttribute('aria-invalid'), null, 'an outage does not mark the key invalid');
+  assert.equal(await keyInput.getAttribute('aria-describedby'), 'connect-key-hint');
+  assert.equal(await page.locator('article.ledger-row').filter({ hasText: 'Outage key' }).count(), 0);
+
+  await select.click();
+  await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
+  await page.locator('#connect-key-error').waitFor({ state: 'detached' });
+  assert.equal(await keyInput.getAttribute('aria-invalid'), null, 'changing provider clears the stale outage error');
+  assert.equal(await keyInput.getAttribute('aria-describedby'), 'connect-key-hint');
+
+  await select.click();
+  await page.getByRole('option', { name: 'OpenRouter', exact: true }).click();
+  await context.clearCookies();
+  await page.locator('#connect-label').fill('Expired session key');
+  await keyInput.fill('sk-or-v1-expired-session-key-12345678');
+  await submit.click();
+  await page.getByRole('alert').filter({ hasText: /Sign in to continue\./ }).waitFor({ state: 'visible' });
+  const sessionFocus = await page.evaluate(() => ({ id: document.activeElement?.id, tag: document.activeElement?.tagName }));
+  assert.notEqual(sessionFocus.id, 'connect-key', 'an expired session does not move focus to the key field');
+  assert.notEqual(sessionFocus.tag, 'INPUT');
+  assert.equal(await keyInput.getAttribute('aria-invalid'), null, 'an expired session does not mark the key invalid');
+  assert.equal(await keyInput.getAttribute('aria-describedby'), 'connect-key-hint');
 
   assert.deepEqual(errors, []);
   await context.close();

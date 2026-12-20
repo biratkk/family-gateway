@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select.tsx';
-import { apiRequest, errorMessage } from '../lib/api.ts';
+import { ApiError, apiRequest, errorMessage } from '../lib/api.ts';
 import {
   mergeLoadedConnections,
   refreshConnectionSnapshot,
@@ -25,6 +25,10 @@ import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
 import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
+
+function isKeyRejectionError(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === 'provider_key_rejected' || error.code === 'invalid_api_key');
+}
 
 function UsageBlock({ connection }: { connection: ConnectionView }) {
   const usage = connection.usage;
@@ -148,7 +152,13 @@ export function ProvidersPage() {
   const [apiKey, setApiKey] = React.useState('');
   const [label, setLabel] = React.useState('');
   const [connectError, setConnectError] = React.useState<string | null>(null);
+  const [connectKeyInvalid, setConnectKeyInvalid] = React.useState(false);
   const connectKeyRef = React.useRef<HTMLInputElement>(null);
+
+  function clearConnectError() {
+    setConnectError(null);
+    setConnectKeyInvalid(false);
+  }
 
   const load = React.useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -176,10 +186,11 @@ export function ProvidersPage() {
     event.preventDefault();
     setActionError(null);
     setActionNote(null);
-    setConnectError(null);
+    clearConnectError();
     const key = apiKey.trim();
     if (!key) {
       setConnectError('Paste the provider API key to verify it. Nothing was saved.');
+      setConnectKeyInvalid(true);
       connectKeyRef.current?.focus();
       return;
     }
@@ -197,7 +208,10 @@ export function ProvidersPage() {
       );
       await load();
     } catch (error) {
+      const keyRejected = isKeyRejectionError(error);
       setConnectError(errorMessage(error));
+      setConnectKeyInvalid(keyRejected);
+      if (keyRejected) connectKeyRef.current?.focus();
     } finally {
       setBusy(null);
     }
@@ -375,7 +389,13 @@ export function ProvidersPage() {
           <div className="form-grid form-grid--2">
             <Field>
               <FieldLabel htmlFor="connect-provider">Provider</FieldLabel>
-              <Select value={provider} onValueChange={(value) => setProvider(value as ProviderId)}>
+              <Select
+                value={provider}
+                onValueChange={(value) => {
+                  setProvider(value as ProviderId);
+                  clearConnectError();
+                }}
+              >
                 <SelectTrigger id="connect-provider" className="w-full">
                   <SelectValue placeholder="Choose provider" />
                 </SelectTrigger>
@@ -415,11 +435,11 @@ export function ProvidersPage() {
               value={apiKey}
               onChange={(event) => {
                 setApiKey(event.target.value);
-                if (connectError) setConnectError(null);
+                if (connectError) clearConnectError();
               }}
               required
-              aria-invalid={connectError ? true : undefined}
-              aria-describedby={connectError ? 'connect-key-hint connect-key-error' : 'connect-key-hint'}
+              aria-invalid={connectKeyInvalid ? true : undefined}
+              aria-describedby={connectKeyInvalid ? 'connect-key-hint connect-key-error' : 'connect-key-hint'}
             />
             <FieldDescription id="connect-key-hint">
               Pasted keys are sent only to Family Gateway over this connection and never shown again after saving.
