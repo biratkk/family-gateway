@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+
+function readText(relativePath: string): string {
+  return readFileSync(join(ROOT, relativePath), 'utf8');
+}
+
+test('setup and deployment guides match the current split topology and verified TLS settings', () => {
+  const setup = readText('docs/setup-and-troubleshooting.md');
+  const deployment = readText('docs/deployment.md');
+
+  for (const expected of [
+    './deployment.md',
+    'GATEWAY_BACKEND_ORIGIN',
+    'GATEWAY_PROXY_SECRET',
+    'PROXY_SHARED_SECRET',
+    'DATABASE_SSL_MODE=verify-full',
+    'DATABASE_SSL_CA_PATH',
+    'DATABASE_SSL_CA_PEM',
+    'DATABASE_MIGRATION_SSL_CA_PATH',
+    'DATABASE_MIGRATION_SSL_CA_PEM',
+    'tsconfig.server.json',
+    'npm run build:server',
+    'verify-full',
+  ]) {
+    assert.ok(setup.includes(expected), `setup guide must document ${expected}`);
+  }
+  assert.equal(/pending.*PR6/i.test(setup), false, 'setup guide must not claim the split deployment is pending PR6');
+  assert.equal(/^DATABASE_SSL_MODE=require\s*$/m.test(setup), false, 'setup guide must not recommend require for production');
+  assert.equal(setup.includes('Use `require` or `verify-full`'), false, 'setup guide must not treat require as acceptable');
+  assert.match(setup, /`require` is rejected in production|rejects `DATABASE_SSL_MODE=require`|rejects `require`/i);
+  assert.match(setup, /no live deployment was performed|no live Vercel, Railway/i);
+
+  for (const expected of [
+    'GATEWAY_BACKEND_ORIGIN',
+    'GATEWAY_PROXY_SECRET',
+    'PROXY_SHARED_SECRET',
+    'DATABASE_SSL_MODE',
+    'DATABASE_SSL_CA_PATH',
+    'DATABASE_SSL_CA_PEM',
+    'DATABASE_MIGRATION_SSL_CA_PATH',
+    'DATABASE_MIGRATION_SSL_CA_PEM',
+    'verify-full',
+    'npm run build:server',
+    'tsconfig.server.json',
+  ]) {
+    assert.ok(deployment.includes(expected), `deployment guide must document ${expected}`);
+  }
+  assert.equal(/^DATABASE_SSL_MODE=require\s*$/m.test(deployment), false, 'deployment guide must not recommend require');
+  assert.equal(/^DATABASE_SSL_CA_PEM\s*=/m.test(deployment), false, 'deployment guide must not contain an assigned CA secret');
+  assert.equal(/^DATABASE_MIGRATION_SSL_CA_PEM\s*=/m.test(deployment), false, 'deployment guide must not contain an assigned migration CA secret');
+
+  const railwayVariables = deployment.indexOf('**Railway variables:**');
+  const googleCloud = deployment.indexOf('**Google Cloud:**');
+  const vercelVariables = deployment.indexOf('**Vercel variables:**');
+  const migrationApproval = deployment.indexOf('**Migration approval and Railway deploy:**');
+  const vercelDeploy = deployment.indexOf('**Vercel deploy:**');
+  assert.ok(railwayVariables >= 0 && googleCloud > railwayVariables, 'Railway variables come before Google callback setup');
+  assert.ok(vercelVariables > googleCloud, 'Vercel proxy variables come after the Railway domain and Google callback setup');
+  assert.ok(migrationApproval > vercelVariables, 'migration approval comes after Railway/Vercel variable setup');
+  assert.ok(vercelDeploy > migrationApproval, 'Vercel deploy comes after migration approval and Railway deploy');
+});
