@@ -143,8 +143,8 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
       logoLoaded: logo.complete && logo.naturalWidth > 0,
     };
   });
-  assert.notEqual(design.bodyBackground, design.frameBackground, 'the canvas sits on a distinct light grey outer background');
-  assert.equal(design.frameRadius, 4, 'the dashboard canvas uses the 4px UI radius');
+  assert.equal(design.bodyBackground, design.frameBackground, 'the canvas shares one light neutral page background with no dark outer frame');
+  assert.equal(design.frameRadius, 0, 'the full-bleed canvas has no outer frame radius');
   assert.match(design.titleFont, /Manrope/, 'the display sans is used for headings');
   assert.equal(Number(design.titleWeight), 600, 'display headings use weight 600');
   assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');

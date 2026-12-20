@@ -518,7 +518,6 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
   await assertElementRadii(
     page,
     [
-      { selector: '.app-frame' },
       { selector: '.site-nav' },
       { selector: '.site-nav .nav-link' },
       { selector: '.site-nav .nav-link[aria-current="page"]' },
