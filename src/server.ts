@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { loadConfig } from './config.ts';
-import { openDatabase } from './db/index.ts';
+import { openDatabase, type Db } from './db/index.ts';
+import { DatabaseWriterLockError } from './db/writer-lock.ts';
 import { buildApp } from './app.ts';
 import { OidcClient } from './auth/oidc.ts';
 import { RateLimiter } from './lib/rate-limit.ts';
@@ -21,7 +22,13 @@ if (!config.oidc && !config.authDevMode) {
   process.exit(1);
 }
 
-const db = openDatabase(config.databasePath);
+let db: Db;
+try {
+  db = openDatabase(config.databasePath);
+} catch (error) {
+  console.error(error instanceof DatabaseWriterLockError ? error.message : error);
+  process.exit(1);
+}
 const clock = systemClock;
 const context: AppContext = {
   config,

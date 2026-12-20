@@ -6,7 +6,6 @@ import { registerGroupRoutes } from './routes/groups.ts';
 import { registerProviderRoutes } from './routes/providers.ts';
 import { registerRequestRoutes } from './routes/requests.ts';
 import { registerOpenCodeRoutes } from './routes/opencode.ts';
-import { acquireOpenCodePilotLease } from './opencode/process-lock.ts';
 import { registerClientServing } from './static.ts';
 import { flushPendingWalTruncation } from './db/index.ts';
 import { AppError } from './lib/errors.ts';
@@ -33,13 +32,6 @@ export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): 
   });
 
   await app.register(cookie);
-
-  if (ctx.config.opencodePilot.enabled) {
-    const pilotLease = acquireOpenCodePilotLease(ctx.config.databasePath);
-    app.addHook('onClose', async () => {
-      pilotLease.release();
-    });
-  }
 
   app.addHook('onRequest', async () => {
     flushPendingWalTruncation(ctx.db);

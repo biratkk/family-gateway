@@ -2,25 +2,53 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS } from './schema.ts';
+import { acquireDatabaseWriterLock } from './writer-lock.ts';
 
 export type Db = DatabaseSync;
 
 const pendingWalTruncations = new WeakSet<Db>();
 
 export function openDatabase(path: string): Db {
-  if (path !== ':memory:') {
-    mkdirSync(dirname(path), { recursive: true });
+  const lease = path === ':memory:' ? null : acquireDatabaseWriterLock(path);
+  let db: DatabaseSync | null = null;
+  try {
+    if (path !== ':memory:') {
+      mkdirSync(dirname(path), { recursive: true });
+    }
+    db = new DatabaseSync(path);
+    db.exec('PRAGMA foreign_keys = ON;');
+    db.exec('PRAGMA busy_timeout = 5000;');
+    db.exec('PRAGMA secure_delete = ON;');
+    if (path !== ':memory:') {
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
+    migrate(db);
+    if (path !== ':memory:') tryTruncateWal(db);
+    if (lease) {
+      const instance = db;
+      const originalClose = instance.close.bind(instance);
+      let released = false;
+      Object.defineProperty(instance, 'close', {
+        configurable: true,
+        value: () => {
+          originalClose();
+          if (!released) {
+            released = true;
+            lease.release();
+          }
+        },
+      });
+    }
+    return db;
+  } catch (error) {
+    try {
+      db?.close();
+    } catch {
+      // The database may not have opened.
+    }
+    lease?.release();
+    throw error;
   }
-  const db = new DatabaseSync(path);
-  db.exec('PRAGMA foreign_keys = ON;');
-  db.exec('PRAGMA busy_timeout = 5000;');
-  db.exec('PRAGMA secure_delete = ON;');
-  if (path !== ':memory:') {
-    db.exec('PRAGMA journal_mode = WAL;');
-  }
-  migrate(db);
-  if (path !== ':memory:') tryTruncateWal(db);
-  return db;
 }
 
 export function migrate(db: Db): void {
