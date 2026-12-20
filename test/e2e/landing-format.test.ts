@@ -111,9 +111,9 @@ test('landing follows the asymmetric split editorial format without copying the 
     };
   });
   assert.equal(hero.titleAlign, 'left');
-  assert.equal(hero.titleWeight, 600, 'hero title uses the 600 display weight');
+  assert.equal(hero.titleWeight, 400, 'hero title uses the roman Georgia display weight');
   assert.ok(hero.titleSize >= 60, 'hero title is a large editorial display');
-  assert.match(hero.titleFont, /Manrope/);
+  assert.match(hero.titleFont, /Georgia/, 'hero title uses the Exploremiam editorial serif moment');
   assert.equal(hero.ledeAlign, 'left');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');

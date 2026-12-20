@@ -143,10 +143,10 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
       logoLoaded: logo.complete && logo.naturalWidth > 0,
     };
   });
-  assert.equal(design.bodyBackground, design.frameBackground, 'the canvas shares one light neutral page background with no dark outer frame');
+  assert.equal(design.bodyBackground, design.frameBackground, 'the full-bleed canvas shares one page background with no contrasting outer frame');
   assert.equal(design.frameRadius, 0, 'the full-bleed canvas has no outer frame radius');
-  assert.match(design.titleFont, /Manrope/, 'the display sans is used for headings');
-  assert.equal(Number(design.titleWeight), 600, 'display headings use weight 600');
+  assert.match(design.titleFont, /Georgia/, 'the Exploremiam editorial serif is used for the landing display moment');
+  assert.equal(Number(design.titleWeight), 400, 'landing display headings use the roman serif weight');
   assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');
   assert.equal(design.navCtaShadow.includes('inset'), false, 'primary nav CTA has no decorative inset shadow');
   assert.equal(design.primaryShadow.includes('inset'), false, 'primary buttons have no decorative inset shadow');
@@ -195,8 +195,8 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.getByRole('button', { name: 'Open menu' }).click();
   const sheet = page.locator('#site-menu');
   await sheet.waitFor({ state: 'visible' });
-  await sheet.getByRole('link', { name: 'Provider status' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await sheet.getByRole('link', { name: 'How it works' }).click();
+  await page.waitForFunction(() => window.location.hash === '#how-it-works');
   const sheetClosed = await page.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded');
   assert.equal(sheetClosed, 'false', 'mobile menu closes after navigation');
 

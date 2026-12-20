@@ -324,7 +324,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="doc-section landing-section" aria-labelledby="today-title">
+      <section className="doc-section landing-section" id="what-works-today" aria-labelledby="today-title">
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="today-title">
@@ -350,7 +350,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="doc-section landing-section" aria-labelledby="rules-title">
+      <section className="doc-section landing-section" id="house-rules" aria-labelledby="rules-title">
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="rules-title">

@@ -18,7 +18,7 @@ const buttonVariants = cva(
           "text-[var(--color-ink-2)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]",
         destructive:
           "border-[color-mix(in_oklch,var(--color-danger),transparent_78%)] bg-[var(--color-danger-soft)] text-[var(--color-danger)] hover:bg-[color-mix(in_oklch,var(--color-danger-soft),var(--color-danger)_12%)]",
-        link: "h-auto px-0 text-[var(--color-accent)] underline-offset-4 hover:underline",
+        link: "h-auto px-0 text-[var(--color-accent-strong)] underline-offset-4 hover:underline",
       },
       size: {
         default: "h-11 gap-2 px-4",
