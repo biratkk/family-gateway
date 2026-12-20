@@ -122,8 +122,18 @@ test('deployment ignore files exclude local secrets and keys while env example s
     }
     assert.ok(!lines.some((line) => line.startsWith('!.env')), `${filename} must not re-include env files`);
   }
+  const gitignoreLines = readFileSync(join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/).map((line) => line.trim());
+  for (const required of ['.env', '.env.*', '!.env.example', '*.pem', '*.key', '*.crt']) {
+    assert.ok(gitignoreLines.includes(required), `.gitignore must include ${required}`);
+  }
+  assert.ok(
+    gitignoreLines.indexOf('!.env.example') > gitignoreLines.indexOf('.env.*'),
+    '.env.example must be re-included after the .env.* ignore rule',
+  );
   const envExample = readFileSync(join(ROOT, '.env.example'), 'utf8');
   assert.match(envExample, /^PROXY_SHARED_SECRET=\s*$/m);
+  assert.match(envExample, /^DATABASE_SSL_CA_PEM=\s*$/m);
+  assert.match(envExample, /^DATABASE_MIGRATION_SSL_CA_PEM=\s*$/m);
   assert.match(envExample, /^# GATEWAY_BACKEND_ORIGIN=https:\/\/<railway-app-public-domain>$/m);
   assert.match(envExample, /^# GATEWAY_PROXY_SECRET=<same 32-512 character value as PROXY_SHARED_SECRET>$/m);
 });

@@ -1,10 +1,16 @@
 node_modules/
 .env
-.env.local
+.env.*
+!.env.example
 data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
 test-results/
 dist/
 .vercel/

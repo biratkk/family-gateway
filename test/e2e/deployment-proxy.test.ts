@@ -125,7 +125,7 @@ function closeServer(server: HttpServer | HttpsServer): Promise<void> {
   });
 }
 
-async function startRailwayTlsEdge(
+async function startSimulatedRailwayEdge(
   targetPort: number,
   port: number,
   tls: { key: string; cert: string },
@@ -195,7 +195,7 @@ function applyEdgeHeaders(response: ServerResponse, pathname: string, isHtml: bo
   }
 }
 
-function startVercelEdge(
+function startSimulatedVercelEdge(
   port: number,
   tls: { key: string; cert: string },
   proxy: (req: IncomingMessage, res: ServerResponse) => Promise<void>,
@@ -204,9 +204,9 @@ function startVercelEdge(
     const rawUrl = request.url ?? '/';
     const pathname = rawUrl.split('?')[0] ?? '/';
     if (pathname.startsWith('/api/') || pathname === '/api' || pathname.startsWith('/auth/') || pathname === '/auth') {
-      request.headers['x-real-ip'] = '127.0.0.1';
       request.headers['x-vercel-forwarded-for'] = '127.0.0.1';
-      request.headers['x-forwarded-for'] = '127.0.0.1';
+      request.headers['x-real-ip'] = '198.51.100.99';
+      request.headers['x-forwarded-for'] = '198.51.100.88';
       if (pathname.startsWith('/auth/') || pathname === '/auth') {
         const query = rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?')) : '';
         request.url = `/api/__gateway_auth${pathname.slice('/auth'.length)}${query}`;
@@ -335,7 +335,7 @@ async function fetchSession(page: import('playwright').Page): Promise<{
 }
 
 test(
-  'single-origin Vercel proxy + HTTPS Railway edge runs production sign-in, groups, providers, and headers on PostgreSQL',
+  'local single-origin proxy + HTTPS edge simulation runs production sign-in, groups, providers, and headers on PostgreSQL',
   { skip, timeout: 120_000 },
   async () => {
     assert.ok(existsSync(join(CLIENT_DIST, 'index.html')), 'run npm run build before this E2E test');
@@ -347,8 +347,8 @@ test(
     const edgePort = await freePort();
     const edgeUrl = `https://localhost:${edgePort}`;
     let backend: Awaited<ReturnType<typeof startE2EServer>> | undefined;
-    let railwayEdge: Awaited<ReturnType<typeof startRailwayTlsEdge>> | undefined;
-    let vercelEdge: Awaited<ReturnType<typeof startVercelEdge>> | undefined;
+    let railwayEdge: Awaited<ReturnType<typeof startSimulatedRailwayEdge>> | undefined;
+    let vercelEdge: Awaited<ReturnType<typeof startSimulatedVercelEdge>> | undefined;
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
     const OPENROUTER_KEY = 'sk-or-v1-edge-proxy-postgres-key-123456';
     try {
@@ -383,13 +383,13 @@ test(
         RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
       });
       const railwayPort = await freePort();
-      railwayEdge = await startRailwayTlsEdge(backend.port, railwayPort, tls);
+      railwayEdge = await startSimulatedRailwayEdge(backend.port, railwayPort, tls);
       const proxy = createGatewayProxy({
         backendOrigin: railwayEdge.url,
         proxySecret: PROXY_SECRET,
         tlsCa: tls.cert,
       });
-      vercelEdge = await startVercelEdge(edgePort, tls, proxy);
+      vercelEdge = await startSimulatedVercelEdge(edgePort, tls, proxy);
 
       const home = await tlsRequest(edgePort, '/');
       assert.equal(home.status, 200);
@@ -437,6 +437,15 @@ test(
         headers: { [PROXY_SECRET_HEADER]: 'wrong-secret-0123456789abcdefghijklmnop' },
       });
       assert.equal(directWrongSecret.status, 403);
+      const directSpoofedForwarding = await plainRequest(backend.port, '/api/session', {
+        headers: {
+          'x-forwarded-for': '203.0.113.10',
+          'x-vercel-forwarded-for': '203.0.113.11',
+          'x-real-ip': '203.0.113.12',
+          'x-family-gateway-client-ip': '203.0.113.13',
+        },
+      });
+      assert.equal(directSpoofedForwarding.status, 403);
       const directHealth = await plainRequest(backend.port, '/api/health');
       assert.equal(directHealth.status, 200);
       assert.equal(directHealth.headers['cache-control'], 'no-store');
