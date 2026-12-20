@@ -16,6 +16,8 @@ Allowance sharing stays switched off until a provider is verified as supporting 
 
 ## Setup
 
+For the official provider terms and sharing verification gaps, see [Provider sharing research](docs/provider-sharing-research.md).
+
 ```sh
 npm install
 cp .env.example .env
@@ -123,7 +125,7 @@ The Vite dev server proxies API and auth calls to the backend; open the URL Vite
 
 ## What is gated and not implemented
 
-No launch provider (Anthropic, OpenAI, OpenRouter) is verified as supporting allowance sharing between Family Gateway members. The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. In particular:
+No launch provider (Anthropic, OpenAI, OpenRouter) is verified as supporting allowance sharing between Family Gateway members. The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. See [Provider sharing research](docs/provider-sharing-research.md) for current official terms, documented organization/API mechanisms, and verification gaps. In particular:
 
 - **No approving, reserving, or sharing of allowances.** There is no share ledger, reservation, or spend from another member's key. Because request creation is refused while sharing is gated, no request can be created through the UI or API today. Previously stored requests can still be canceled, declined, or expired.
 - **No AI proxy or routing for allowance sharing.** The only proxy route is the opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection. It never forwards prompts to another member's connection, and no tokens, spend, or balances are deducted, granted, reserved, or shared.
