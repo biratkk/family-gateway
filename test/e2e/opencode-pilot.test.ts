@@ -47,21 +47,101 @@ function resolveExecutable(name: string): string | null {
   return null;
 }
 
-const openCodeBinary = resolveExecutable(process.env.OPENCODE_BIN ?? 'opencode');
-const versionCheck = openCodeBinary
-  ? spawnSync(openCodeBinary, ['--version'], { encoding: 'utf8', timeout: 5_000 })
-  : null;
-const versionOutput = versionCheck?.status === 0 ? versionCheck.stdout.trim() : null;
-const openCodeVersion = versionOutput ? (versionOutput.match(/\d+\.\d+\.\d+/)?.[0] ?? versionOutput) : null;
 const sandboxExecAvailable = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
 const externalEgressControl = process.env.OPENCODE_E2E_OUTER_EGRESS_CONTROL === '1';
-const unverifiedSkipReason = !openCodeBinary || !openCodeVersion
+const egressControlAvailable = sandboxExecAvailable || externalEgressControl;
+
+function buildIsolatedEnvironment(directory: string, extra: Record<string, string> = {}): Record<string, string> {
+  mkdirSync(join(directory, 'tmp'), { recursive: true });
+  return {
+    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+    HOME: directory,
+    TMPDIR: join(directory, 'tmp'),
+    XDG_CONFIG_HOME: join(directory, 'config'),
+    XDG_DATA_HOME: join(directory, 'data'),
+    XDG_CACHE_HOME: join(directory, 'cache'),
+    XDG_STATE_HOME: join(directory, 'state'),
+    LANG: 'C',
+    LC_ALL: 'C',
+    TERM: 'dumb',
+    NO_COLOR: '1',
+    ...extra,
+  };
+}
+
+function writeLoopbackSandboxProfile(directory: string): string {
+  const profilePath = join(directory, 'loopback-only.sb');
+  writeFileSync(profilePath, LOOPBACK_ONLY_SANDBOX_PROFILE);
+  return profilePath;
+}
+
+function loopbackSandboxInvocation(
+  profilePath: string | null,
+  executable: string,
+  args: string[],
+): { command: string; args: string[] } {
+  if (profilePath) {
+    return { command: '/usr/bin/sandbox-exec', args: ['-f', profilePath, executable, ...args] };
+  }
+  return { command: executable, args };
+}
+
+function probeOpenCodeVersion(binary: string): string | null {
+  if (!egressControlAvailable) return null;
+  const directory = mkdtempSync(join(tmpdir(), 'family-gateway-opencode-version-'));
+  try {
+    const env = buildIsolatedEnvironment(directory);
+    const profilePath = sandboxExecAvailable ? writeLoopbackSandboxProfile(directory) : null;
+    const invocation = loopbackSandboxInvocation(profilePath, binary, ['--version']);
+    const result = spawnSync(invocation.command, invocation.args, {
+      cwd: directory,
+      env,
+      encoding: 'utf8',
+      timeout: 5_000,
+    });
+    return result.status === 0 ? result.stdout.trim() : null;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function assertSandboxEgressPolicy(profilePath: string, directory: string, loopbackHealthUrl: string): void {
+  const script = `
+    (async () => {
+      const health = await fetch(${JSON.stringify(loopbackHealthUrl)}, { signal: AbortSignal.timeout(1500) });
+      if (!health.ok) process.exit(41);
+      try {
+        await fetch('http://192.0.2.1:80/', { signal: AbortSignal.timeout(1500) });
+        process.exit(40);
+      } catch (error) {
+        const code = error && error.cause && error.cause.code;
+        process.exit(code === 'EPERM' || code === 'EACCES' ? 0 : 43);
+      }
+    })();
+  `;
+  const result = spawnSync('/usr/bin/sandbox-exec', ['-f', profilePath, process.execPath, '-e', script], {
+    cwd: directory,
+    env: buildIsolatedEnvironment(directory),
+    encoding: 'utf8',
+    timeout: 5_000,
+  });
+  if (result.status !== 0) {
+    assert.fail(`sandbox egress-denial check failed (status ${result.status}): ${result.stderr || result.stdout}`);
+  }
+}
+
+const openCodeBinary = resolveExecutable(process.env.OPENCODE_BIN ?? 'opencode');
+const versionOutput = openCodeBinary ? probeOpenCodeVersion(openCodeBinary) : null;
+const openCodeVersion = versionOutput ? (versionOutput.match(/\d+\.\d+\.\d+/)?.[0] ?? versionOutput) : null;
+const unverifiedSkipReason = !openCodeBinary
   ? `OpenCode CLI (${process.env.OPENCODE_BIN ?? 'opencode'}) is not installed`
-  : openCodeVersion !== OPENCODE_TESTED_VERSION
-    ? `OpenCode CLI ${openCodeVersion} is not the pinned tested version ${OPENCODE_TESTED_VERSION}`
-    : !sandboxExecAvailable && !externalEgressControl
-      ? 'No enforceable loopback-only egress sandbox is available; run on macOS with /usr/bin/sandbox-exec or set OPENCODE_E2E_OUTER_EGRESS_CONTROL=1 only inside an externally network-isolated environment'
-      : false;
+  : !egressControlAvailable
+    ? 'No enforceable loopback-only egress sandbox is available; run on macOS with /usr/bin/sandbox-exec or set OPENCODE_E2E_OUTER_EGRESS_CONTROL=1 only inside an externally network-isolated environment'
+    : !openCodeVersion
+      ? `OpenCode CLI (${process.env.OPENCODE_BIN ?? 'opencode'}) version could not be probed inside the isolated environment`
+      : openCodeVersion !== OPENCODE_TESTED_VERSION
+        ? `OpenCode CLI ${openCodeVersion} is not the pinned tested version ${OPENCODE_TESTED_VERSION}`
+        : false;
 
 function isLoopbackUrl(raw: string): boolean {
   const hostname = new URL(raw).hostname;
@@ -194,6 +274,7 @@ async function runOpenCode(
   workDirectory: string,
   gatewayBaseUrl: string,
   token: string,
+  profilePath: string | null,
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const config = {
     $schema: 'https://opencode.ai/config.json',
@@ -212,15 +293,7 @@ async function runOpenCode(
       },
     },
   };
-  mkdirSync(join(directory, 'tmp'), { recursive: true });
-  const env = {
-    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-    HOME: directory,
-    TMPDIR: join(directory, 'tmp'),
-    XDG_CONFIG_HOME: join(directory, 'config'),
-    XDG_DATA_HOME: join(directory, 'data'),
-    XDG_CACHE_HOME: join(directory, 'cache'),
-    XDG_STATE_HOME: join(directory, 'state'),
+  const env = buildIsolatedEnvironment(directory, {
     OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
     OPENCODE_DISABLE_AUTOUPDATE: 'true',
     OPENCODE_DISABLE_MODELS_FETCH: 'true',
@@ -228,14 +301,11 @@ async function runOpenCode(
     OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
     OPENCODE_DISABLE_CLAUDE_CODE: 'true',
     OPENCODE_DB: join(directory, 'opencode.db'),
-    LANG: 'C',
-    LC_ALL: 'C',
-    TERM: 'dumb',
-    NO_COLOR: '1',
-  };
+  });
   assert.ok(openCodeBinary, 'OpenCode binary must be resolved before running');
   assert.equal(isLoopbackUrl(gatewayBaseUrl), true, 'gateway URL must be loopback-only');
   assert.equal(isLoopbackUrl(config.provider['family-gateway'].options.baseURL), true);
+  assert.equal(profilePath !== null || externalEgressControl, true, 'an egress control must be active');
   const runArgs = [
     'run',
     '--model',
@@ -244,15 +314,12 @@ async function runOpenCode(
     'json',
     'Read the test file and report the result.',
   ];
-  let command = openCodeBinary;
-  let args = runArgs;
-  if (sandboxExecAvailable) {
-    const profilePath = join(directory, 'loopback-only.sb');
-    writeFileSync(profilePath, LOOPBACK_ONLY_SANDBOX_PROFILE);
-    command = '/usr/bin/sandbox-exec';
-    args = ['-f', profilePath, openCodeBinary, ...runArgs];
-  }
-  const child = spawn(command, args, { cwd: workDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const invocation = loopbackSandboxInvocation(profilePath, openCodeBinary, runArgs);
+  const child = spawn(invocation.command, invocation.args, {
+    cwd: workDirectory,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -304,8 +371,12 @@ test(
     };
 
     try {
+      const profilePath = sandboxExecAvailable ? writeLoopbackSandboxProfile(directory) : null;
+      if (profilePath) {
+        assertSandboxEgressPolicy(profilePath, directory, `${server.baseUrl}/api/health`);
+      }
       const { token } = await signInAndIssueCredential(server);
-      const result = await runOpenCode(directory, workDirectory, server.baseUrl, token);
+      const result = await runOpenCode(directory, workDirectory, server.baseUrl, token, profilePath);
       assert.equal(result.code, 0, `OpenCode exited with ${result.code}. stderr: ${result.stderr}`);
       assert.match(result.stdout, /TOOL_ROUNDTRIP_OK/);
       assert.equal(toolResultSeen, true, 'OpenCode should send the tool result back through the gateway');
