@@ -7,6 +7,7 @@ export interface OidcConfig {
   redirectUri: string;
   discoveryUrl?: string;
   scopes: string;
+  requireHttps: boolean;
 }
 
 export interface UpstreamConfig {
@@ -61,8 +62,7 @@ function parsePositiveInt(name: string, value: string | undefined, fallback: num
   return parsed;
 }
 
-function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: string, env: AppEnv): string {
-  const value = (raw ?? fallback).replace(/\/+$/, '');
+function requireHttpsUrlInProduction(name: string, value: string, env: AppEnv): string {
   if (env !== 'production') return value;
   let parsed: URL;
   try {
@@ -74,6 +74,11 @@ function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: s
     throw new ConfigError(`${name} must use https:// in production.`);
   }
   return value;
+}
+
+function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: string, env: AppEnv): string {
+  const value = (raw ?? fallback).replace(/\/+$/, '');
+  return requireHttpsUrlInProduction(name, value, env);
 }
 
 function parseEncryptionKey(raw: string | undefined): Buffer {
@@ -112,14 +117,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   let oidc: OidcConfig | null = null;
   if (env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET) {
+    const issuer = env.OIDC_ISSUER || 'https://accounts.google.com';
+    const discoveryUrl = env.OIDC_DISCOVERY_URL || undefined;
+    const redirectUri = env.OIDC_REDIRECT_URI || `${appBaseUrl}/auth/callback`;
+    requireHttpsUrlInProduction('OIDC_ISSUER', issuer, appEnv);
+    if (discoveryUrl) requireHttpsUrlInProduction('OIDC_DISCOVERY_URL', discoveryUrl, appEnv);
+    requireHttpsUrlInProduction('OIDC_REDIRECT_URI', redirectUri, appEnv);
     oidc = {
-      issuer: env.OIDC_ISSUER || 'https://accounts.google.com',
+      issuer,
       clientId: env.OIDC_CLIENT_ID,
       clientSecret: env.OIDC_CLIENT_SECRET,
-      redirectUri: env.OIDC_REDIRECT_URI || `${appBaseUrl}/auth/callback`,
-      discoveryUrl: env.OIDC_DISCOVERY_URL || undefined,
+      redirectUri,
+      discoveryUrl,
       // Only the scopes needed to sign the user in. No AI-provider scopes are ever requested.
       scopes: 'openid email profile',
+      requireHttps: appEnv === 'production',
     };
   }
 

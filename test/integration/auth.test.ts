@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { OidcClient } from '../../src/auth/oidc.ts';
 import { startMockOidcProvider, type MockOidcProvider } from '../helpers/mock-oidc.ts';
 import { BrowserSession, createHarness, makeTestConfig, type TestHarness } from '../helpers/test-app.ts';
 import { loadConfig } from '../../src/config.ts';
@@ -241,6 +242,79 @@ test('Google authorization start and callback routes are rate limited per client
     assert.equal(recovered.statusCode, 302, 'rate limits recover after the window');
   } finally {
     await limited.close();
+  }
+});
+
+test('production requires https for configured and discovered OIDC endpoints', async () => {
+  const base = {
+    NODE_ENV: 'production',
+    APP_BASE_URL: 'https://gateway.example',
+    OIDC_CLIENT_ID: 'client-id',
+    OIDC_CLIENT_SECRET: 'client-secret',
+  };
+  const defaults = makeTestConfig(base);
+  assert.equal(defaults.oidc?.issuer, 'https://accounts.google.com');
+  assert.equal(defaults.oidc?.redirectUri, 'https://gateway.example/auth/callback');
+  assert.equal(defaults.oidc?.requireHttps, true);
+
+  for (const [name, value] of [
+    ['OIDC_ISSUER', 'http://issuer.example'],
+    ['OIDC_ISSUER', 'not-a-url'],
+    ['OIDC_DISCOVERY_URL', 'http://issuer.example/.well-known/openid-configuration'],
+    ['OIDC_DISCOVERY_URL', 'not-a-url'],
+    ['OIDC_REDIRECT_URI', 'http://gateway.example/auth/callback'],
+    ['OIDC_REDIRECT_URI', 'not-a-url'],
+  ] as const) {
+    assert.throws(() => makeTestConfig({ ...base, [name]: value }), new RegExp(`${name} must`));
+  }
+  const https = makeTestConfig({
+    ...base,
+    OIDC_ISSUER: 'https://issuer.example',
+    OIDC_DISCOVERY_URL: 'https://issuer.example/.well-known/openid-configuration',
+    OIDC_REDIRECT_URI: 'https://gateway.example/auth/callback',
+  });
+  assert.equal(https.oidc?.issuer, 'https://issuer.example');
+  assert.equal(https.oidc?.discoveryUrl, 'https://issuer.example/.well-known/openid-configuration');
+
+  for (const field of ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const) {
+    const document = {
+      issuer: 'https://issuer.example',
+      authorization_endpoint: 'https://issuer.example/authorize',
+      token_endpoint: 'https://issuer.example/token',
+      jwks_uri: 'https://issuer.example/jwks',
+      [field]: 'http://issuer.example/insecure',
+    };
+    const client = new OidcClient(https.oidc!, async () => new Response(JSON.stringify(document), { status: 200 }));
+    await assert.rejects(client.discover(), new RegExp(`${field} must use https:// in production`));
+  }
+});
+
+test('discovery override still requires the provider issuer to match OIDC_ISSUER', async () => {
+  provider.discoveryIssuer = provider.issuer;
+  const matching = makeTestConfig({
+    OIDC_CLIENT_ID: provider.clientId,
+    OIDC_CLIENT_SECRET: provider.clientSecret,
+    OIDC_ISSUER: provider.issuer,
+    OIDC_DISCOVERY_URL: `${provider.issuer}/.well-known/openid-configuration`,
+  });
+  const matchingClient = new OidcClient(matching.oidc!);
+  assert.equal((await matchingClient.discover()).issuer, provider.issuer);
+
+  const mismatched = makeTestConfig({
+    OIDC_CLIENT_ID: provider.clientId,
+    OIDC_CLIENT_SECRET: provider.clientSecret,
+    OIDC_ISSUER: `${provider.issuer}/different`,
+    OIDC_DISCOVERY_URL: `${provider.issuer}/.well-known/openid-configuration`,
+  });
+  const mismatchedClient = new OidcClient(mismatched.oidc!);
+  await assert.rejects(mismatchedClient.discover(), /issuer does not match OIDC_ISSUER/);
+
+  provider.discoveryIssuer = `${provider.issuer}/different`;
+  try {
+    const freshClient = new OidcClient(matching.oidc!);
+    await assert.rejects(freshClient.discover(), /issuer does not match OIDC_ISSUER/);
+  } finally {
+    provider.discoveryIssuer = provider.issuer;
   }
 });
 

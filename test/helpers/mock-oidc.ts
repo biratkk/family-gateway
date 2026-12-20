@@ -20,6 +20,7 @@ interface AuthCode {
 
 export interface MockOidcProvider {
   issuer: string;
+  discoveryIssuer: string;
   clientId: string;
   clientSecret: string;
   user: MockOidcUser;
@@ -63,6 +64,7 @@ export async function startMockOidcProvider(options: {
 
   const provider: MockOidcProvider = {
     issuer: '',
+    discoveryIssuer: '',
     clientId,
     clientSecret,
     user: options.user ?? {
@@ -81,7 +83,7 @@ export async function startMockOidcProvider(options: {
     const url = new URL(request.url ?? '/', baseUrl);
     if (request.method === 'GET' && url.pathname === '/oidc/.well-known/openid-configuration') {
       return sendJson(response, 200, {
-        issuer: issuer(),
+        issuer: provider.discoveryIssuer,
         authorization_endpoint: `${baseUrl}/oidc/authorize`,
         token_endpoint: `${baseUrl}/oidc/token`,
         jwks_uri: `${baseUrl}/oidc/jwks`,
@@ -158,7 +160,7 @@ export async function startMockOidcProvider(options: {
       if (entry.user.picture) payload.picture = entry.user.picture;
       const idToken = await new SignJWT(payload)
         .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
-        .setIssuer(issuer())
+        .setIssuer(provider.discoveryIssuer)
         .setAudience(clientId)
         .setSubject(entry.user.sub)
         .setIssuedAt()
@@ -186,6 +188,7 @@ export async function startMockOidcProvider(options: {
   if (!address || typeof address === 'string') throw new Error('Mock OIDC provider did not bind to a port.');
   baseUrl = `http://127.0.0.1:${address.port}`;
   provider.issuer = issuer();
+  provider.discoveryIssuer = provider.issuer;
   provider.close = () =>
     new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

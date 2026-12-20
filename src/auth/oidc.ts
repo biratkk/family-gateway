@@ -58,12 +58,28 @@ export class OidcClient {
     if (!body.authorization_endpoint || !body.token_endpoint || !body.jwks_uri || !body.issuer) {
       throw new OidcError('OIDC discovery document is incomplete.');
     }
+    if (body.issuer !== this.config.issuer) {
+      throw new OidcError('Identity provider issuer does not match OIDC_ISSUER.');
+    }
     return {
-      authorization_endpoint: body.authorization_endpoint,
-      token_endpoint: body.token_endpoint,
-      jwks_uri: body.jwks_uri,
+      authorization_endpoint: this.validateDiscoveredUrl('authorization_endpoint', body.authorization_endpoint),
+      token_endpoint: this.validateDiscoveredUrl('token_endpoint', body.token_endpoint),
+      jwks_uri: this.validateDiscoveredUrl('jwks_uri', body.jwks_uri),
       issuer: body.issuer,
     };
+  }
+
+  private validateDiscoveredUrl(name: string, value: string): string {
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new OidcError(`OIDC discovery returned an invalid ${name}.`);
+    }
+    if (this.config.requireHttps && parsed.protocol !== 'https:') {
+      throw new OidcError(`OIDC discovery ${name} must use https:// in production.`);
+    }
+    return value;
   }
 
   newAuthorizationRequest(): {
@@ -126,7 +142,7 @@ export class OidcClient {
     let payload: JWTPayload;
     try {
       const verified = await jwtVerify(idToken, this.jwks, {
-        issuer: discovery.issuer,
+        issuer: this.config.issuer,
         audience: this.config.clientId,
         clockTolerance: 30,
       });
@@ -138,7 +154,7 @@ export class OidcClient {
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) throw new OidcError('ID token has no subject.');
     if (typeof payload.email !== 'string' || payload.email.length === 0) throw new OidcError('ID token has no email.');
     if (payload.email_verified !== true) throw new OidcError('Email address is not verified by the identity provider.');
-    if (discovery.issuer !== this.config.issuer && !this.config.discoveryUrl) {
+    if (discovery.issuer !== this.config.issuer) {
       throw new OidcError('Identity provider issuer does not match OIDC_ISSUER.');
     }
     const name =
