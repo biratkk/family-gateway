@@ -147,6 +147,26 @@ test('OpenRouter missing spend stays unknown and reset estimates are labelled as
   assert.equal(row.provider_remaining_units, null);
 });
 
+test('OpenRouter keeps a reported remaining balance when only spend is missing', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Remaining only key', limit: 20, limit_remaining: 16, usage: null, limit_reset: null } },
+  });
+  const response = await connect(ada, {
+    provider: 'openrouter',
+    apiKey: 'sk-or-v1-remaining-only-key-222222',
+    label: 'Remaining only key',
+  });
+  assert.equal(response.statusCode, 201, response.body);
+  const usage = (response.json() as { connection: ConnectionView }).connection.usage;
+  assert.equal(usage.limitUnits, 20_000_000);
+  assert.equal(usage.usedUnits, null);
+  assert.equal(usage.remainingUnits, 16_000_000);
+  assert.equal(usage.resetsAt, null);
+  assert.match(usage.note, /The remaining balance is the amount OpenRouter reported/);
+  assert.doesNotMatch(usage.note, /remaining balance are unknown/);
+});
+
 test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {
   const before = (harness.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n;
 

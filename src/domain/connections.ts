@@ -90,7 +90,11 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
     const resetTimeEstimated = row.provider_reset_at !== null && meta.resetTimeEstimated === true;
     const noteParts = ['Limit reported by OpenRouter for this key.'];
     if (row.provider_used_units === null) {
-      noteParts.push('OpenRouter did not report spend for this key, so spend and remaining balance are unknown.');
+      noteParts.push(
+        row.provider_remaining_units === null
+          ? 'OpenRouter did not report spend for this key, so spend and remaining balance are unknown.'
+          : 'OpenRouter did not report spend for this key, so spend is unknown. The remaining balance is the amount OpenRouter reported.',
+      );
     }
     if (resetTimeEstimated) {
       noteParts.push(
