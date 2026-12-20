@@ -231,7 +231,7 @@ export function GroupPage() {
   return (
     <>
       <header className="page-head">
-        <p className="small muted mb-3">
+        <p className="back-link">
           <Link to="/app">← Your ledger</Link>
         </p>
         <div className="flex flex-wrap items-center gap-3">
@@ -385,7 +385,7 @@ export function GroupPage() {
             })}
           </div>
         ) : (
-          <p className="small muted mt-6">
+          <p className="empty-note">
             No requests involving you in this group yet. A request you send or receive stays pending until it is
             answered or the usage window ends.
           </p>
@@ -455,7 +455,7 @@ export function GroupPage() {
         ) : null}
 
         {isOwner && invitations.length > 0 ? (
-          <div className="ledger mt-8">
+          <div className="ledger mt-5">
             {invitations.map((invitation) => (
               <div className="ledger-row ledger-row--split" key={invitation.id}>
                 <div>
@@ -503,15 +503,20 @@ export function GroupPage() {
         <div className="ledger">
           {group.members.map((member) => (
             <div className="ledger-row ledger-row--split" key={member.userId}>
-              <div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <h3 className="ledger-row__title">{member.name}</h3>
-                  <Badge variant={member.role === 'owner' ? 'default' : 'secondary'}>{member.role}</Badge>
-                  {member.userId === session.user.id ? <span className="xs muted">You</span> : null}
+              <div className="entity">
+                <span className="avatar-tile" aria-hidden="true">
+                  {member.name.trim().charAt(0).toUpperCase() || 'M'}
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="ledger-row__title">{member.name}</h3>
+                    <Badge variant={member.role === 'owner' ? 'default' : 'secondary'}>{member.role}</Badge>
+                    {member.userId === session.user.id ? <span className="xs muted">You</span> : null}
+                  </div>
+                  <p className="ledger-row__meta">
+                    {member.email} · Joined {formatDate(member.joinedAt)}
+                  </p>
                 </div>
-                <p className="ledger-row__meta">
-                  {member.email} · Joined {formatDate(member.joinedAt)}
-                </p>
               </div>
               {isOwner && member.role !== 'owner' ? (
                 <Button
@@ -568,7 +573,7 @@ export function GroupPage() {
           members.
         </p>
         {activity.length === 0 ? (
-          <p className="small muted mt-6">Nothing has happened in this group yet.</p>
+          <p className="empty-note">Nothing has happened in this group yet.</p>
         ) : (
           <ul className="ledger mt-6 list-none p-0">
             {activity.map((entry) => (

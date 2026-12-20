@@ -75,6 +75,120 @@ function usageSummary(connection: ConnectionView): { label: string; figure: stri
   };
 }
 
+interface ReportedAllowance {
+  id: string;
+  name: string;
+  limitUnits: number;
+  usedUnits: number | null;
+  remainingUnits: number | null;
+  remainingCalculated: boolean;
+  usedPercent: number | null;
+}
+
+function allowanceBarWidth(used: number, limit: number): string {
+  return `${Math.min(100, Math.max(0, (used / limit) * 100))}%`;
+}
+
+function reportedAllowance(connection: ConnectionView): ReportedAllowance | null {
+  const usage = connection.usage;
+  const tracking = connection.tracking.capability === 'supported';
+  const knownLimit = usage.providerLimitKnown && usage.limitUnits !== null && usage.limitUnits > 0;
+  if (!tracking || usage.needsRefresh || !knownLimit || usage.limitUnits === null) return null;
+  return {
+    id: connection.id,
+    name: `${connection.providerName} · ${connection.label}`,
+    limitUnits: usage.limitUnits,
+    usedUnits: usage.usedUnits,
+    remainingUnits: usage.remainingUnits,
+    remainingCalculated: usage.remainingCalculated,
+    usedPercent: usage.usedUnits === null ? null : Math.min(100, Math.max(0, (usage.usedUnits / usage.limitUnits) * 100)),
+  };
+}
+
+function AllowanceOverview({
+  activeConnections,
+  resetsLabel,
+}: {
+  activeConnections: ConnectionView[];
+  resetsLabel: string;
+}) {
+  const rows = activeConnections.flatMap((connection) => {
+    const row = reportedAllowance(connection);
+    return row ? [row] : [];
+  });
+
+  return (
+    <div className="overview-panel">
+      <div className="overview-head">
+        <div>
+          <h2 className="overview-title">
+            <span className="status-dot status-dot--accent" aria-hidden="true" />
+            Allowance overview
+          </h2>
+          <p className="small muted mt-1">
+            Provider-reported limits only. An unknown limit is never shown as a confirmed balance.
+          </p>
+        </div>
+        <span className="overview-meta">Window resets {resetsLabel}</span>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="allowance-empty">
+          <p className="allowance-empty__title">No reported limit to show yet</p>
+          <p className="small muted">
+            Limits appear only when the provider reports them. Refresh an OpenRouter snapshot or connect a provider key
+            to see what the provider actually reports.
+          </p>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/app/providers">{activeConnections.length === 0 ? 'Connect a provider' : 'Manage providers'}</Link>
+          </Button>
+        </div>
+      ) : (
+        <div className="allowance-board">
+          {rows.map((row) => {
+            const usedLabel = row.usedUnits === null ? 'Spend unknown' : `Used ${formatUsd(row.usedUnits)}`;
+            const percentLabel =
+              row.usedPercent === null ? 'Spend not reported' : `${Math.round(row.usedPercent)}% of reported limit used`;
+            return (
+              <div className="allowance-item" key={row.id}>
+                <div className="allowance-item__head">
+                  <span className="allowance-item__name">
+                    {row.name}
+                  </span>
+                  <span className="overview-meta">{percentLabel}</span>
+                </div>
+                <p className="allowance-item__value">
+                  {row.remainingUnits === null ? 'Unknown' : formatUsd(row.remainingUnits)}
+                  <span className="allowance-item__unit">
+                    {row.remainingUnits === null
+                      ? ' remaining'
+                      : ` remaining${row.remainingCalculated ? ' · calculated' : ''}`}
+                  </span>
+                </p>
+                {row.usedUnits !== null && row.usedPercent !== null ? (
+                  <div
+                    className="allowance-meter"
+                    role="img"
+                    aria-label={`${formatUsd(row.usedUnits)} used of ${formatUsd(row.limitUnits)} reported limit`}
+                  >
+                    <span className="allowance-meter__fill" style={{ width: `${row.usedPercent}%` }} />
+                  </div>
+                ) : (
+                  <div className="allowance-meter allowance-meter--empty" aria-hidden="true" />
+                )}
+                <div className="allowance-scale">
+                  <span>{usedLabel}</span>
+                  <span>Reported limit {formatUsd(row.limitUnits)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DashboardPage() {
   const { session } = useOutletContext<AppOutletContext>();
   const navigate = useNavigate();
@@ -245,6 +359,33 @@ export function DashboardPage() {
     (request) => request.requesterId === session.user.id && request.status === 'pending',
   );
   const history = data.requests.filter((request) => request.status !== 'pending');
+  const ownedGroups = data.groups.filter((group) => group.role === 'owner').length;
+  const disconnectedCount = data.connections.length - activeConnections.length;
+  const pendingTotal = incomingPending.length + outgoingPending.length;
+  const resetsLabel = windowResetLabel();
+
+  const stats = [
+    {
+      label: 'Active connections',
+      value: activeConnections.length,
+      meta: disconnectedCount > 0 ? `${disconnectedCount} disconnected` : 'All stored connections active',
+    },
+    {
+      label: 'Groups',
+      value: data.groups.length,
+      meta: data.groups.length === 0 ? 'None joined yet' : `${ownedGroups} owned by you`,
+    },
+    {
+      label: 'Pending requests',
+      value: pendingTotal,
+      meta: pendingTotal === 0 ? 'None waiting' : `${incomingPending.length} incoming · ${outgoingPending.length} outgoing`,
+    },
+    {
+      label: 'Unread',
+      value: data.unreadCount,
+      meta: data.notifications.length === 0 ? 'No notifications yet' : `${data.notifications.length} in total`,
+    },
+  ];
 
   return (
     <>
@@ -284,6 +425,19 @@ export function DashboardPage() {
           {actionNote}
         </Alert>
       ) : null}
+
+      <section className="overview-grid mt-5" aria-label="Ledger overview">
+        <AllowanceOverview activeConnections={activeConnections} resetsLabel={resetsLabel} />
+        <div className="stat-stack" aria-label="At a glance">
+          {stats.map((stat) => (
+            <div className="stat-card" key={stat.label}>
+              <span className="stat-card__label">{stat.label}</span>
+              <span className="stat-card__figure">{stat.value}</span>
+              <span className="stat-card__meta">{stat.meta}</span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="dash-section" aria-labelledby="groups-title">
         <div className="dash-head">
@@ -325,19 +479,24 @@ export function DashboardPage() {
         </form>
 
         {data.groups.length === 0 ? (
-          <p className="section-lede mt-8">
+          <p className="empty-note">
             You are not in a group yet. Create one above, or open an invitation link someone sent you.
           </p>
         ) : (
-          <div className="ledger mt-8">
+          <div className="ledger mt-5">
             {data.groups.map((group) => (
               <div className="ledger-row ledger-row--split" key={group.id}>
-                <div>
-                  <h3 className="ledger-row__title">{group.name}</h3>
-                  <p className="ledger-row__meta">
-                    {group.role === 'owner' ? 'You own this group' : 'You are a member'} · {group.memberCount}{' '}
-                    {group.memberCount === 1 ? 'member' : 'members'}
-                  </p>
+                <div className="entity">
+                  <span className="avatar-tile" aria-hidden="true">
+                    {group.name.trim().charAt(0).toUpperCase() || 'G'}
+                  </span>
+                  <div>
+                    <h3 className="ledger-row__title">{group.name}</h3>
+                    <p className="ledger-row__meta">
+                      {group.role === 'owner' ? 'You own this group' : 'You are a member'} · {group.memberCount}{' '}
+                      {group.memberCount === 1 ? 'member' : 'members'}
+                    </p>
+                  </div>
                 </div>
                 <Button asChild variant="outline" size="sm">
                   <Link to={`/app/groups/${group.id}`}>Open group</Link>
@@ -359,7 +518,7 @@ export function DashboardPage() {
         </p>
 
         {incomingPending.length > 0 ? (
-          <div className="mb-8">
+          <div className="mb-6">
             <h3 className="ledger-row__title mb-2">Incoming requests</h3>
             <div className="ledger">
               {incomingPending.map((request) => (
@@ -397,7 +556,7 @@ export function DashboardPage() {
         ) : null}
 
         {outgoingPending.length > 0 ? (
-          <div className="mb-8">
+          <div className="mb-6">
             <h3 className="ledger-row__title mb-2">Your pending requests</h3>
             <div className="ledger">
               {outgoingPending.map((request) => (
@@ -430,7 +589,7 @@ export function DashboardPage() {
         ) : null}
 
         {data.requests.length === 0 ? (
-          <p className="section-lede mt-6">
+          <p className="empty-note">
             No requests involving you yet. Open a group to see why sharing is unavailable for each provider. Requests
             can be sent only after a provider verifies a supported sharing mechanism.
           </p>
@@ -481,15 +640,16 @@ export function DashboardPage() {
         </div>
 
         {activeConnections.length === 0 ? (
-          <p className="section-lede mt-6">
+          <p className="empty-note">
             No active provider connections. Connect an OpenRouter key to see tracked spend and any provider-reported
             limit, or verify an Anthropic or OpenAI key. Nothing is shown as a balance until the provider reports one.
           </p>
         ) : (
-          <div className="ledger mt-6">
+          <div className="ledger">
             {activeConnections.map((connection) => {
               const usage = usageSummary(connection);
               const refreshing = refreshingIds.has(connection.id);
+              const reported = reportedAllowance(connection);
               return (
                 <article
                   className="ledger-row"
@@ -507,15 +667,29 @@ export function DashboardPage() {
                     {connection.sharing.capability === 'supported' ? 'supported' : 'not available'}
                     {connection.verifiedAt ? ` · Last verified ${formatDateTime(connection.verifiedAt)}` : ''}
                   </p>
-                  <div className="mt-2">
+                  <div className="mt-1">
                     <p className="stat-line">
                       <span>{usage.label}</span>
                       <strong>{usage.figure}</strong>
                     </p>
                     <p className="ledger-row__body mt-1">{usage.detail}</p>
                   </div>
+                  {reported && reported.usedUnits !== null && reported.usedPercent !== null ? (
+                    <div className="usage-meter" aria-hidden="true">
+                      <div className="allowance-meter">
+                        <span
+                          className="allowance-meter__fill"
+                          style={{ width: allowanceBarWidth(reported.usedUnits, reported.limitUnits) }}
+                        />
+                      </div>
+                      <div className="allowance-scale">
+                        <span>Used {formatUsd(reported.usedUnits)}</span>
+                        <span>Reported limit {formatUsd(reported.limitUnits)}</span>
+                      </div>
+                    </div>
+                  ) : null}
                   {connection.tracking.capability === 'supported' ? (
-                    <div className="btn-row mt-3">
+                    <div className="btn-row mt-2">
                       <Button
                         type="button"
                         variant="outline"
@@ -567,11 +741,11 @@ export function DashboardPage() {
         </div>
 
         {data.notifications.length === 0 ? (
-          <p className="section-lede mt-6">
+          <p className="empty-note">
             No notifications yet. Accept an invitation or join a group and updates will appear here.
           </p>
         ) : (
-          <ul className="ledger mt-6 list-none p-0">
+          <ul className="ledger list-none p-0">
             {data.notifications.map((notification) => (
               <li
                 className={`notice-item${notification.readAt ? '' : ' notice-item--unread'}`}

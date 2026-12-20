@@ -105,6 +105,24 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
         </span>
         <span>{formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}</span>
       </div>
+      {usage.usedUnits !== null ? (
+        <div
+          className="usage-meter"
+          role="img"
+          aria-label={`${formatUsd(usage.usedUnits)} used of ${formatUsd(usage.limitUnits)} reported limit`}
+        >
+          <div className="allowance-meter">
+            <span
+              className="allowance-meter__fill"
+              style={{ width: `${Math.min(100, Math.max(0, (usage.usedUnits / usage.limitUnits) * 100))}%` }}
+            />
+          </div>
+          <div className="allowance-scale">
+            <span>Used {formatUsd(usage.usedUnits)}</span>
+            <span>Reported limit {formatUsd(usage.limitUnits)}</span>
+          </div>
+        </div>
+      ) : null}
       <p className="ledger-row__body mt-2">{usage.note}</p>
     </div>
   );
@@ -283,7 +301,7 @@ export function ProvidersPage() {
           No launch provider is marked as supporting sharing. Subscription logins are never pooled or treated as
           transferable, and an unknown limit is never shown as a confirmed balance.
         </p>
-        <div>
+        <div className="provider-grid">
           {providers.map((info) => (
             <article className="provider-entry" key={info.id}>
               <div className="provider-entry__head">
@@ -395,12 +413,12 @@ export function ProvidersPage() {
         </p>
 
         {orderedConnections.length === 0 ? (
-          <p className="section-lede mt-6">
+          <p className="empty-note">
             No provider connections yet. Connect an OpenRouter key to see provider-reported spend and limits, or verify
             an Anthropic or OpenAI key. A verified key alone does not enable sharing.
           </p>
         ) : (
-          <div className="ledger mt-6">
+          <div className="ledger">
             {orderedConnections.map((connection) => {
               const active = connection.status === 'active';
               const refreshing = refreshingIds.has(connection.id);
