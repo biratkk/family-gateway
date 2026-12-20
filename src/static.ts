@@ -2,6 +2,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppContext } from './context.ts';
+import { isBackendPath } from './lib/http-paths.ts';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -26,15 +27,6 @@ const HTML_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
-
-function isBackendPath(pathname: string): boolean {
-  return (
-    pathname === '/api' ||
-    pathname.startsWith('/api/') ||
-    pathname === '/auth' ||
-    pathname.startsWith('/auth/')
-  );
-}
 
 function notFoundJson(reply: FastifyReply): FastifyReply {
   return reply.code(404).send({ error: { code: 'not_found', message: 'That page or endpoint does not exist.' } });

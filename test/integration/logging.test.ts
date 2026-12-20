@@ -39,6 +39,7 @@ test('application logs redact invite tokens, query strings, cookies, and auth he
       authorization: 'Bearer secret-auth-token',
       'x-api-key': 'secret-api-key-token',
       'x-csrf-token': 'secret-csrf-token',
+      'x-family-gateway-proxy-secret': 'secret-proxy-token',
     };
     await app.inject({ method: 'GET', url: '/invite/secret-invite-token?email=secret@example.test', headers });
     await app.inject({ method: 'GET', url: '/api/invitations/secret-invite-token-2?token=secret-query', headers });
@@ -65,6 +66,7 @@ test('application logs redact invite tokens, query strings, cookies, and auth he
       'secret-auth-token',
       'secret-api-key-token',
       'secret-csrf-token',
+      'secret-proxy-token',
     ]) {
       assert.ok(!output.includes(secret), `log output must not contain ${secret}: ${output}`);
     }

@@ -6,6 +6,7 @@ import type {
   PostgresConnectionConfig,
   PostgresDatabaseConfig,
 } from './db/app-db.ts';
+import { MAX_PROXY_SECRET_LENGTH, MIN_PROXY_SECRET_LENGTH } from './shared/proxy-contract.ts';
 
 export type AppEnv = 'development' | 'test' | 'production';
 
@@ -57,6 +58,7 @@ export interface Config {
   rateLimits: RateLimitConfig;
   opencodePilot: OpenCodePilotConfig;
   trustedProxies: string[];
+  proxySharedSecret: string | null;
   maxBodyBytes: number;
   clientDistPath: string;
 }
@@ -277,6 +279,21 @@ function parseTrustedProxies(raw: string | undefined): string[] {
   return [...new Set(proxies)];
 }
 
+function parseProxySharedSecret(raw: string | undefined): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  if (
+    value.length < MIN_PROXY_SECRET_LENGTH ||
+    value.length > MAX_PROXY_SECRET_LENGTH ||
+    /\s/.test(value)
+  ) {
+    throw new ConfigError(
+      `PROXY_SHARED_SECRET must be ${MIN_PROXY_SECRET_LENGTH}-${MAX_PROXY_SECRET_LENGTH} characters with no whitespace.`,
+    );
+  }
+  return value;
+}
+
 function parseDatabaseSchema(raw: string | undefined): string {
   const schema = raw?.trim() || 'public';
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) {
@@ -374,6 +391,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   const maxBodyBytes = parsePositiveInt('MAX_BODY_BYTES', env.MAX_BODY_BYTES, 1_000_000);
+  const trustedProxies = parseTrustedProxies(env.TRUST_PROXY);
+  const proxySharedSecret = parseProxySharedSecret(env.PROXY_SHARED_SECRET);
+  if (trustedProxies.length > 0 && proxySharedSecret) {
+    throw new ConfigError('Configure either TRUST_PROXY or PROXY_SHARED_SECRET, not both.');
+  }
 
   return {
     env: appEnv,
@@ -414,7 +436,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       aiTokensPerMinute: parsePositiveInt('RATE_LIMIT_AI_TOKENS_PER_MINUTE', env.RATE_LIMIT_AI_TOKENS_PER_MINUTE, 500_000),
     },
     opencodePilot,
-    trustedProxies: parseTrustedProxies(env.TRUST_PROXY),
+    trustedProxies,
+    proxySharedSecret,
     maxBodyBytes,
     clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',
   };
