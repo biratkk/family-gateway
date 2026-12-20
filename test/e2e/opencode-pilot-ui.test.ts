@@ -13,7 +13,7 @@ async function devSignIn(page: Page, server: RunningServer): Promise<void> {
   await page.locator('#dev-name').fill('Tools E2E');
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: /Your ledger,/ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
 }
 
 test('OpenCode pilot UI issues a one-time credential, hides it after reload, and lets the owner revoke it', async () => {
@@ -40,14 +40,14 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
 
     await devSignIn(page, server);
     await page.goto(`${server.baseUrl}/app/providers`);
-    await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
     await page.locator('#connect-label').fill('UI OpenRouter key');
     await page.locator('#connect-key').fill('sk-or-v1-ui-pilot-secret-123456');
     await page.getByRole('button', { name: 'Verify and connect' }).click();
     await page.locator('article.ledger-row').filter({ hasText: 'UI OpenRouter key' }).waitFor({ state: 'visible' });
 
     await page.goto(`${server.baseUrl}/app/tools`);
-    await page.getByRole('heading', { name: 'Coding tools.' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
     await page.getByText(/Experimental self-hosted OpenCode pilot/).first().waitFor({ state: 'visible' });
     const toolsText = await page.locator('body').innerText();
     assert.match(toolsText, /your account can incur charges/i);
@@ -82,7 +82,7 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
     assert.ok(credentialText.includes(token.slice(0, 13)));
 
     await page.reload();
-    await page.getByRole('heading', { name: 'Coding tools.' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
     await credentialsSection.locator('article.ledger-row').filter({ hasText: 'E2E Laptop' }).waitFor({ state: 'visible' });
     const afterReload = await page.locator('body').innerText();
     assert.ok(!afterReload.includes(token), 'full credential token must not be available after reload');

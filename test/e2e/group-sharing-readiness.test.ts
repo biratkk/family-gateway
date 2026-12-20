@@ -12,7 +12,7 @@ async function devSignIn(page: Page, baseUrl: string, user: { email: string; nam
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: /Your ledger,/ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
 }
 
 async function createGroup(page: Page, name: string): Promise<string> {
@@ -107,7 +107,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     const member = await memberContext.newPage();
     await devSignIn(member, server.baseUrl, { email: 'sam.readiness@example.test', name: 'Sam Readiness' });
     await member.goto(`${server.baseUrl}/app/providers`);
-    await member.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+    await member.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
     await member.locator('#connect-label').fill('Sam readiness key');
     await member.locator('#connect-key').fill('sk-or-v1-readiness-e2e-key-2468');
     await member.getByRole('button', { name: 'Verify and connect' }).click();
@@ -228,7 +228,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     assert.equal(foundNextStepLink, true, 'keyboard user reaches the OpenRouter next-step link');
     await owner.keyboard.press('Enter');
     await owner.waitForURL(/\/app\/providers$/);
-    await owner.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+    await owner.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
 
     assert.deepEqual(pageMutations, [], 'viewing and keyboard-reading readiness sends no mutations');
     assert.deepEqual(snapshotBalances(server.databasePath), before, 'no request, share, or balance changed');
@@ -300,7 +300,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     );
 
     await owner.goto(`${server.baseUrl}/app`);
-    await owner.getByRole('heading', { name: /Your ledger, Rita\./ }).waitFor({ state: 'visible' });
+    await owner.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
     assert.match(await owner.locator('body').innerText(), /No requests involving you yet\./);
     for (const width of [320, 375, 414, 768]) {
       await owner.goto(`${server.baseUrl}/app/groups/${groupId}`);

@@ -79,7 +79,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: /Your ledger,/ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
 }
 
 test('landing redesign keeps the honest gating, real logo, and responsive navigation', async () => {
@@ -88,7 +88,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
 
-  const heading = page.getByRole('heading', { name: /Share the AI usage you don’t need\./ });
+  const heading = page.getByRole('heading', { name: 'Share the AI usage you don’t need' });
   await heading.waitFor({ state: 'visible' });
   const design = await page.evaluate(() => {
     const frame = document.querySelector('.app-frame') as HTMLElement;
@@ -112,8 +112,8 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.notEqual(design.bodyBackground, design.frameBackground, 'the canvas sits on a distinct light grey outer background');
   assert.ok(design.frameRadius >= 20, 'the dashboard canvas has clearly rounded corners');
   assert.match(design.titleFont, /Manrope/, 'the display sans is used for headings');
-  assert.ok(Number(design.titleWeight) >= 600 && Number(design.titleWeight) <= 700, 'display headings stay bold without over-heavy weights');
-  assert.ok(Number(design.docTitleWeight) <= 700, 'document headings stay at 700 or below');
+  assert.equal(Number(design.titleWeight), 600, 'display headings use weight 600');
+  assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');
   assert.equal(design.navCtaShadow.includes('inset'), false, 'primary nav CTA has no decorative inset shadow');
   assert.equal(design.primaryShadow.includes('inset'), false, 'primary buttons have no decorative inset shadow');
   assert.equal(design.logoSource, '/brand/family-gateway-mark.png');
@@ -168,7 +168,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider allows today.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -187,6 +187,10 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   await page.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
   const groupBody = await page.locator('body').innerText();
   assert.ok(groupBody.includes('Sharing readiness'), 'group page keeps the read-only readiness view');
+  assert.ok(
+    groupBody.includes('Requests are visible only to current members who sent or received them.'),
+    'group page keeps the request visibility disclosure',
+  );
   const readiness = page.getByTestId('sharing-readiness');
   assert.equal(await readiness.evaluate((element) => element.tagName), 'SECTION', 'readiness view is a labelled region, not a generic div');
   await page.getByRole('region', { name: 'Sharing readiness' }).waitFor({ state: 'visible' });
@@ -202,15 +206,33 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   inviteUrlForSecondRun = inviteUrl;
 
   await page.goto(`${server.baseUrl}/app/providers`);
-  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   await page.locator('#connect-label').fill('Household key');
   await page.locator('#connect-key').fill('sk-or-v1-redesign-household-key-1234');
   await page.getByRole('button', { name: 'Verify and connect' }).click();
   await page.getByRole('status').filter({ hasText: /OpenRouter key verified and saved encrypted at rest/ }).waitFor({ state: 'visible' });
   await page.locator('article.ledger-row').filter({ hasText: 'Household key' }).waitFor({ state: 'visible' });
+  const providerDisclosure = await page.locator('.provider-disclosure').innerText();
+  for (const expected of [
+    'Key and disconnect notes',
+    'Provider keys are verified before saving, encrypted at rest, and never returned by the API or written to logs.',
+    'database logs, old row versions, replicas, backups, and filesystem snapshots may retain older copies until they expire.',
+    'Reset times estimated from the key’s reset cadence are labelled as estimates',
+    'labelled as calculated',
+    'missing spend stays unknown instead of becoming zero',
+  ]) {
+    assert.ok(providerDisclosure.includes(expected), `provider page preserves disclosure: ${expected}`);
+  }
+  assert.equal(providerDisclosure.includes('SQLite WAL cleanup'), false);
+  const providerDocLinks = page.locator('.provider-entry a[aria-label$="(opens in a new tab)"]');
+  assert.equal(await providerDocLinks.count(), 3);
+  for (const link of await providerDocLinks.all()) {
+    const box = await link.boundingBox();
+    assert.ok(box && box.height >= 44, 'provider docs link on the providers page is at least 44px tall');
+  }
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
   const overview = page.getByRole('region', { name: 'Ledger overview' });
   await overview.waitFor({ state: 'visible' });
   const atAGlance = page.getByRole('region', { name: 'At a glance' });
@@ -266,7 +288,7 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   assert.equal(fillOver, '100%', 'visual bar is clamped to full while raw percentage stays 150%');
 
   await page.goto(`${server.baseUrl}/app/providers`);
-  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   upstream.openRouter = () => ({
     status: 200,
     body: { data: { label: 'Zero limit key', limit: 0, limit_remaining: 0, usage: 0, limit_reset: 'weekly' } },
@@ -286,7 +308,7 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   assert.equal((await page.content()).includes('NaN'), false, 'zero limit never produces NaN');
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
   await overview.waitFor({ state: 'visible' });
   assert.equal(await statValue('Active connections'), '2');
   assert.match(await overview.innerText(), /150% of reported limit used/);
@@ -307,12 +329,12 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   assert.match(await appSheet.innerText(), /Signed in as Ada Lovelace/);
   await appSheet.getByRole('link', { name: 'Providers' }).click();
   await page.waitForURL(/\/app\/providers$/);
-  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#app-menu').count(), 0, 'mobile dashboard menu closes after navigation');
 
   for (const width of ALL_WIDTHS) {
     await page.goto(`${server.baseUrl}/app/providers`);
-    await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'providers');
     const connectionText = await page.locator('article.ledger-row').filter({ hasText: 'Household key' }).innerText();
     assert.ok(connectionText.includes('Remaining: $0.00'));
@@ -324,11 +346,25 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
     await assertNoOverflow(page, width, 'group');
 
     await page.goto(`${server.baseUrl}/app/tools`);
-    await page.getByRole('heading', { name: 'Coding tools.' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
+    const toolsText = await page.locator('body').innerText();
+    for (const expected of [
+      'The OpenCode pilot is disabled by default.',
+      'It needs explicit operator opt-in on SQLite, is unavailable on PostgreSQL, and never enables allowance sharing.',
+      'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, that uses only your own active OpenRouter connection.',
+      'T3Code stays unavailable until it has its own revocable gateway credential and a verified route.',
+      'Pi stays unavailable until its integration and provider checks exist.',
+      'OpenCode pilot disclosures',
+      'The configured output cap is a request parameter, not a spending limit or bill guarantee.',
+      'fails closed on PostgreSQL deployments.',
+    ]) {
+      assert.ok(toolsText.includes(expected), `tools page explains pilot and limits: ${expected}`);
+    }
+    assert.equal(await page.locator('input, textarea, select').count(), 0, 'disabled pilot page offers no credential form');
     await assertNoOverflow(page, width, 'tools');
 
     await page.goto(`${server.baseUrl}/app`);
-    await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'dashboard');
     if (width < 900) {
       const menuBox = await page.locator('.site-nav .menu-toggle').boundingBox();
@@ -348,7 +384,7 @@ test('invitation and auth screens keep the system on mobile and complete the joi
   const errors = collectPageErrors(page, 'invite');
   assert.ok(inviteUrlForSecondRun, 'the dashboard flow test creates an invitation link first');
   await page.goto(inviteUrlForSecondRun);
-  await page.getByRole('heading', { name: 'Join Lovelace House.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Join Lovelace House' }).waitFor({ state: 'visible' });
   const panel = page.locator('.form-panel');
   await panel.waitFor({ state: 'visible' });
   assert.match(await panel.innerText(), /Awaiting response/);
@@ -357,14 +393,14 @@ test('invitation and auth screens keep the system on mobile and complete the joi
   await page.setViewportSize({ width: 320, height: 900 });
   await page.getByRole('link', { name: 'Sign in to accept' }).click();
   await page.waitForURL(/\/signin\?returnTo=/);
-  await page.getByRole('heading', { name: 'Sign in to Family Gateway.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
   for (const width of ALL_WIDTHS) await assertNoOverflow(page, width, 'signin');
 
   await page.locator('#dev-email').fill('grace.redesign@example.test');
   await page.locator('#dev-name').fill('Grace Hopper');
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/invite\//);
-  await page.getByRole('heading', { name: 'Join Lovelace House.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Join Lovelace House' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Join Lovelace House', exact: true }).click();
   await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
   await page.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
