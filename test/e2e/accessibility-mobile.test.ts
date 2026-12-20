@@ -243,6 +243,60 @@ async function assertRouteLayout(page: Page, label: string): Promise<void> {
   );
 }
 
+async function assertFocusInViewport(page: Page, label: string): Promise<void> {
+  const focus = await page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null;
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    return {
+      tag: element.tagName.toLowerCase(),
+      id: element.id,
+      top: rect.top,
+      bottom: rect.bottom,
+      left: rect.left,
+      right: rect.right,
+      width: rect.width,
+      height: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  assert.ok(focus, `${label}: focus should exist`);
+  assert.ok(
+    focus.width > 0 &&
+      focus.height > 0 &&
+      focus.bottom > 0 &&
+      focus.top < focus.viewportHeight &&
+      focus.right > 0 &&
+      focus.left < focus.viewportWidth,
+    `${label}: focused ${focus.tag}${focus.id ? `#${focus.id}` : ''} should be in the viewport (${JSON.stringify(focus)})`,
+  );
+}
+
+async function tabIntoContent(page: Page, label: string, expectedText?: string): Promise<void> {
+  await page.keyboard.press('Tab');
+  const result = await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (!active) return null;
+    const rect = active.getBoundingClientRect();
+    return {
+      tag: active.tagName.toLowerCase(),
+      text: (active.innerText || active.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' '),
+      inMain: Boolean(active.closest('#main')),
+      top: rect.top,
+      bottom: rect.bottom,
+      viewportHeight: window.innerHeight,
+    };
+  });
+  assert.ok(result, `${label}: next Tab should focus an element`);
+  assert.equal(result.inMain, true, `${label}: next Tab should enter main content, got ${JSON.stringify(result)}`);
+  assert.ok(
+    result.bottom > result.top && result.top < result.viewportHeight && result.bottom > 0,
+    `${label}: next Tab target should be in the viewport (${JSON.stringify(result)})`,
+  );
+  if (expectedText) assert.equal(result.text, expectedText, `${label}: next Tab should reach ${expectedText}`);
+}
+
 async function assertHashTargetInView(page: Page, targetId: string, label: string): Promise<void> {
   const layout = await page.evaluate((id) => {
     const section = document.getElementById(id);
@@ -299,16 +353,29 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   const afterSkip = await page.evaluate(() => (document.activeElement as HTMLElement).innerText.trim());
   assert.equal(afterSkip, 'Sign in to start a group', 'skip link moves the next Tab stop into the page content');
 
+  const footer = page.locator('.site-footer');
+  const footerOverview = footer.getByRole('link', { name: 'Overview', exact: true });
+  await tabTo(page, footerOverview, 'footer Overview link');
+  await assertFocusIndicator(page, 'footer Overview link');
   await page.keyboard.press('Enter');
-  await page.waitForURL(/\/signin$/);
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await assertRouteLayout(page, 'footer same-route navigation');
+  await assertFocusInViewport(page, 'footer same-route navigation');
+  await tabIntoContent(page, 'footer same-route navigation', 'Sign in to start a group');
+
+  const footerSignIn = footer.getByRole('link', { name: 'Sign in', exact: true });
+  await tabTo(page, footerSignIn, 'footer Sign in link');
+  await assertFocusIndicator(page, 'footer Sign in link');
+  await Promise.all([page.waitForURL(/\/signin$/), page.keyboard.press('Enter')]);
   await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   assert.equal(await page.title(), 'Sign in · Family Gateway');
   await assertRouteLayout(page, 'sign in route');
+  await assertFocusInViewport(page, 'sign in route');
   await assertNamedControls(page, 'sign in');
+  await tabIntoContent(page, 'sign in route', 'Continue with Google');
 
   const googleLink = page.getByRole('link', { name: 'Continue with Google', exact: true });
-  await tabTo(page, googleLink, 'Continue with Google');
   await assertFocusIndicator(page, 'Continue with Google link');
   await Promise.all([page.waitForURL(/\/app$/), page.keyboard.press('Enter')]);
   await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
@@ -371,6 +438,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
     'route navigation keeps focus on the activated navigation control',
   );
   await assertRouteLayout(page, 'providers route');
+  await assertFocusInViewport(page, 'header navigation control');
   assert.equal(await page.title(), 'Provider connections · Family Gateway');
   await assertNamedControls(page, 'providers');
 
@@ -437,6 +505,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
     'route navigation keeps focus on the activated navigation control',
   );
   await assertRouteLayout(page, 'ledger route');
+  await assertFocusInViewport(page, 'header navigation control');
   const overview = page.getByRole('region', { name: 'Ledger overview' });
   await overview.waitFor({ state: 'visible' });
   assert.match(await overview.innerText(), /OpenRouter · Keyboard key/);

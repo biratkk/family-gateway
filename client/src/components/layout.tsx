@@ -38,12 +38,21 @@ function runAfterLayout(work: () => void): () => void {
   };
 }
 
+function isControlVisibleInViewport(element: HTMLElement): boolean {
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  return rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth;
+}
+
 function isNormalControlFocused(): boolean {
   const element = document.activeElement;
   if (!(element instanceof HTMLElement) || element === document.body || !element.isConnected) return false;
-  return element.matches(
+  const isControl = element.matches(
     'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="combobox"], [tabindex]:not([tabindex="-1"])',
   );
+  if (!isControl) return false;
+  const isHeaderOrContentControl = Boolean(element.closest('.site-nav') || element.closest('#main'));
+  return isHeaderOrContentControl && isControlVisibleInViewport(element);
 }
 
 function SkipLink() {
