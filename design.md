@@ -1,0 +1,66 @@
+# Design — Family Gateway
+
+A locked design system for this app. Every page reads this file before changing UI. Extend it when the system needs to grow; do not restyle one page differently.
+
+## Genre
+modern-minimal (ledger console)
+
+## Macrostructure family
+- Marketing landing: centered editorial format adapted from the Fonting reference — short centered hero with quiet descriptor, one large display title, one-sentence lede, pill primary CTA, quiet arrow text link, gating note, and a six-tile specimen strip of real provider and flow statuses; then four sections separated by centered 1px hairlines, each with a centered heading and a quiet grey stage holding white product UI (request flow, provider ledger, capability cards, house rules + closing action).
+- App pages: Workbench — short page title on the canvas, then stacked white panels; the dashboard opens with a weighted allowance overview next to quiet grey stat cards.
+- Auth pages: single centred panel on the shared canvas with header and footer.
+
+## Theme
+- `--color-page` (outer desk) `oklch(95.6% 0.005 258)` — light grey
+- `--color-paper` (canvas) `oklch(98.8% 0.0015 258)` — near-white
+- `--color-card` (panels) `oklch(100% 0 0)`
+- `--color-paper-2` (quiet cards, grey stages) `oklch(96.6% 0.004 258)`
+- `--color-ink` `oklch(17% 0.016 264)` — near-black navy
+- `--color-ink-2` `oklch(41% 0.014 262)`
+- `--color-ink-3` `oklch(52% 0.013 260)`
+- `--color-rule` `oklch(91.2% 0.006 260)`
+- `--color-accent` `oklch(49% 0.19 260)` — signal blue from the logo
+- `--color-accent-strong` `oklch(28% 0.13 264)` — logo navy
+- `--color-accent-soft` `oklch(96% 0.024 258)`
+- `--color-warn` / `--color-warn-soft` amber tones for gated states
+- `--color-danger` / `--color-danger-soft` for destructive or refused states
+- `--color-focus` = accent
+
+## Typography
+- Display: Manrope, roman, weights 500–600 only. Hero, landing section and page titles use weight 600.
+- Body: IBM Plex Sans, weights 400–600.
+- Mono: IBM Plex Mono for meta, labels and scale marks.
+- Tracking: `-0.03em` only on the large landing hero title (40px and above). Every other heading, label and body style uses zero or positive tracking; no small text gets negative tracking.
+- Short headings and page titles carry no trailing period; no personalized greeting headlines. Page titles name the context (`Your ledger`, `Provider connections`, `Coding tools`).
+- Explanatory copy: landing section intros and cards use at most one concise, plain, memorable sentence. Essential limitations stay explicit; dense caveats and security disclosures live on the relevant app page (Providers and Coding tools).
+
+## Spacing
+4-point named scale in `tokens.css` (`--space-1` … `--space-28`). Panels: 20 mobile / 28–32 desktop. Landing sections: generous vertical padding with centered hairlines. Quiet cards share one internal padding rhythm.
+
+## Shape and depth
+- Frame radius 28 desktop / 22 mobile; panels 22; quiet cards and ledger lists 18; controls 10; status chips 8; landing CTA pills use the pill radius.
+- Depth comes from the near-white canvas, white panels and 1px hairlines. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
+- No gradients, glows, colored shadows, blobs or decorative left-edge borders. All borders are 1px and consistent on all sides.
+- Touch targets: header controls (brand, navigation links, Sign in, Sign out, mobile menu), footer brand and links, primary/secondary landing actions, and provider documentation links are at least 44px in both width and height at every viewport.
+
+## Motion
+- One easing curve: `--ease-out: cubic-bezier(0.22, 1, 0.36, 1)`.
+- Durations: 140ms for colour and press feedback, 200ms for menus, 320ms for larger entrances.
+- Transitions name their properties (colour, border, background, transform, opacity). No looping animation.
+
+## Signature
+- Small status dot inside every status chip (coloured with the chip's current text colour), plus a blue dot before allowance and overview titles. Dots mark state, never decoration for its own sake.
+- The real Family Gateway mark (`client/public/brand/family-gateway-mark.png`) sits beside the Manrope wordmark. Never redraw or recolour it.
+- Navigation stays light with a dark active pill; never make the whole bar dark.
+
+## Honesty and disclosures
+- Landing product moments use only real existing statuses (provider readiness, request flow, capability availability, OpenCode pilot availability). No fake metrics, fake screenshots or invented features.
+- Gating stays explicit: sharing is off for every launch provider, OpenCode is an opt-in experimental pilot off by default and unavailable on PostgreSQL, and T3Code and Pi are unavailable.
+- Detailed security and reporting disclosures live on the Providers page (key secrecy, media-neutral disconnect cleanup caveat, OpenRouter estimate/calculated/unknown labels), the Coding tools page (pilot billing, cap, revocation and scope limits), and the Group and dashboard privacy copy.
+- Analytics render only from real loaded values. The allowance meter renders only when the provider reported a positive limit and spend; raw over-limit percentages stay unclamped in text while only the visual bar clamps. Missing spend and unknown limits stay labelled unknown.
+- Zero limits never render a meter or produce non-finite values.
+
+## Rules
+- Every panel and primary action fits at 320, 375, 414, 768 and desktop without horizontal scroll.
+- Keyboard focus stays visible on every control, link and focusable readiness card.
+- Mobile navigation collapses into one menu button below 900px; `Sign in` stays visible in the top bar on marketing pages.
