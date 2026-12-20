@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import type { AppContext } from './context.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
+import { registerGroupRoutes } from './routes/groups.ts';
 import { AppError } from './lib/errors.ts';
 
 export interface BuildAppOptions {
@@ -69,6 +70,7 @@ export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): 
   app.get('/api/health', async () => ({ status: 'ok' }));
 
   registerAuthRoutes(app, ctx);
+  registerGroupRoutes(app, ctx);
 
   return app;
 }
