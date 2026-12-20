@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pickHostEnv } from './host-env.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 5).toString('base64');
@@ -37,7 +38,7 @@ export async function startE2EServer(env: Record<string, string>): Promise<Runni
   const child: ChildProcess = spawn(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
     cwd: REPO_ROOT,
     env: {
-      ...process.env,
+      ...pickHostEnv(),
       NODE_ENV: 'development',
       PORT: String(port),
       HOST: '127.0.0.1',

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { pickHostEnv } from '../helpers/host-env.ts';
 import { test } from 'node:test';
 import { openDatabase } from '../../src/db/index.ts';
 import {
@@ -39,7 +40,7 @@ function runOpenChild(databasePath: string) {
     {
       encoding: 'utf8',
       timeout: 10_000,
-      env: { ...process.env, OPENCODE_PILOT_ENABLED: 'false', NODE_ENV: 'test' },
+      env: { ...pickHostEnv(), OPENCODE_PILOT_ENABLED: 'false', NODE_ENV: 'test' },
     },
   );
 }

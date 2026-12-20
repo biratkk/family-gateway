@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { chromium } from 'playwright';
 import { startE2EServer } from '../helpers/e2e-server.ts';
+import { pickHostEnv } from '../helpers/host-env.ts';
 import { startMockOidcProvider } from '../helpers/mock-oidc.ts';
 import { startMockUpstream } from '../helpers/mock-upstream.ts';
 import {
@@ -184,7 +185,7 @@ test(
       const unmigratedStartup = spawnSync(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
         cwd: resolve(import.meta.dirname, '../..'),
         env: {
-          ...process.env,
+          ...pickHostEnv(),
           NODE_ENV: 'production',
           APP_BASE_URL: proxyUrl,
           OIDC_ISSUER: oidc.issuer,
