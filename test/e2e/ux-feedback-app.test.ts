@@ -307,32 +307,41 @@ test('logged-in pages drop redundant grey frames, keep concise truthful copy, an
   await context.close();
 });
 
-test('dashboard usage window badges use real provider data and show unavailable or unknown otherwise', async () => {
+test('dashboard usage window badges show real provider data, freshness, and unavailable values', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'dashboard-windows');
   await devSignIn(page, { email: 'windows.owner@example.test', name: 'Window Owner' });
 
   const badgeText = async () => (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  const readProviderData = async () =>
+    (await page.evaluate(async () => (await fetch('/api/providers')).json())) as {
+      connections: Array<{
+        label: string;
+        verifiedAt: string | null;
+        usage: { resetCadence: string | null; resetsAt: string | null; resetTimeEstimated: boolean };
+      }>;
+    };
+
   assert.equal(await page.getByRole('group', { name: 'Usage windows' }).count(), 1);
   assert.equal(await page.locator('.dashboard-windows [data-slot="badge"]').count(), 2);
   assert.equal(await badgeText(), 'Daily usage window: Not available Weekly window limit: Not available');
   assert.equal((await badgeText()).includes('$'), false, 'no amount is invented before a provider reports a limit');
 
-  upstream.openRouter = () => ({
+  const dailyKey = 'sk-or-v1-daily-window-key-1234';
+  const weeklyKey = 'sk-or-v1-weekly-window-key-5678';
+  const dailyBody = { data: { label: 'Daily window key', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' } };
+  const weeklyBody = { data: { label: 'Weekly window key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } };
+  upstream.openRouter = (request) => ({
     status: 200,
-    body: { data: { label: 'Daily window key', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' } },
+    body: request.authorization?.includes('daily-window-key') ? dailyBody : weeklyBody,
   });
-  await connectOpenRouter(page, 'Daily window key', 'sk-or-v1-daily-window-key-1234');
+
+  await connectOpenRouter(page, 'Daily window key', dailyKey);
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
-  const providerData = await page.evaluate(async () => (await fetch('/api/providers')).json()) as {
-    connections: Array<{
-      label: string;
-      usage: { resetCadence: string | null; resetsAt: string | null; resetTimeEstimated: boolean };
-    }>;
-  };
-  const dailyConnection = providerData.connections.find((connection) => connection.label === 'Daily window key');
+  const dailyData = await readProviderData();
+  const dailyConnection = dailyData.connections.find((connection) => connection.label === 'Daily window key');
   assert.ok(dailyConnection?.usage.resetsAt);
   assert.equal(dailyConnection.usage.resetCadence, 'daily');
   assert.equal(dailyConnection.usage.resetTimeEstimated, true);
@@ -343,17 +352,96 @@ test('dashboard usage window badges use real provider data and show unavailable 
   assert.equal(dailyBadgeText.includes('$10.00'), false, 'daily key amount is not shown as a weekly window limit');
   assert.equal((await page.locator('.overview-panel').innerText()).includes('Window resets'), false);
 
-  upstream.openRouter = () => ({
-    status: 200,
-    body: { data: { label: 'Weekly window key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
-  });
-  await connectOpenRouter(page, 'Weekly window key', 'sk-or-v1-weekly-window-key-5678');
+  await connectOpenRouter(page, 'Weekly window key', weeklyKey);
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const bothData = await readProviderData();
+  const weeklyConnection = bothData.connections.find((connection) => connection.label === 'Weekly window key');
+  assert.ok(weeklyConnection?.verifiedAt);
+  const expectedWeeklyVerified = formatExpectedDateTime(weeklyConnection.verifiedAt);
   const bothText = await badgeText();
   assert.ok(bothText.includes(`Daily usage window: ${expectedDailyReset}`), 'daily badge keeps the real estimated reset');
-  assert.ok(bothText.includes('Weekly window limit: $20.00 provider-reported'), `weekly badge shows the real provider-reported limit: ${bothText}`);
+  assert.ok(
+    bothText.includes(`Weekly window limit: $20.00 provider-reported · last verified ${expectedWeeklyVerified}`),
+    `weekly badge shows the real provider-reported limit with freshness context: ${bothText}`,
+  );
   assert.equal(bothText.includes('$15.00'), false, 'weekly badge does not imply remaining balance as the limit');
+
+  withDatabase((db) => {
+    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+      '2020-01-01T00:00:00.000Z',
+      '2020-01-01T00:00:00.000Z',
+      'Daily window key',
+    );
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const staleDailyText = await badgeText();
+  assert.ok(
+    staleDailyText.includes('Daily usage window: Estimate expired · refresh to update · last verified Jan 1, 2020, 12:00 AM UTC'),
+    `stale daily estimate shows expiry, refresh action, and last verified context: ${staleDailyText}`,
+  );
+  assert.equal(staleDailyText.includes('Daily usage window: Estimated reset'), false, 'expired daily estimate is not claimed as current');
+  assert.ok(
+    staleDailyText.includes(`Weekly window limit: $20.00 provider-reported · last verified ${expectedWeeklyVerified}`),
+    'weekly badge keeps its fresh context while daily is stale',
+  );
+
+  await page.getByRole('button', { name: 'Refresh Daily window key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Daily window key\./ }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.dashboard-windows');
+    return Boolean(element && element.textContent?.includes('Daily usage window: Estimated reset'));
+  });
+  const refreshedDailyData = await readProviderData();
+  const refreshedDaily = refreshedDailyData.connections.find((connection) => connection.label === 'Daily window key');
+  assert.ok(refreshedDaily?.usage.resetsAt);
+  assert.notEqual(refreshedDaily.usage.resetsAt, '2020-01-01T00:00:00.000Z');
+  const refreshedDailyText = await badgeText();
+  assert.ok(
+    refreshedDailyText.includes(`Daily usage window: Estimated reset ${formatExpectedDateTime(refreshedDaily.usage.resetsAt)}`),
+    `refresh replaces the stale daily estimate with a fresh one: ${refreshedDailyText}`,
+  );
+  assert.equal(refreshedDailyText.includes('Estimate expired'), false, 'refresh clears the expired estimate label');
+  assert.equal(refreshedDailyText.includes('Jan 1, 2020'), false, 'refresh clears the stale last verified date');
+
+  withDatabase((db) => {
+    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+      '2020-01-01T00:00:00.000Z',
+      '2020-01-01T00:00:00.000Z',
+      'Weekly window key',
+    );
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const staleWeeklyText = await badgeText();
+  assert.ok(
+    staleWeeklyText.includes(
+      'Weekly window limit: $20.00 provider-reported · estimate expired · refresh to update · last verified Jan 1, 2020, 12:00 AM UTC',
+    ),
+    `stale weekly snapshot shows expiry, refresh action, and last verified context: ${staleWeeklyText}`,
+  );
+  assert.ok(staleWeeklyText.includes('Daily usage window: Estimated reset'), 'daily badge stays fresh while weekly is stale');
+
+  await page.getByRole('button', { name: 'Refresh Weekly window key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Weekly window key\./ }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.dashboard-windows');
+    const text = element?.textContent ?? '';
+    return text.includes('Weekly window limit: $20.00 provider-reported · last verified') && !text.includes('estimate expired');
+  });
+  const refreshedWeeklyData = await readProviderData();
+  const refreshedWeekly = refreshedWeeklyData.connections.find((connection) => connection.label === 'Weekly window key');
+  assert.ok(refreshedWeekly?.verifiedAt);
+  const refreshedWeeklyText = await badgeText();
+  assert.ok(
+    refreshedWeeklyText.includes(
+      `Weekly window limit: $20.00 provider-reported · last verified ${formatExpectedDateTime(refreshedWeekly.verifiedAt)}`,
+    ),
+    `weekly refresh replaces stale context with fresh last verified context: ${refreshedWeeklyText}`,
+  );
+  assert.equal(refreshedWeeklyText.includes('estimate expired'), false);
+  assert.equal(refreshedWeeklyText.includes('Jan 1, 2020'), false);
 
   for (const width of [320, 375, 768, 1280]) {
     await assertNoOverflow(page, width, 'dashboard usage windows');

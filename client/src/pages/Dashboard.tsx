@@ -105,7 +105,24 @@ function reportedAllowance(connection: ConnectionView): ReportedAllowance | null
   };
 }
 
-function usageWindowBadges(activeConnections: ConnectionView[]): { daily: string; weekly: string } {
+function isPastTimestamp(iso: string | null, now: Date): boolean {
+  if (!iso) return false;
+  const time = Date.parse(iso);
+  return Number.isFinite(time) && time <= now.getTime();
+}
+
+function lastVerifiedContext(connections: ConnectionView[]): string {
+  if (connections.some((connection) => !connection.verifiedAt)) return 'last verified time unknown';
+  const verifiedTimes = new Set(connections.map((connection) => connection.verifiedAt));
+  if (verifiedTimes.size > 1) return 'last verified varies by connection';
+  const verifiedAt = connections[0]?.verifiedAt ?? null;
+  return verifiedAt ? `last verified ${formatDateTime(verifiedAt)}` : 'last verified time unknown';
+}
+
+function usageWindowBadges(
+  activeConnections: ConnectionView[],
+  now = new Date(),
+): { daily: string; weekly: string } {
   const tracking = activeConnections.filter((connection) => connection.tracking.capability === 'supported');
   const reported = tracking.filter((connection) => connection.usage.providerLimitKnown);
   const daily = reported.filter((connection) => connection.usage.resetCadence === 'daily');
@@ -117,6 +134,8 @@ function usageWindowBadges(activeConnections: ConnectionView[]): { daily: string
   if (daily.length > 0) {
     if (daily.some((connection) => !connection.usage.resetsAt)) {
       dailyLabel = 'Reset time unknown';
+    } else if (daily.some((connection) => isPastTimestamp(connection.usage.resetsAt, now))) {
+      dailyLabel = `Estimate expired · refresh to update · ${lastVerifiedContext(daily)}`;
     } else {
       const resetTimes = new Set(daily.map((connection) => connection.usage.resetsAt));
       if (resetTimes.size > 1) {
@@ -134,11 +153,19 @@ function usageWindowBadges(activeConnections: ConnectionView[]): { daily: string
   let weeklyLabel = 'Not available';
   if (weekly.length > 0) {
     const limits = new Set(weekly.map((connection) => connection.usage.limitUnits));
+    let limitLabel: string;
     if (limits.size === 1) {
       const limit = weekly[0]?.usage.limitUnits ?? null;
-      weeklyLabel = limit !== null ? `${formatUsd(limit)} provider-reported` : 'Unknown';
+      limitLabel = limit !== null ? `${formatUsd(limit)} provider-reported` : 'Unknown';
     } else {
-      weeklyLabel = 'Reported limits vary by connection';
+      limitLabel = 'Reported limits vary by connection';
+    }
+    if (limitLabel === 'Unknown') {
+      weeklyLabel = 'Unknown';
+    } else {
+      const expired = weekly.some((connection) => isPastTimestamp(connection.usage.resetsAt, now));
+      const freshness = `${expired ? 'estimate expired · refresh to update · ' : ''}${lastVerifiedContext(weekly)}`;
+      weeklyLabel = `${limitLabel} · ${freshness}`;
     }
   } else if (tracking.length > 0) {
     weeklyLabel = 'Unknown';
