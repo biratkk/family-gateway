@@ -17,6 +17,8 @@ test('setup and deployment guides match the current split topology and verified 
     './deployment.md',
     'GATEWAY_BACKEND_ORIGIN',
     'GATEWAY_PROXY_SECRET',
+    'GATEWAY_PROXY_ONLY',
+    'GATEWAY_ALLOW_PREVIEW_PROXY',
     'PROXY_SHARED_SECRET',
     'DATABASE_SSL_MODE=verify-full',
     'DATABASE_SSL_CA_PATH',
@@ -38,6 +40,8 @@ test('setup and deployment guides match the current split topology and verified 
   for (const expected of [
     'GATEWAY_BACKEND_ORIGIN',
     'GATEWAY_PROXY_SECRET',
+    'GATEWAY_PROXY_ONLY',
+    'GATEWAY_ALLOW_PREVIEW_PROXY',
     'PROXY_SHARED_SECRET',
     'DATABASE_SSL_MODE',
     'DATABASE_SSL_CA_PATH',

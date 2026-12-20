@@ -96,7 +96,7 @@ test('Vercel config defines single-origin proxy rewrites, security headers, no-s
   }
   assert.ok(htmlRule?.source.includes('?!api|auth|assets|fonts|favicon|brand'));
 
-  for (const source of ['/api/:path*', '/api', '/auth/:path*', '/auth']) {
+  for (const source of ['/api/:path*', '/api', '/api/', '/auth/:path*', '/auth', '/auth/']) {
     const rule = config.headers.find((candidate) => candidate.source === source);
     assert.equal(
       rule?.headers.find((header) => header.key === 'Cache-Control')?.value,
@@ -156,7 +156,7 @@ test('Railway config separates migrations, pins one process, and checks backend 
 test('deployment ignore files exclude local secrets and keys while env example stays placeholder-only', () => {
   for (const filename of ['.vercelignore', '.railwayignore']) {
     const lines = readFileSync(join(ROOT, filename), 'utf8').split(/\r?\n/).map((line) => line.trim());
-    for (const required of ['.env', '.env.*', '*.pem', '*.key']) {
+    for (const required of ['.env', '.env.*', '*.pem', '*.key', '*.sqlite*', '*.p12', '*.pfx']) {
       assert.ok(lines.includes(required), `${filename} must exclude ${required}`);
     }
     assert.ok(!lines.some((line) => line.startsWith('!.env')), `${filename} must not re-include env files`);
@@ -185,6 +185,8 @@ test('deployment ignore files exclude local secrets and keys while env example s
   );
   const envExample = readFileSync(join(ROOT, '.env.example'), 'utf8');
   assert.match(envExample, /^PROXY_SHARED_SECRET=\s*$/m);
+  assert.match(envExample, /^GATEWAY_PROXY_ONLY=false$/m);
+  assert.match(envExample, /^# GATEWAY_ALLOW_PREVIEW_PROXY=true$/m);
   assert.match(envExample, /^DATABASE_SSL_CA_PEM=\s*$/m);
   assert.match(envExample, /^DATABASE_MIGRATION_SSL_CA_PEM=\s*$/m);
   assert.match(envExample, /^# GATEWAY_BACKEND_ORIGIN=https:\/\/<railway-app-public-domain>$/m);

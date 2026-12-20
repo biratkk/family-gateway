@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { PROXY_CLIENT_IP_HEADER, PROXY_HOST_HEADER, PROXY_PROTO_HEADER, PROXY_SECRET_HEADER } from '../../src/shared/proxy-contract.ts';
+import { pickHostEnv } from '../helpers/host-env.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const VERCEL = process.platform === 'win32' ? 'vercel.cmd' : 'vercel';
@@ -29,6 +30,20 @@ const CRITICAL_UPLOAD_PATHS = [
   'package-lock.json',
   'tsconfig.json',
   'vercel.json',
+];
+const UNTRACKED_SECRET_PATHS = [
+  '.env',
+  '.env.local',
+  '.env.production',
+  'data/family-gateway.sqlite',
+  'local.sqlite',
+  'local.sqlite-wal',
+  'local.sqlite-shm',
+  'certs/client.p12',
+  'certs/client.pfx',
+  'certs/server.pem',
+  'certs/server.key',
+  'certs/ca.crt',
 ];
 
 interface BuildRoute {
@@ -53,7 +68,7 @@ interface RecordedRequest {
 
 function isolatedGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...pickHostEnv(),
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_SYSTEM: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -99,6 +114,13 @@ function stageVercelContext(): string {
   for (const required of CRITICAL_UPLOAD_PATHS) {
     assert.equal(ignored.has(required), false, `.vercelignore must not ignore critical Vercel file ${required}`);
   }
+  const ignoredUntrackedSecrets = new Set(checkIgnored(ignoreContent, UNTRACKED_SECRET_PATHS));
+  for (const secretPath of UNTRACKED_SECRET_PATHS) {
+    assert.ok(
+      ignoredUntrackedSecrets.has(secretPath),
+      `.vercelignore must exclude untracked or gitignored secret material: ${secretPath}`,
+    );
+  }
 
   const staged = mkdtempSync(join(tmpdir(), 'fg-vercel-stage-'));
   try {
@@ -123,8 +145,8 @@ function stageVercelContext(): string {
 }
 
 function buildEnv(home: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  return {
+    ...pickHostEnv(),
     HOME: home,
     XDG_DATA_HOME: join(home, 'data'),
     XDG_CONFIG_HOME: join(home, 'config'),
@@ -132,10 +154,6 @@ function buildEnv(home: string): NodeJS.ProcessEnv {
     VERCEL_TELEMETRY_DISABLED: '1',
     npm_config_update_notifier: 'false',
   };
-  for (const key of ['VERCEL_TOKEN', 'VERCEL_ORG_ID', 'VERCEL_PROJECT_ID', 'NOW_TOKEN']) {
-    delete env[key];
-  }
-  return env;
 }
 
 function vercelBinaryAvailable(): boolean {
@@ -392,7 +410,7 @@ test('Vercel build emits a runnable function bundle and multi-segment API/auth r
     });
 
     await t.test('generated routing keeps no-store and security headers ahead of proxy rewrites', () => {
-      for (const path of ['/api/session', '/api/groups/grp_123/invitations', '/auth/google', '/auth/callback']) {
+      for (const path of ['/api/', '/api/session', '/api/groups/grp_123/invitations', '/auth/', '/auth/google', '/auth/callback']) {
         const headers = headersForPath(config.routes, path);
         assert.equal(headers.get('cache-control'), 'no-store', `${path} must keep Cache-Control: no-store`);
         assert.equal(headers.get('x-content-type-options'), 'nosniff');
@@ -495,8 +513,9 @@ test('Vercel build emits a runnable function bundle and multi-segment API/auth r
       assert.equal(authCallback.headers['cache-control'], 'no-store');
       assert.equal(recorded[2]?.url, '/auth/callback?code=abc&state=xyz');
 
-      const authRewriteCompatibility = await localRequest(configuredFunction!.port, '/api/__gateway_auth/google?returnTo=%2Fapp');
-      assert.equal(authRewriteCompatibility.status, 200);
+      const authGoogle = await localRequest(configuredFunction!.port, '/auth/google?returnTo=%2Fapp');
+      assert.equal(authGoogle.status, 200);
+      assert.equal(authGoogle.headers['cache-control'], 'no-store');
       assert.equal(recorded[3]?.url, '/auth/google?returnTo=%2Fapp');
 
       const mutation = await localRequest(configuredFunction!.port, '/api/groups/grp_123/invitations', {
@@ -515,6 +534,10 @@ test('Vercel build emits a runnable function bundle and multi-segment API/auth r
       assert.equal(recorded[4]?.headers.cookie, 'fg_session=browser-cookie');
       assert.equal(recorded[4]?.headers['x-csrf-token'], 'csrf-value');
 
+      const legacyRewrite = await localRequest(configuredFunction!.port, '/api/__gateway_auth/google');
+      assert.equal(legacyRewrite.status, 400, 'the removed legacy auth rewrite prefix is rejected');
+      assert.equal(JSON.parse(legacyRewrite.body).error.code, 'invalid_path');
+
       const beforeRejected = recorded.length;
       for (const path of ['/api/%2e%2e/secret', '/auth/%2e%2e/secret', '/api/%5csecret']) {
         const rejected = await localRequest(configuredFunction!.port, path);
@@ -532,6 +555,37 @@ test('Vercel build emits a runnable function bundle and multi-segment API/auth r
       assert.equal(response.headers['cache-control'], 'no-store');
       assert.equal(response.headers['x-content-type-options'], 'nosniff');
       assert.equal(JSON.parse(response.body).error.code, 'proxy_not_configured');
+    });
+
+    await t.test('built gateway function blocks preview deployments unless explicitly opted in', async () => {
+      const previewBlocked = await startBuiltFunction(functionPath, {
+        GATEWAY_BACKEND_ORIGIN: `https://127.0.0.1:${backendPort}`,
+        GATEWAY_PROXY_SECRET: PROXY_SECRET,
+        VERCEL_ENV: 'preview',
+      });
+      try {
+        const blocked = await localRequest(previewBlocked.port, '/api/session');
+        assert.equal(blocked.status, 503);
+        assert.equal(blocked.headers['cache-control'], 'no-store');
+        assert.equal(JSON.parse(blocked.body).error.code, 'proxy_not_configured');
+      } finally {
+        await previewBlocked.stop();
+      }
+      const previewAllowed = await startBuiltFunction(functionPath, {
+        GATEWAY_BACKEND_ORIGIN: `https://127.0.0.1:${backendPort}`,
+        GATEWAY_PROXY_SECRET: PROXY_SECRET,
+        VERCEL_ENV: 'preview',
+        GATEWAY_ALLOW_PREVIEW_PROXY: 'true',
+        NODE_EXTRA_CA_CERTS: tls.certPath,
+      });
+      try {
+        const allowed = await localRequest(previewAllowed.port, '/api/session');
+        assert.equal(allowed.status, 200);
+        assert.equal(allowed.headers['cache-control'], 'no-store');
+        assert.equal(JSON.parse(allowed.body).url, '/api/session');
+      } finally {
+        await previewAllowed.stop();
+      }
     });
   } finally {
     await configuredFunction?.stop();
