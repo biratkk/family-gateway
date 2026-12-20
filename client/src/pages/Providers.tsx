@@ -105,7 +105,7 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
         </span>
         <span>{formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}</span>
       </div>
-      {usage.usedUnits !== null ? (
+      {usage.usedUnits !== null && usage.limitUnits > 0 ? (
         <div
           className="usage-meter"
           role="img"

@@ -101,7 +101,7 @@ function reportedAllowance(connection: ConnectionView): ReportedAllowance | null
     usedUnits: usage.usedUnits,
     remainingUnits: usage.remainingUnits,
     remainingCalculated: usage.remainingCalculated,
-    usedPercent: usage.usedUnits === null ? null : Math.min(100, Math.max(0, (usage.usedUnits / usage.limitUnits) * 100)),
+    usedPercent: usage.usedUnits === null ? null : (usage.usedUnits / usage.limitUnits) * 100,
   };
 }
 
@@ -171,7 +171,7 @@ function AllowanceOverview({
                     role="img"
                     aria-label={`${formatUsd(row.usedUnits)} used of ${formatUsd(row.limitUnits)} reported limit`}
                   >
-                    <span className="allowance-meter__fill" style={{ width: `${row.usedPercent}%` }} />
+                    <span className="allowance-meter__fill" style={{ width: allowanceBarWidth(row.usedUnits, row.limitUnits) }} />
                   </div>
                 ) : (
                   <div className="allowance-meter allowance-meter--empty" aria-hidden="true" />
@@ -428,7 +428,7 @@ export function DashboardPage() {
 
       <section className="overview-grid mt-5" aria-label="Ledger overview">
         <AllowanceOverview activeConnections={activeConnections} resetsLabel={resetsLabel} />
-        <div className="stat-stack" aria-label="At a glance">
+        <section className="stat-stack" aria-label="At a glance">
           {stats.map((stat) => (
             <div className="stat-card" key={stat.label}>
               <span className="stat-card__label">{stat.label}</span>
@@ -436,7 +436,7 @@ export function DashboardPage() {
               <span className="stat-card__meta">{stat.meta}</span>
             </div>
           ))}
-        </div>
+        </section>
       </section>
 
       <section className="dash-section" aria-labelledby="groups-title">
