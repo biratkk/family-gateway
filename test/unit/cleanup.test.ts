@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   connectTrackedClient,
+  rejectWithTrackedResource,
   runCleanupActionsIndependently,
   runWithIndependentCleanup,
   trackResource,
@@ -36,7 +37,7 @@ test('independent cleanup runs every action even after failures and aggregates c
   );
 });
 
-test('cleanup failures never mask the original body failure and run in LIFO order', async () => {
+test('cleanup failures expose both the primary failure and cleanup failures without masking either', async () => {
   const events: string[] = [];
   const bodyError = new Error('original failure');
   await assert.rejects(
@@ -48,9 +49,27 @@ test('cleanup failures never mask the original body failure and run in LIFO orde
       });
       throw bodyError;
     }),
-    (error: unknown) => error === bodyError,
+    (error: unknown) => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.cause, bodyError);
+      assert.equal(error.errors[0], bodyError);
+      assert.equal(error.errors.length, 2);
+      assert.match((error.errors[1] as Error).message, /second registered: cleanup failed/);
+      assert.match(error.message, /Test failed \(original failure\) and cleanup failed/);
+      assert.match(error.message, /second registered: cleanup failed/);
+      return true;
+    },
   );
   assert.deepEqual(events, ['second registered', 'first registered']);
+
+  const cleanupFreeError = new Error('cleanup-free failure');
+  await assert.rejects(
+    runWithIndependentCleanup(async (addCleanup) => {
+      addCleanup('closes cleanly', () => undefined);
+      throw cleanupFreeError;
+    }),
+    (error: unknown) => error === cleanupFreeError,
+  );
 });
 
 test('client tracking closes connected clients in cleanup and attempts end after connect failure', async () => {
@@ -97,4 +116,36 @@ test('client tracking closes connected clients in cleanup and attempts end after
     'resource teardown resource',
     'end success',
   ]);
+});
+
+test('unexpected success tracks the opened resource for cleanup while rejection propagates the original error', async () => {
+  const events: string[] = [];
+  await runWithIndependentCleanup(async (addCleanup) => {
+    await assert.rejects(
+      rejectWithTrackedResource(
+        addCleanup,
+        'unexpected resource',
+        async () => ({ id: 'opened' }),
+        async (resource) => {
+          events.push(`closed ${resource.id}`);
+        },
+      ),
+      /unexpectedly succeeded/,
+    );
+    const originalError = new Error('connection refused');
+    await assert.rejects(
+      rejectWithTrackedResource(
+        addCleanup,
+        'rejected resource',
+        async () => {
+          throw originalError;
+        },
+        async () => {
+          events.push('must not close rejected resource');
+        },
+      ),
+      (error: unknown) => error === originalError,
+    );
+  });
+  assert.deepEqual(events, ['closed opened']);
 });

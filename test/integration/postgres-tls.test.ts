@@ -11,6 +11,7 @@ import {
 import { makeTestConfig } from '../helpers/test-app.ts';
 import {
   connectTrackedClient,
+  rejectWithTrackedResource,
   runWithIndependentCleanup,
   trackResource,
 } from '../helpers/cleanup.ts';
@@ -99,7 +100,12 @@ test('PostgreSQL verify-full succeeds over TLS with the configured CA and matchi
     const wrongCaConfig = makeTestConfig({ ...baseEnv, DATABASE_SSL_CA_PATH: wrongCaPath });
     if (wrongCaConfig.database.driver !== 'postgres') throw new Error('expected postgres');
     await assert.rejects(
-      openAppDatabase(wrongCaConfig.database, { schema }),
+      rejectWithTrackedResource(
+        addCleanup,
+        'unexpected wrong-CA app database',
+        () => openAppDatabase(wrongCaConfig.database, { schema }),
+        (resource) => resource.close(),
+      ),
       /self-signed certificate|certificate|unable to verify/i,
       'verify-full must reject a server certificate signed by a different CA',
     );
@@ -116,10 +122,12 @@ test('PostgreSQL verify-full succeeds over TLS with the configured CA and matchi
       'verify-full must reject a trusted certificate for the wrong hostname',
     );
     await assert.rejects(
-      async () => {
-        const unexpectedDb = await openAppDatabase(wrongHostConfig.database, { schema: wrongHostSchema });
-        addCleanup('close unexpected wrong-host app database', () => unexpectedDb.close());
-      },
+      rejectWithTrackedResource(
+        addCleanup,
+        'unexpected wrong-host app database',
+        () => openAppDatabase(wrongHostConfig.database, { schema: wrongHostSchema }),
+        (resource) => resource.close(),
+      ),
       /Hostname\/IP address does not match certificate's altnames|altnames|does not match/i,
       'runtime verify-full must reject a trusted certificate for the wrong hostname',
     );

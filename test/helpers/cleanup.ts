@@ -39,6 +39,15 @@ export async function runWithIndependentCleanup(
     bodyError = error;
   }
   const cleanupErrors = await runCleanupActionsIndependently([...actions].reverse());
+  if (bodyFailed && cleanupErrors.length > 0) {
+    const primaryMessage = bodyError instanceof Error ? bodyError.message : String(bodyError);
+    const cleanupMessage = cleanupErrors.map((error) => error.message).join('; ');
+    throw new AggregateError(
+      [bodyError, ...cleanupErrors],
+      `Test failed (${primaryMessage}) and cleanup failed (${cleanupMessage})`,
+      { cause: bodyError },
+    );
+  }
   if (bodyFailed) throw bodyError;
   if (cleanupErrors.length > 0) {
     throw new AggregateError(cleanupErrors, `Cleanup failed: ${cleanupErrors.map((error) => error.message).join('; ')}`);
@@ -73,4 +82,15 @@ export async function trackResource<T>(
   const resource = await setup();
   addCleanup(`close ${label}`, () => teardown(resource));
   return resource;
+}
+
+export async function rejectWithTrackedResource<T>(
+  addCleanup: CleanupRegistrar,
+  label: string,
+  operation: () => Promise<T>,
+  teardown: (resource: T) => Promise<unknown>,
+): Promise<never> {
+  const resource = await operation();
+  addCleanup(`close ${label}`, () => teardown(resource));
+  throw new Error(`Expected ${label} to be rejected, but the operation unexpectedly succeeded.`);
 }
