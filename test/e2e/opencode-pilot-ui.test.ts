@@ -56,6 +56,11 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
     assert.match(toolsText, /only attempts to cancel already active calls/i);
     assert.match(toolsText, /already incurred cannot be undone/i);
     assert.match(toolsText, /confirm the provider and model terms/i);
+    assert.ok(toolsText.includes('T3Code and Pi stay unavailable; no setup steps are offered for either.'));
+    assert.ok(toolsText.includes('T3Code stays unavailable until it has its own revocable gateway credential and a verified route.'));
+    assert.ok(toolsText.includes('Pi stays unavailable until its integration and provider checks exist.'));
+    assert.equal((toolsText.match(/Not available yet/g) ?? []).length, 2, 'T3Code and Pi stay marked unavailable in the pilot view');
+    assert.equal(toolsText.includes('would connect with its own revocable gateway credential'), false);
     assert.ok(!toolsText.includes('image input'), 'pilot UI must not claim image-input support');
     assert.ok(!toolsText.includes('Fastest responses'), 'pilot UI must not claim unverified speed');
     assert.ok(!toolsText.includes('Balanced pace'), 'pilot UI must not claim unverified speed');

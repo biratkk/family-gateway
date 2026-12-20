@@ -350,8 +350,8 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
           Supported tools
         </h2>
         <p className="section-lede">
-          OpenCode connects through the opt-in pilot. T3Code and Pi remain unavailable until their integration and
-          provider checks are implemented.
+          OpenCode connects through the opt-in pilot. T3Code and Pi stay unavailable; no setup steps are offered for
+          either.
         </p>
         <div className="ledger">
           <div className="ledger-row ledger-row--split">
@@ -373,11 +373,11 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
           {[
             {
               name: 'T3Code',
-              body: 'T3Code would connect with its own revocable gateway credential, so disconnecting it never touches your provider connection.',
+              body: 'T3Code stays unavailable until it has its own revocable gateway credential and a verified route.',
             },
             {
               name: 'Pi',
-              body: 'Pi would use the same gateway credential flow and the same tier names as the dashboard.',
+              body: 'Pi stays unavailable until its integration and provider checks exist.',
             },
           ].map((tool) => (
             <div className="ledger-row ledger-row--split" key={tool.name}>
