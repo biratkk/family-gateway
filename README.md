@@ -2,7 +2,7 @@
 
 Share the AI usage you don't need. Family Gateway is a private allowance ledger: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information. Allowance sharing stays switched off until a provider is verified as supporting it, so request attempts today are refused with a clear reason and nothing is recorded or transferred.
 
-This repository is a first vertical slice. Read [Limitations](#limitations) before expecting it to share or route AI usage.
+This repository is a first vertical slice. Allowance sharing stays switched off until a provider is verified as supporting it, so request attempts today are refused with a clear reason and nothing is recorded or transferred. The only routing path is an opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection, disabled by default. Read [Limitations](#what-is-gated-and-not-implemented) before expecting it to share or route AI usage.
 
 ## Prerequisites
 
@@ -11,6 +11,7 @@ This repository is a first vertical slice. Read [Limitations](#limitations) befo
 - For real sign-in: a Google Cloud OAuth 2.0 Web application client with the redirect URI `<APP_BASE_URL>/auth/callback` (for local use, `http://localhost:3000/auth/callback`). Google sign-in uses OpenID Connect with the `openid email profile` scopes only.
 - For local development without Google: `AUTH_DEV_MODE=true` enables a local sign-in form. Never enable it in production; the server refuses to start in production with it on.
 - For end-to-end tests: Playwright's Chromium browser installed with `npx playwright install chromium`.
+- Optional for the real-OpenCode E2E test: the `opencode` CLI (tested with 2.3.2) on `PATH` or set `OPENCODE_BIN`. Without it, that one test is skipped and the other E2E tests still run.
 
 ## Setup
 
@@ -28,6 +29,24 @@ Put the generated value in `FAMILY_GATEWAY_ENCRYPTION_KEY` in `.env`. Then choos
 Provider keys are encrypted at rest with the encryption key. Changing that key makes existing stored provider keys unreadable, so keep it stable and backed up. Clearing a live credential is not a guarantee of physical erasure: WAL cleanup is best-effort, and database backups and filesystem snapshots can retain older database pages after a disconnect. Expire or rotate backups according to your retention policy.
 
 The database file is created and migrated on server start. To migrate without starting the server, run `npm run db:migrate`.
+
+## OpenCode pilot (opt-in, experimental)
+
+The self-hosted OpenCode pilot is disabled by default. OpenRouter and model provider terms do not explicitly authorize proxying access through another service, so this pilot is experimental and subject to the provider and model terms that apply to you. Confirm those terms before enabling it. The pilot uses only the signed-in owner's own active OpenRouter API connection. It never shares allowances, resells access, uses subscription limits, or falls back to another model or connection.
+
+Enable it only by setting all three values in `.env`:
+
+```sh
+OPENCODE_PILOT_ENABLED=true
+OPENCODE_PILOT_TIER_ALIAS=standard   # quick, standard, or deep
+OPENCODE_PILOT_MODEL_SLUG=vendor/model  # one fixed OpenRouter slug you have verified
+```
+
+The server refuses to start if the pilot is enabled without a valid tier alias and fixed model slug, and rejects routing aliases such as `openrouter/auto`. Issuing a credential requires an owned, active OpenRouter connection. The OpenCode credential is shown once, stored only as a SHA-256 hash plus a short prefix, and bound to that connection, tier alias, and configured model slug. The owner can revoke it from `/app/tools` or the API. Disconnecting the provider connection also revokes its bound credentials. Revoked, disconnected, disabled, or outdated credentials are refused before any upstream request.
+
+In `/app/tools`, the pilot shows an experimental warning and a configuration snippet once a credential is issued. The snippet points OpenCode at the OpenAI-compatible base URL `${APP_BASE_URL}/api/tools/opencode/v1` with a custom `@ai-sdk/openai-compatible` provider and the configured tier alias as the model. The gateway accepts only the configured tier alias or configured model slug; every upstream request is rewritten to the configured model slug. It allows only a narrow Chat Completions field allowlist, streaming and tool call round-trips, rejects provider overrides/routing/fallback fields, and does not forward caller headers or the gateway token upstream. Responses are streamed as SSE and tool calls/results pass through. The proxy records usage tokens, tier, model, status, and latency in `usage_events` without prompts, responses, or tool results, and never logs prompt content. AI call rate limits are enforced per credential and estimated token limits per owner using `RATE_LIMIT_AI_CALLS_PER_MINUTE` and `RATE_LIMIT_AI_TOKENS_PER_MINUTE`.
+
+This pilot is not an allowance-sharing path. It does not use another member's connection, share keys, or spend shared allowance.
 
 ## Run
 
@@ -55,6 +74,7 @@ The Vite dev server proxies API and auth calls to the backend; open the URL Vite
   - OpenRouter usage is read from OpenRouter's key endpoint: spend and key limit when reported, plus a reset time estimated from the key's reset cadence and labelled as an estimate. When OpenRouter omits the remaining balance, Family Gateway calculates it from the reported limit minus reported spend and labels it as calculated. Missing spend stays unknown and is never treated as zero. No limit reported means the balance is unknown. OpenRouter connections saved before balance provenance was recorded stay unverified and hide stored usage until refreshed.
   - Anthropic and OpenAI keys are verified only; usage and limits are not read yet and are shown as unavailable.
 - **Allowance requests (gated)**: request attempts are refused before anything is written. The server returns `409 no_eligible_connection` when the recipient has no active key for that provider, or `409 sharing_unsupported` because no launch provider is verified for sharing. The refusal says why and that nothing was sent and no balance changed. The API also supports canceling, declining, and expiring already-stored requests, which is covered by integration tests with seeded records; no current provider can create a new stored request, and there is no approval path.
+- **OpenCode pilot (opt-in, experimental)**: disabled by default. When explicitly enabled with one fixed OpenRouter model slug and a tier alias, `/app/tools` can issue a one-time, revocable OpenCode gateway credential bound to the owner's active OpenRouter connection. The proxy supports OpenAI-compatible Chat Completions with SSE streaming and tool round-trips, constrains the model and upstream headers/body, rejects routing and fallback fields, rate-limits calls and estimated tokens, enforces disabled/disconnected/revoked/outdated credentials, and records usage events without prompts or responses. See [OpenCode pilot](#opencode-pilot-opt-in-experimental) for setup and limitations.
 - **Web client**: React, React Router, Tailwind CSS, and shadcn/ui components (generated with the shadcn CLI) with a custom "Garden Ledger" theme. Pages cover the landing page, sign-in, invite acceptance, dashboard, group ledger, provider connections, and coding tools. The dashboard shows each active connection’s last verified timestamp and lets OpenRouter connections refresh in place, applying each successful result directly to its own card without reloading the page, tracking pending status per card for overlapping refreshes, and keeping loaded figures visible when a refresh fails or the network is offline. Stale list loads cannot replace newer refreshed figures on the dashboard or provider connections page. A failed refresh on an unverified legacy card keeps stored figures hidden and says so instead of claiming a verified snapshot was kept. E2E checks the landing, provider, dashboard, and coding-tools pages fit 320, 375, 414, and 768 pixel viewports, and the group page fits 375px. The server sends the built client with a strict Content Security Policy and SPA fallback.
 
 ## What is gated and not implemented
@@ -62,11 +82,11 @@ The Vite dev server proxies API and auth calls to the backend; open the URL Vite
 No launch provider (Anthropic, OpenAI, OpenRouter) is verified as supporting allowance sharing between Family Gateway members. The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. In particular:
 
 - **No approving, reserving, or sharing of allowances.** There is no share ledger, reservation, or spend from another member's key. Because request creation is refused while sharing is gated, no request can be created through the UI or API today. Previously stored requests can still be canceled, declined, or expired.
-- **No AI proxy or routing.** No endpoint forwards prompts to a provider, and no tokens, spend, or balances are deducted or granted.
-- **No coding-tool gateway credentials.** The coding tools page lists OpenCode, T3Code, and Pi as not available yet. No tool can connect, and no gateway API keys are issued.
+- **No AI proxy or routing for allowance sharing.** The only proxy route is the opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection. It never forwards prompts to another member's connection, and no tokens, spend, or balances are deducted, granted, reserved, or shared.
+- **Coding-tool gateway credentials are limited to the opt-in OpenCode pilot.** T3Code and Pi remain unavailable and no other tool can connect. The OpenCode pilot is disabled by default and is not a provider-approved sharing feature; confirm provider and model terms before enabling it.
 - **OpenRouter sharing stays off** until its sharing terms are verified. Its usage display is read-only information for the key owner.
-- **Anthropic and OpenAI usage tracking** is not implemented; the UI says "Usage tracking not available yet" and does not invent a balance.
-- **Rate limiting is in-memory per process.** It does not coordinate across multiple server processes. Google sign-in start/callback, development sign-in, and most mutating routes are rate limited; the AI call limit settings are unused because there is no proxy route yet.
+- **Anthropic and OpenAI usage tracking** is not implemented; the UI says "Usage tracking not available yet" and does not invent a balance. The OpenCode pilot works only with OpenRouter connections.
+- **Rate limiting is in-memory per process.** It does not coordinate across multiple server processes. Google sign-in start/callback, development sign-in, and most mutating routes are rate limited; the AI call and estimated token limits apply to OpenCode pilot calls. Streaming usage is recorded when the provider includes token usage in its response or stream; calls without provider usage still record a completed event with unknown tokens.
 - **No admin, billing, or background job worker.** Request expiry and invitation expiry are evaluated when the relevant records are read or acted on.
 
 ## Tests
@@ -79,9 +99,9 @@ npm test
 npm run test:e2e
 ```
 
-`npm test` runs the unit and integration tests with Node's test runner against Fastify's in-process app and mock OIDC and provider upstreams.
+`npm test` runs the unit and integration tests with Node's test runner against Fastify's in-process app and mock OIDC and provider upstreams. OpenCode pilot tests cover the disabled default, scoped credential issuance/hash storage, owner revoke, disconnect/disabled/outdated enforcement, model and body/header constraints, streaming and tool round-trips, safe upstream error mapping, prompt-free usage events, and call/token rate limits.
 
-`npm run test:e2e` starts the real server on a free port with a temporary SQLite database, mock OIDC and provider upstreams, and the built client, then drives Chromium through Playwright. It covers static headers, landing honesty and responsiveness, Google sign-in and repeat sign-in, public auth route rate limits, private group invites and revocation, email mismatch, member removal and access loss, request history visibility for parties and after leaving, provider usage with missing spend and labelled reset estimates, calculated remaining balances, legacy unverified snapshots, dashboard card refresh and legacy reveal, offline refresh keeping last verified figures, independent per-card refreshes, accurate legacy refresh failures, stale list loads preserving newer refreshed figures, key secrecy, credential clearing with busy-reader contention and deferred WAL cleanup, refresh-race protection, refused allowance requests, coding-tool gating, and leaving a group. Run `npm run build` first so `dist/client` exists, and run `npx playwright install chromium` once.
+`npm run test:e2e` starts the real server on a free port with a temporary SQLite database, mock OIDC and provider upstreams, and the built client, then drives Chromium through Playwright. It covers static headers, landing honesty and responsiveness, Google sign-in and repeat sign-in, public auth route rate limits, private group invites and revocation, email mismatch, member removal and access loss, request history visibility for parties and after leaving, provider usage with missing spend and labelled reset estimates, calculated remaining balances, legacy unverified snapshots, dashboard card refresh and legacy reveal, offline refresh keeping last verified figures, independent per-card refreshes, accurate legacy refresh failures, stale list loads preserving newer refreshed figures, key secrecy, credential clearing with busy-reader contention and deferred WAL cleanup, refresh-race protection, refused allowance requests, coding-tool gating, and leaving a group. When the OpenCode CLI is installed, a separate isolated E2E test runs real OpenCode against a mocked OpenRouter upstream through the gateway, checking streamed output, a tool-call round-trip, and prompt-free usage records; another E2E test drives the enabled pilot UI to issue, reload-hide, and revoke a credential. Run `npm run build` first so `dist/client` exists, and run `npx playwright install chromium` once.
 
 `npm run test:all` runs the build, unit/integration tests, and end-to-end tests in order.
 
@@ -94,10 +114,11 @@ All mutation endpoints require the `x-csrf-token` header with the value returned
 - Notifications: `GET /api/notifications`, `POST /api/notifications/read-all`, `POST /api/notifications/:notificationId/read`.
 - Providers: `GET /api/providers`, `POST /api/providers/connections`, `POST /api/providers/connections/:connectionId/refresh`, `POST /api/providers/connections/:connectionId/disconnect`.
 - Requests: `GET /api/requests`, `GET /api/groups/:groupId/requests`, `POST /api/groups/:groupId/requests`, `POST /api/groups/:groupId/requests/:requestId/cancel`, `POST /api/groups/:groupId/requests/:requestId/decline`.
+- OpenCode pilot: `GET /api/tools/opencode`, `POST /api/tools/opencode/credentials`, `POST /api/tools/opencode/credentials/:credentialId/revoke` (session + CSRF), and `GET /api/tools/opencode/v1/models`, `POST /api/tools/opencode/v1/chat/completions` (Bearer OpenCode gateway credential, not session cookie).
 
 ## Production notes
 
-Set `NODE_ENV=production` and an `https://` `APP_BASE_URL`. Provider base URLs (`OPENROUTER_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`) must also use `https://`; the server refuses to start otherwise. Use a strong `FAMILY_GATEWAY_ENCRYPTION_KEY`, keep `AUTH_DEV_MODE=false`, terminate TLS in front of the server or run it behind a trusted proxy with `TRUST_PROXY=true`, and treat `.env` as a secret. The server sets strict security headers and a Content Security Policy for the built client.
+Set `NODE_ENV=production` and an `https://` `APP_BASE_URL`. Provider base URLs (`OPENROUTER_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`) must also use `https://`; the server refuses to start otherwise. Use a strong `FAMILY_GATEWAY_ENCRYPTION_KEY`, keep `AUTH_DEV_MODE=false`, terminate TLS in front of the server or run it behind a trusted proxy with `TRUST_PROXY=true`, and treat `.env` as a secret. Leave `OPENCODE_PILOT_ENABLED=false` unless you have confirmed provider and model terms allow your self-hosted use. The server sets strict security headers and a Content Security Policy for the built client.
 
 ## Project layout
 
