@@ -41,12 +41,57 @@ const context: AppContext = {
   fetchImpl: fetch,
 };
 
-const app = await buildApp(context);
+let app: Awaited<ReturnType<typeof buildApp>>;
+try {
+  app = await buildApp(context);
+} catch (error) {
+  console.error(error);
+  try {
+    db.close();
+  } catch {
+    // The database may already be closed during startup failure.
+  }
+  process.exit(1);
+}
+
+let shuttingDown = false;
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  let exitCode = 0;
+  try {
+    app.log.info({ signal }, 'draining requests and shutting down');
+    await app.close();
+  } catch (error) {
+    exitCode = 1;
+    app.log.error(error);
+  }
+  try {
+    db.close();
+  } catch (error) {
+    exitCode = 1;
+    app.log.error(error);
+  }
+  process.exit(exitCode);
+}
+
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
+process.once('SIGINT', () => void shutdown('SIGINT'));
 
 try {
   await app.listen({ port: config.port, host: config.host });
   app.log.info({ env: config.env, port: config.port }, 'Family Gateway listening');
 } catch (error) {
   app.log.error(error);
+  try {
+    await app.close();
+  } catch {
+    // The server may not have started listening.
+  }
+  try {
+    db.close();
+  } catch {
+    // The database may already be closed during startup failure.
+  }
   process.exit(1);
 }
