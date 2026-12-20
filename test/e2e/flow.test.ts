@@ -1361,9 +1361,14 @@ test('allowance requests are refused with an honest reason, change nothing, and 
     ),
   );
   assert.equal(refusals.anthropic.status, 409);
-  assert.equal(refusals.anthropic.body.error.code, 'no_eligible_connection');
-  assert.match(refusals.anthropic.body.error.message, /Sam Studious has not connected an active Anthropic key/);
-  assert.match(refusals.anthropic.body.error.message, /Nothing was sent\./);
+  assert.equal(refusals.anthropic.body.error.code, 'sharing_unsupported');
+  assert.match(refusals.anthropic.body.error.message, /Anthropic has not been verified as supporting allowance sharing/);
+  assert.match(refusals.anthropic.body.error.message, /Nothing was sent, and no balance changed\./);
+  assert.equal(
+    refusals.anthropic.body.error.message.includes('has not connected an active'),
+    false,
+    'refusal must not reveal whether the recipient connected a provider',
+  );
   const requestsAfterOpenRouter = await evaluateJson<{ body: { requests: unknown[] } }>(
     rita,
     `/api/groups/${groupId}/requests`,

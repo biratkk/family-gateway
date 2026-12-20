@@ -39,6 +39,8 @@ interface BalanceSnapshot {
   shares: number;
   allowances: unknown[];
   connections: unknown[];
+  notifications: unknown[];
+  audits: unknown[];
 }
 
 function snapshotBalances(databasePath: string): BalanceSnapshot {
@@ -56,6 +58,8 @@ function snapshotBalances(databasePath: string): BalanceSnapshot {
            FROM provider_connections ORDER BY id`,
         )
         .all(),
+      notifications: db.prepare('SELECT * FROM notifications ORDER BY id').all(),
+      audits: db.prepare('SELECT * FROM audit_events ORDER BY id').all(),
     };
   } finally {
     db.close();
@@ -115,6 +119,8 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     await member.getByRole('heading', { level: 1, name: 'Readiness House' }).waitFor({ state: 'visible' });
 
     const before = snapshotBalances(server.databasePath);
+    assert.ok(before.notifications.length > 0, 'fixture has notifications to guard against writes');
+    assert.ok(before.audits.length > 0, 'fixture has audit records to guard against writes');
     const pageMutations: string[] = [];
     owner.on('request', (request) => {
       if (request.method() === 'GET') return;
@@ -247,7 +253,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
         return { status: response.status, body: await response.json() };
       };
       return {
-        create: await post(`/api/groups/${target.groupId}/requests`, {
+        connectedRecipient: await post(`/api/groups/${target.groupId}/requests`, {
           recipientId: sam.userId,
           provider: 'openrouter',
           percent: 25,
@@ -256,12 +262,42 @@ test('group sharing readiness explains every provider, is keyboard readable, and
         reserve: await post(`/api/groups/${target.groupId}/shares`, { requestId: 'req_missing' }),
       };
     }, { groupId });
-    assert.equal(gated.create.status, 409);
-    assert.equal(gated.create.body.error.code, 'sharing_unsupported');
-    assert.match(gated.create.body.error.message, /Nothing was sent, and no balance changed\./);
+    const gatedFromMember = await member.evaluate(async (target) => {
+      const [groupResponse, sessionResponse] = await Promise.all([
+        fetch(`/api/groups/${target.groupId}`),
+        fetch('/api/session'),
+      ]);
+      const groupBody = (await groupResponse.json()) as {
+        group: { members: Array<{ userId: string; email: string }> };
+      };
+      const session = (await sessionResponse.json()) as { csrfToken: string };
+      const rita = groupBody.group.members.find((item) => item.email === 'rita.readiness@example.test');
+      if (!rita) throw new Error('Rita is missing from the group.');
+      const response = await fetch(`/api/groups/${target.groupId}/requests`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': session.csrfToken },
+        body: JSON.stringify({ recipientId: rita.userId, provider: 'openrouter', percent: 25 }),
+      });
+      return { status: response.status, body: await response.json() };
+    }, { groupId });
+    assert.equal(gated.connectedRecipient.status, 409);
+    assert.equal(gated.connectedRecipient.body.error.code, 'sharing_unsupported');
+    assert.match(gated.connectedRecipient.body.error.message, /Nothing was sent, and no balance changed\./);
+    assert.equal(gatedFromMember.status, 409);
+    assert.equal(gatedFromMember.body.error.code, 'sharing_unsupported');
+    assert.deepEqual(
+      gatedFromMember.body.error,
+      gated.connectedRecipient.body.error,
+      'refusal is identical whether the recipient connected OpenRouter or not',
+    );
+    assert.equal(/has not connected an active/.test(gatedFromMember.body.error.message), false);
     assert.equal(gated.approve.status, 404, 'approval route stays gated');
     assert.equal(gated.reserve.status, 404, 'reservation route stays gated');
-    assert.deepEqual(snapshotBalances(server.databasePath), before, 'refused calls leave requests and balances unchanged');
+    assert.deepEqual(
+      snapshotBalances(server.databasePath),
+      before,
+      'refused calls leave requests, notifications, audit records, and balances unchanged',
+    );
 
     await owner.goto(`${server.baseUrl}/app`);
     await owner.getByRole('heading', { name: /Your ledger, Rita\./ }).waitFor({ state: 'visible' });
