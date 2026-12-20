@@ -1,6 +1,22 @@
 # Setup and troubleshooting
 
-This guide covers sign-in setup and common deployment problems for Family Gateway. The repository's [README](../README.md) has the full configuration reference, database, security, and test details.
+This guide covers sign-in setup, deployment topology status, standalone platform checklists, and common deployment problems for Family Gateway. The repository's [README](../README.md) has the full configuration reference, database, security, and test details.
+
+## Deployment topology
+
+**Target architecture: Vercel frontend/proxy + Railway Fastify backend/PostgreSQL.** The explicit setup guide for this split deployment is **pending in PR6 and is not merged into this branch or current `main`**. Current `main` also does not contain the proxy/backend-origin configuration for this topology. Do not treat this document, the standalone checklists below, or PR4 as implementing or verifying the split deployment, and do not assume it works until that work is merged and tested.
+
+In the target split:
+
+| Component | Platform | Responsibility and configuration |
+| --- | --- | --- |
+| Frontend and proxy | Vercel | Serves the built web client and proxies API/auth traffic to the backend. Receives only the **backend origin** and **proxy secret**. Do not put the database URL, Google OIDC client secret, or `FAMILY_GATEWAY_ENCRYPTION_KEY` on Vercel in this topology. |
+| Fastify backend and database | Railway | Runs the Fastify server and PostgreSQL, and holds `DATABASE_URL`, database TLS/migration settings, Google OIDC credentials, `FAMILY_GATEWAY_ENCRYPTION_KEY`, and the other backend secrets. `APP_BASE_URL` is the public **Vercel frontend origin**, not the Railway domain. The Google authorized redirect URI is therefore on the Vercel origin (`https://<vercel-origin>/auth/callback`). |
+| Data and sign-in flow | Both | Browsers reach the Vercel frontend origin; the Vercel proxy authenticates to the Railway backend with the proxy secret; Google sign-in returns to the Vercel origin callback and is proxied to the backend. |
+
+The exact proxy configuration, environment variable names, and deployment steps belong to the pending deployment guide in PR6. Until it is merged, treat the env names and steps here only as the responsibilities above and do not deploy the split as if it were already supported.
+
+**Standalone alternatives (not the target architecture; unverified in this repository).** The Vercel-only and Railway-only sections below are separate standalone alternatives where one platform runs the whole Fastify app. They are documented from official platform docs and repository configuration checks, have not been tested against live Vercel or Railway deployments here, and are not a supported substitute for the pending split-topology guide. In particular, the standalone Vercel checklist places database, OIDC, and encryption settings on Vercel because Vercel would run the whole app; the standalone Railway checklist uses the Railway domain as `APP_BASE_URL` because Railway would serve the app and browser requests directly. Neither matches the target split.
 
 ## Current feature status
 
@@ -11,7 +27,7 @@ Read this first so the deployment you are setting up matches what the app actual
   - **OpenRouter:** shows key-scoped spend and any key limit from `GET /api/v1/key`, labelled as reported, calculated, or unknown. **Usage tracking only.**
   - **Anthropic and OpenAI:** verification only; usage and limits are not read. **Neither yet** (no sharing, no usage tracking).
 - **Allowance sharing:** **off for Anthropic, OpenAI, and OpenRouter.** Request attempts return `409 sharing_unsupported`, and no request, share, reservation, or balance change is created. Member-to-member provider allowance sharing is **not** a supported feature today. See [Provider sharing research](./provider-sharing-research.md).
-- **OpenCode pilot:** opt-in, experimental, **disabled by default**. It proxies only the signed-in owner's own active OpenRouter connection, uses Chat Completions with streaming and function tools, and can incur charges on the owner's account. It is **not** allowance sharing. It is supported only with local SQLite (no hardlinks) and **fails closed on PostgreSQL**, so leave `OPENCODE_PILOT_ENABLED=false` on Vercel and Railway.
+- **OpenCode pilot:** opt-in, experimental, **disabled by default**. It proxies only the signed-in owner's own active OpenRouter connection, uses Chat Completions with streaming and function tools, and can incur charges on the owner's account. It is **not** allowance sharing. It is supported only with local SQLite (no hardlinks) and **fails closed on PostgreSQL**, so leave `OPENCODE_PILOT_ENABLED=false` on PostgreSQL deployments (including the Railway backend in the target split and the standalone alternatives).
 - **Coding tools:** T3Code and Pi are unavailable. Only the opt-in OpenCode pilot exists.
 - **Database:** local development can use SQLite. **Production requires PostgreSQL 14+** with migrations run separately (`npm run db:migrate`) before serving. The serving process never migrates PostgreSQL and fails closed if the schema or runtime grants are missing.
 
@@ -77,9 +93,11 @@ Connect provider API keys only; Family Gateway does not offer Anthropic, OpenAI,
 
 Neither Anthropic nor OpenAI usage tracking is implemented. Do not enter a subscription login, password, or OAuth token into the provider key field. See [Provider sharing research](./provider-sharing-research.md) for the official source review and remaining verification gaps.
 
-## Vercel setup
+## Vercel-only standalone setup (alternative, not the target split topology)
 
-Vercel documents Fastify backend deployments. According to [Deploy a Fastify App on Vercel](https://vercel.com/docs/frameworks/backend/fastify) (page date: **last updated 2026-12-16**), Vercel detects a server entry point that calls `fastify.listen()` at paths including `src/server.ts` and builds one Vercel Function. This repository has `src/server.ts` and calls `app.listen(...)`, so it matches the documented entrypoint name, but **this repository has no Vercel configuration and has not been tested on Vercel**. Treat the steps below as a checklist to verify in the deployment, not as a tested reference deployment.
+> **Standalone alternative:** This section runs the entire Fastify app on Vercel with a separate PostgreSQL database. It is **not** the Vercel frontend/proxy side of the target architecture. In the target split, Vercel only receives the backend origin and proxy secret, while database, OIDC, and encryption secrets live on Railway; the explicit target guide is pending in PR6.
+
+Vercel documents Fastify backend deployments. According to [Deploy a Fastify App on Vercel](https://vercel.com/docs/frameworks/backend/fastify) (page date: **last updated 2026-12-16**), Vercel detects a server entry point that calls `fastify.listen()` at paths including `src/server.ts` and builds one Vercel Function. This repository has `src/server.ts` and calls `app.listen(...)`, so it matches the documented entrypoint name, but **this repository has no Vercel configuration and has not been tested on Vercel**. Treat the steps below as a standalone checklist to verify in the deployment, not as a tested or supported reference deployment.
 
 > **First deployment is production.** Vercel's [Environments](https://vercel.com/docs/deployments/environments) (page date: **last updated 2026-12-16**) and Fastify deployment docs say the first deployment of a new project is always a production deployment, even when importing a Git repository, deploying from a non-production branch, or running `vercel` or `vercel deploy` without `--prod`. It builds with **Production** environment variables; variables scoped only to Preview are not available to it. Complete the Production environment variables, the production database migration, and the production Google redirect URI before that first deployment. If the production domain is not assigned until after the project is created or deployed, update `APP_BASE_URL` and the Google callback and redeploy before relying on sign-in. Treat deployments as previews only after the first deployment.
 
@@ -91,7 +109,7 @@ What is known and what to verify:
 - **Migrations:** Run `npm run db:migrate` separately against the production database before the first deployment and before serving any later schema-changing version, from a trusted workstation or CI job. Do not rely on the Vercel Function to migrate: the serving process never runs PostgreSQL migrations. If you split privileges, set `DATABASE_MIGRATION_URL` for an owner/migration role and `DATABASE_MIGRATION_SSL_CA_PATH` for its private CA if needed; runtime uses `DATABASE_URL` and `DATABASE_SSL_CA_PATH` only. Both URLs must target the same database and `DATABASE_SCHEMA`, and supplying either CA path requires the corresponding connection to have effective `verify-full` (for example, `DATABASE_SSL_MODE=verify-full`).
 - **Client build and static assets:** The server serves files from `CLIENT_DIST_PATH` (`dist/client`). Vercel's Fastify page says it builds one function without a custom build command or output directory; verify in the production deployment (and any later previews) that `npm run build` has produced `dist/client` and that `/` and `/assets/...` load. If the client is missing, configure the build in Vercel project settings (for example, Build Command `npm run build`) and deploy again. This is not preconfigured in the repository.
 - **Proxy headers:** The server rejects `TRUST_PROXY=true`, wildcard, and `/0` values; only `loopback` or explicit IP/CIDR values are accepted. Vercel's edge proxies requests; the docs checked do not publish a fixed proxy CIDR for this app to trust. With `TRUST_PROXY=false`, per-IP rate limits use the immediate connection address and may bucket many users together. Do not set trust-all values; verify rate-limit behavior, and use explicit trusted proxy addresses if you put your own proxy in front.
-- **Environment changes:** Vercel environment variables are per environment, and existing deployments keep their old values until redeployed. Set Production values before the first deployment. Preview and Development values apply only to later deployments; use their own `APP_BASE_URL`, Google redirect URIs, and preferably a separate database.
+- **Environment changes:** Vercel environment variables are per environment, and existing deployments keep their old values until redeployed. Set Production values before the first deployment. Preview variables apply to Preview deployments after the first deployment; use their own `APP_BASE_URL`, Google redirect URIs, and preferably a separate database. Development variables are for local development (`vercel dev` or `vercel env pull`), not for deployed Production or Preview deployments.
 
 Suggested project setup checklist (verify each item):
 
@@ -114,7 +132,9 @@ Suggested project setup checklist (verify each item):
 6. Use Preview deployments only after the first deployment for later changes. Configure Preview environment variables separately (with a matching preview `APP_BASE_URL`, Google redirect URI, and preferably a separate database) and redeploy after variable changes. Verify the client assets in each preview.
 7. Confirm cold-start behavior, database connection limits (`DATABASE_POOL_MAX`), and that no loopback-only `HOST` setting prevents Vercel's Fastify adapter from starting. The app defaults `HOST=127.0.0.1`; the repository has not verified how Vercel's Fastify detector treats that bind setting.
 
-## Railway setup
+## Railway-only standalone setup (alternative, not the target split topology)
+
+> **Standalone alternative:** This section runs the entire Fastify app and PostgreSQL on Railway, with the Railway domain as `APP_BASE_URL`. It is **not** the Railway backend side of the target architecture. In the target split, Railway holds the database, OIDC, and encryption secrets but `APP_BASE_URL` is the public Vercel frontend origin, and the Vercel proxy forwards requests to Railway; the explicit target guide is pending in PR6.
 
 Railway uses [Railpack](https://docs.railway.com/builds/railpack) to detect Node.js apps and runs package scripts. Railway's [PostgreSQL docs](https://docs.railway.com/databases/postgresql) describe a PostgreSQL service deployed from an SSL-enabled image with `DATABASE_URL` available to services in the same project; [reference variables](https://docs.railway.com/variables) let the app service consume it. These steps follow Railway's official docs but have **not been tested against a live Railway deployment in this repository**; Railway's private endpoint TLS support remains unverified here.
 
@@ -157,8 +177,11 @@ Use your custom domain in `APP_BASE_URL` instead of the Railway domain if you ad
 
 ## Troubleshooting
 
+This table covers local setups and the **standalone alternatives** in this guide. Troubleshooting for the target Vercel frontend/proxy + Railway backend split belongs to the pending PR6 deployment guide; do not apply the standalone placement of database/OIDC/encryption secrets on Vercel or the Railway-domain `APP_BASE_URL` to the target split.
+
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
+| Split deployment puts database/OIDC/encryption secrets on Vercel or sets Railway `APP_BASE_URL` to the Railway domain | The target split topology is pending PR6 and is not implemented in current `main` | Stop and do not deploy the split from the standalone checklists. In the target design Vercel receives only the backend origin and proxy secret; Railway holds the database, OIDC, and encryption secrets and uses the Vercel frontend origin as `APP_BASE_URL`. Use the explicit deployment guide once PR6 is merged. |
 | Server exits with "No sign-in method is configured" | Neither Google OIDC nor development sign-in is configured | Set `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`, or set `AUTH_DEV_MODE=true` for local development only. |
 | `FAMILY_GATEWAY_ENCRYPTION_KEY` error on startup | Missing key or key does not decode to exactly 32 bytes | Generate with `openssl rand -base64 32` and keep it stable. Changing it makes existing stored provider keys unreadable. |
 | Production refuses to start: `APP_BASE_URL must use https://` | Production URL is HTTP or missing | Set `APP_BASE_URL=https://<your-domain>` without a trailing slash. |
@@ -180,7 +203,7 @@ Use your custom domain in `APP_BASE_URL` instead of the Railway domain if you ad
 | Railway variable changes do not appear in the running app | Railway stages variable edits and requires a deploy to apply them | Review the staged changes and deploy the service; confirm the new values in the deployment. |
 | Railway pre-deploy fails and deployment stops | `npm run db:migrate` exited non-zero or timed out | Read pre-deploy logs; check `DATABASE_URL`/`DATABASE_MIGRATION_URL`, schema, and grants; set a Pre-deploy Timeout longer than a normal migration. Pre-deploy containers have no volume and no retry. |
 | First Vercel deployment is live in production or built without expected variables | Vercel's first deployment of a new project is always production and uses Production environment variables | Configure Production env vars, run the production migration, and register the production Google callback before the first deployment; if the domain was assigned later, update `APP_BASE_URL`/callback and redeploy. Use Preview deployments only afterward. |
-| Vercel deployment times out or cold starts fail | Function duration/body limits, database connection setup, or loopback bind detection | Check Vercel runtime logs; verify `DATABASE_URL` connectivity/TLS and pool size; confirm the Fastify entrypoint starts under Vercel; keep OpenCode pilot off (PostgreSQL rejects it). |
+| Vercel-only deployment times out or cold starts fail | Function duration/body limits, database connection setup, or loopback bind detection | Check Vercel runtime logs; verify `DATABASE_URL` connectivity/TLS and pool size; confirm the Fastify entrypoint starts under Vercel; keep OpenCode pilot off (PostgreSQL rejects it). |
 | Vercel serves API but `/` returns 404 or missing assets | Client build not present in the deployment | Verify `npm run build` ran and `dist/client` is available; set a custom Build Command if needed and deploy again (or test in a later preview). |
 | `TRUST_PROXY` startup error | Value is `true`, wildcard, `/0`, malformed, or empty entry | Use `TRUST_PROXY=false`, `loopback` only for a local proxy, or explicit comma-separated IP/CIDR addresses of your trusted proxy. |
 | Rate limits trigger too often behind a proxy/platform | The app sees the proxy address as the client IP | Set `TRUST_PROXY` to the actual proxy addresses/CIDRs (not wildcard), or accept per-proxy rate limiting. Verify with the platform's documented headers. |
@@ -188,15 +211,15 @@ Use your custom domain in `APP_BASE_URL` instead of the Railway domain if you ad
 | OpenRouter balance shows unknown | `GET /api/v1/key` reported no key limit | This is expected: a key with no limit has an unknown balance. A key limit is a cap, not your account credit balance. Refresh after changing the key limit. |
 | Anthropic or OpenAI shows "Usage tracking not available yet" | Usage tracking is not implemented for those providers | Expected. Connecting a key only verifies it; no usage or balance is invented. |
 | "Sharing not supported" / request returns `409 sharing_unsupported` | Allowance sharing is gated off for every launch provider | Expected. No request or balance change is created; see [Provider sharing research](./provider-sharing-research.md). |
-| OpenCode pilot returns disabled/403 or refuses to start | Pilot is off, not configured with tier/model slug, or PostgreSQL is configured | Leave `OPENCODE_PILOT_ENABLED=false` on PostgreSQL/Vercel/Railway. The pilot is SQLite-only and owner-only, not sharing. On SQLite, set a valid `OPENCODE_PILOT_TIER_ALIAS` and a fixed `OPENCODE_PILOT_MODEL_SLUG`, not a routing alias such as `openrouter/auto`. |
+| OpenCode pilot returns disabled/403 or refuses to start | Pilot is off, not configured with tier/model slug, or PostgreSQL is configured | Leave `OPENCODE_PILOT_ENABLED=false` on PostgreSQL deployments (including the Railway backend in the target split and standalone alternatives). The pilot is SQLite-only and owner-only, not sharing. On SQLite, set a valid `OPENCODE_PILOT_TIER_ALIAS` and a fixed `OPENCODE_PILOT_MODEL_SLUG`, not a routing alias such as `openrouter/auto`. |
 | SQLite startup says another writer holds the database | Another cooperating gateway process or `db:migrate` holds the sidecar lock | Run one cooperating gateway process per canonical database pathname. Direct SQLite tools/bypass tools are not blocked by the sidecar; do not use hardlinks or live-copy a running database. |
 | Disconnect succeeded but database/backup still has old data | Credential clearing is logical, not physical erasure | On SQLite, WAL cleanup is best-effort and deferred if blocked; on PostgreSQL, old row versions/WAL/backups can remain until vacuum/retention expiry. Use encrypted, access-controlled backups and expire them per policy. |
 
 ## Verification notes
 
-- This branch changes documentation only. No app behavior, deploy configuration, provider connection logic, or sharing gate was changed.
-- Google, Vercel, and Railway steps come from the official documentation linked in each section and the repository's own configuration checks; they have not been exercised against live Google Cloud, Vercel, Railway, or provider accounts in this branch.
-- The repository's tests use mock OIDC and provider upstreams and fake keys. They do not verify live provider terms, live provider usage/limits, live Google sign-in, or live Vercel/Railway deployment behavior.
+- This branch changes documentation only. No app behavior, proxy implementation, deploy configuration, provider connection logic, or sharing gate was changed. The target Vercel frontend/proxy + Railway backend split is pending PR6 and is not implemented or verified in this branch.
+- Google, Vercel, and Railway steps come from the official documentation linked in each section and the repository's own configuration checks. The Vercel-only and Railway-only sections are standalone alternatives and have not been exercised against live Google Cloud, Vercel, Railway, or provider accounts in this branch. No live deployment was performed.
+- The repository's tests use mock OIDC and provider upstreams and fake keys. They do not verify live provider terms, live provider usage/limits, live Google sign-in, the pending proxy split, or live Vercel/Railway deployment behavior.
 
 ## Platform source links
 

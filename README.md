@@ -16,7 +16,7 @@ Allowance sharing stays switched off until a provider is verified as supporting 
 
 ## Setup
 
-For sign-in setup, Google/Vercel/Railway checklists, current feature status, and a troubleshooting table, see [Setup and troubleshooting](docs/setup-and-troubleshooting.md). For the official provider terms and sharing verification gaps, see [Provider sharing research](docs/provider-sharing-research.md).
+For sign-in setup, deployment topology status, standalone Vercel/Railway checklists, current feature status, and a troubleshooting table, see [Setup and troubleshooting](docs/setup-and-troubleshooting.md). For the official provider terms and sharing verification gaps, see [Provider sharing research](docs/provider-sharing-research.md).
 
 ```sh
 npm install
