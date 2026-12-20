@@ -48,6 +48,9 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
 
     await page.goto(`${server.baseUrl}/app/tools`);
     await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
+    const enabledDocsLink = page.getByRole('link', { name: 'Read the coding tools guide', exact: true });
+    assert.equal(await enabledDocsLink.isVisible(), true, 'enabled pilot links to the coding tools guide');
+    assert.equal(await enabledDocsLink.getAttribute('href'), '/docs/coding-tools');
     await page.getByText(/Experimental self-hosted OpenCode pilot/).first().waitFor({ state: 'visible' });
     const toolsText = await page.locator('body').innerText();
     assert.match(toolsText, /your account can incur charges/i);
