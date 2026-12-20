@@ -219,7 +219,8 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'labelled as calculated',
     'Missing spend stays unknown instead of becoming zero',
     'Only current members who sent or received a request can see it.',
-    'Disconnecting deletes the stored credential.',
+    'Disconnecting clears the live stored credential',
+    'backups or snapshots may retain older copies until they expire',
     'only current group members who sent or received a request can read it',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
@@ -667,14 +668,30 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     assert.ok(row.credential_ciphertext.length > 0);
     return row.credential_ciphertext;
   });
-  await page.getByRole('button', { name: 'Disconnect Claude key' }).click();
-  await page.getByRole('status').filter({ hasText: /Disconnected Claude key\./ }).waitFor({ state: 'visible' });
+  const blockingReader = new DatabaseSync(server.databasePath);
+  blockingReader.exec('PRAGMA busy_timeout = 5000;');
+  blockingReader.exec('BEGIN');
+  blockingReader.prepare('SELECT COUNT(*) AS n FROM provider_connections').get();
+  try {
+    await page.getByRole('button', { name: 'Disconnect Claude key' }).click();
+    await page.getByRole('status').filter({ hasText: /Disconnected Claude key\./ }).waitFor({ state: 'visible' });
+    const walPath = `${server.databasePath}-wal`;
+    assert.equal(
+      existsSync(walPath) && readFileSync(walPath).includes(Buffer.from(ciphertextBeforeDisconnect)),
+      true,
+      'a blocking reader keeps old ciphertext in the WAL while the checkpoint is busy',
+    );
+  } finally {
+    blockingReader.exec('COMMIT');
+    blockingReader.close();
+  }
   const disconnectedCard = page.locator('article.ledger-row').filter({ hasText: 'Claude key' });
   await waitForCondition(
     async () => (await disconnectedCard.innerText()).includes('Disconnected'),
     'disconnected connection should be labelled',
   );
-  assert.match(await disconnectedCard.innerText(), /Its stored credential was deleted/);
+  assert.match(await disconnectedCard.innerText(), /Its live stored credential was cleared/);
+  assert.match(await disconnectedCard.innerText(), /Database backups or snapshots may still contain older copies/);
   assert.equal(await disconnectedCard.getByRole('button', { name: 'Refresh Claude key' }).count(), 0);
   const storedAfterDisconnect = await evaluateJson<{
     body: { connections: Array<{ provider: string; label: string; status: string }> };
@@ -696,12 +713,14 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   } finally {
     atRest.close();
   }
+  const health = await fetch(`${server.baseUrl}/api/health`);
+  assert.equal(health.status, 200);
   for (const path of [server.databasePath, `${server.databasePath}-wal`]) {
     if (!existsSync(path)) continue;
     assert.equal(
       readFileSync(path).includes(Buffer.from(ciphertextBeforeDisconnect)),
       false,
-      `disconnected ciphertext should not remain in ${path}`,
+      `disconnected ciphertext should not remain in ${path} after contention clears`,
     );
   }
 

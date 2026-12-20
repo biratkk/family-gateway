@@ -1,5 +1,5 @@
 import type { AppContext } from '../context.ts';
-import { inImmediateTransaction } from '../db/index.ts';
+import { inImmediateTransaction, tryTruncateWal } from '../db/index.ts';
 import { decryptSecret, encryptSecret, maskSecret, newId } from '../lib/crypto.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { requireTrimmedString } from '../lib/validate.ts';
@@ -377,7 +377,7 @@ export function disconnectProvider(
       canceledRequests: pendingRequests.length,
     };
   });
-  ctx.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  tryTruncateWal(ctx.db);
   return result;
 }
 

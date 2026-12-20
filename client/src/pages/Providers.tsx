@@ -188,7 +188,7 @@ export function ProvidersPage() {
         { method: 'POST', csrfToken: session.csrfToken },
       );
       setActionNote(
-        `Disconnected ${result.connection.label}. ${result.revokedShares} active share(s) stopped and ${result.canceledRequests} pending request(s) canceled.`,
+        `Disconnected ${result.connection.label}. The live stored credential was cleared. ${result.revokedShares} active share(s) stopped and ${result.canceledRequests} pending request(s) canceled.`,
       );
       await load();
     } catch (error) {
@@ -423,8 +423,9 @@ export function ProvidersPage() {
                     </>
                   ) : (
                     <p className="ledger-row__body mt-2">
-                      This connection was disconnected. Its stored credential was deleted, and any shares or pending
-                      requests tied to it were stopped.
+                      This connection was disconnected. Its live stored credential was cleared, and any shares or
+                      pending requests tied to it were stopped. Database backups or snapshots may still contain older
+                      copies until they expire.
                     </p>
                   )}
                 </article>

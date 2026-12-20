@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { openDatabase } from '../../src/db/index.ts';
+import { flushPendingWalTruncation, openDatabase, tryTruncateWal } from '../../src/db/index.ts';
 import { decryptSecret, encryptSecret, maskSecret, safeEqual, sha256Hex } from '../../src/lib/crypto.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
 import { ManualClock, weekWindow } from '../../src/lib/time.ts';
@@ -44,6 +48,41 @@ test('rate limiter rejects over-limit traffic and recovers after the window', ()
   assert.equal(limiter.consume('other', 2, 60_000).allowed, true);
   clock.advanceMs(61_000);
   assert.equal(limiter.consume('k', 2, 60_000).allowed, true);
+});
+
+test('WAL truncation reports contention and flushes after the reader releases', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'family-gateway-wal-'));
+  const path = join(directory, 'gateway.sqlite');
+  const db = openDatabase(path);
+  try {
+    const marker = 'CIPHERTEXTMARKER1234567890';
+    db.prepare(
+      "INSERT INTO users (id, oidc_issuer, oidc_subject, email, name, created_at) VALUES ('u1','i','s','e','n','t')",
+    ).run();
+    db.prepare(
+      `INSERT INTO provider_connections (id, user_id, provider, label, credential_ciphertext, credential_iv,
+        credential_tag, credential_hint, sharing_capability, tracking_capability, created_at)
+       VALUES ('c1', 'u1', 'openrouter', 'label', ?, 'iv', 'tag', 'hint', 'unsupported', 'supported', 't')`,
+    ).run(marker);
+    db.prepare(
+      "UPDATE provider_connections SET credential_ciphertext = '', credential_iv = '', credential_tag = '' WHERE id = 'c1'",
+    ).run();
+
+    const reader = new DatabaseSync(path, { readOnly: true });
+    reader.exec('BEGIN');
+    reader.prepare('SELECT COUNT(*) AS n FROM provider_connections').get();
+    assert.equal(tryTruncateWal(db), false, 'a read transaction blocks WAL truncation');
+    assert.ok(readFileSync(`${path}-wal`).includes(Buffer.from(marker)));
+    reader.exec('COMMIT');
+    reader.close();
+
+    flushPendingWalTruncation(db);
+    assert.equal(readFileSync(`${path}-wal`).includes(Buffer.from(marker)), false);
+    assert.equal(tryTruncateWal(db), true);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('database migrations create the expected tables', () => {

@@ -54,3 +54,32 @@ export function inImmediateTransaction<T>(db: Db, fn: () => T): T {
     throw error;
   }
 }
+
+const pendingWalTruncations = new WeakSet<Db>();
+
+export function tryTruncateWal(db: Db): boolean {
+  let previousTimeout = 5000;
+  try {
+    const row = db.prepare('PRAGMA busy_timeout').get() as { timeout?: number } | undefined;
+    if (typeof row?.timeout === 'number') previousTimeout = row.timeout;
+    db.exec('PRAGMA busy_timeout = 0;');
+    const result = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy?: number } | undefined;
+    const truncated = (result?.busy ?? 0) === 0;
+    if (truncated) pendingWalTruncations.delete(db);
+    else pendingWalTruncations.add(db);
+    return truncated;
+  } catch {
+    pendingWalTruncations.add(db);
+    return false;
+  } finally {
+    try {
+      db.exec(`PRAGMA busy_timeout = ${previousTimeout};`);
+    } catch {
+      // The database may already be closed during shutdown.
+    }
+  }
+}
+
+export function flushPendingWalTruncation(db: Db): void {
+  if (pendingWalTruncations.has(db)) tryTruncateWal(db);
+}
