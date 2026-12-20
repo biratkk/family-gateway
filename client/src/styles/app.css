@@ -2240,6 +2240,28 @@
   background: transparent;
 }
 
+.usage-warning-badge {
+  align-items: flex-start;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  padding-block: 4px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.usage-warning-badge::before {
+  margin-top: 0.4em;
+}
+
+.allowance-meter__fill--stale {
+  background: var(--color-warn);
+}
+
 .dashboard-windows [data-slot='badge'] {
   display: inline-flex;
   align-items: flex-start;

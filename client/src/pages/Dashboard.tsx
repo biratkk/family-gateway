@@ -15,6 +15,7 @@ import {
   type RefreshedConnection,
 } from '../lib/connections.ts';
 import { formatDateTime, formatUsd, formatResetTime } from '../lib/format.ts';
+import { formatExpiredReset, formatLastVerified, isPastTimestamp, usageSnapshotState } from '../lib/usage-status.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, type BadgeStyle } from '../lib/ui.ts';
 import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type {
@@ -43,13 +44,18 @@ const STATUS_BADGE: Record<RequestSummary['status'], BadgeStyle> = {
   expired: { variant: 'secondary' },
 };
 
-function usageSummary(connection: ConnectionView): { label: string; figure: string; detail: string } {
+function usageSummary(
+  connection: ConnectionView,
+  now = new Date(),
+): { label: string; figure: string; detail: string; expired: boolean } {
   const usage = connection.usage;
+  const state = usageSnapshotState(connection, now);
   if (connection.tracking.capability !== 'supported') {
     return {
       label: 'Limit unknown',
       figure: 'No balance shown',
       detail: `${connection.providerName} usage tracking is not available yet. This connection only proves the API key works.`,
+      expired: false,
     };
   }
   if (usage.needsRefresh) {
@@ -57,6 +63,7 @@ function usageSummary(connection: ConnectionView): { label: string; figure: stri
       label: 'Unverified snapshot',
       figure: 'Refresh required',
       detail: usage.note,
+      expired: false,
     };
   }
   if (!usage.providerLimitKnown || usage.limitUnits === null) {
@@ -64,15 +71,27 @@ function usageSummary(connection: ConnectionView): { label: string; figure: stri
       label: 'Limit unknown',
       figure: usage.usedUnits !== null ? `${formatUsd(usage.usedUnits)} spent to date` : 'No balance shown',
       detail: usage.note,
+      expired: false,
+    };
+  }
+  const figure =
+    usage.remainingUnits !== null
+      ? `${formatUsd(usage.remainingUnits)} remaining${usage.remainingCalculated ? ' (calculated)' : ''}`
+      : 'Remaining unknown';
+  const figuresDetail = `${usage.usedUnits !== null ? `${formatUsd(usage.usedUnits)} used` : 'Spend unknown'} of ${formatUsd(usage.limitUnits)}.${usage.remainingCalculated ? ' Remaining calculated from the reported limit minus reported spend.' : ''}`;
+  if (state === 'expired') {
+    return {
+      label: 'Last verified snapshot',
+      figure,
+      detail: `${figuresDetail} ${formatExpiredReset(usage)}. ${formatLastVerified(connection.verifiedAt)}. Stored figures are stale and not current until you refresh.`,
+      expired: true,
     };
   }
   return {
     label: 'Provider-reported limit',
-    figure:
-      usage.remainingUnits !== null
-        ? `${formatUsd(usage.remainingUnits)} remaining${usage.remainingCalculated ? ' (calculated)' : ''}`
-        : 'Remaining unknown',
-    detail: `${usage.usedUnits !== null ? `${formatUsd(usage.usedUnits)} used` : 'Spend unknown'} of ${formatUsd(usage.limitUnits)}.${usage.remainingCalculated ? ' Remaining calculated from the reported limit minus reported spend.' : ''} ${formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}.`,
+    figure,
+    detail: `${figuresDetail} ${formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}.`,
+    expired: false,
   };
 }
 
@@ -84,17 +103,19 @@ interface ReportedAllowance {
   remainingUnits: number | null;
   remainingCalculated: boolean;
   usedPercent: number | null;
+  expired: boolean;
+  verifiedAt: string | null;
 }
 
 function allowanceBarWidth(used: number, limit: number): string {
   return `${Math.min(100, Math.max(0, (used / limit) * 100))}%`;
 }
 
-function reportedAllowance(connection: ConnectionView): ReportedAllowance | null {
+function reportedAllowance(connection: ConnectionView, now = new Date()): ReportedAllowance | null {
   const usage = connection.usage;
-  const tracking = connection.tracking.capability === 'supported';
+  const state = usageSnapshotState(connection, now);
   const knownLimit = usage.providerLimitKnown && usage.limitUnits !== null && usage.limitUnits > 0;
-  if (!tracking || usage.needsRefresh || !knownLimit || usage.limitUnits === null) return null;
+  if (state === 'limit-unknown' || state === 'unverified' || !knownLimit || usage.limitUnits === null) return null;
   return {
     id: connection.id,
     name: `${connection.providerName} · ${connection.label}`,
@@ -103,13 +124,9 @@ function reportedAllowance(connection: ConnectionView): ReportedAllowance | null
     remainingUnits: usage.remainingUnits,
     remainingCalculated: usage.remainingCalculated,
     usedPercent: usage.usedUnits === null ? null : (usage.usedUnits / usage.limitUnits) * 100,
+    expired: state === 'expired',
+    verifiedAt: connection.verifiedAt,
   };
-}
-
-function isPastTimestamp(iso: string | null, now: Date): boolean {
-  if (!iso) return false;
-  const time = Date.parse(iso);
-  return Number.isFinite(time) && time <= now.getTime();
 }
 
 function lastVerifiedContext(connections: ConnectionView[]): string {
@@ -134,11 +151,15 @@ function usageWindowBadges(
   let dailyLabel = 'Not available';
   let dailyExpired = false;
   if (daily.length > 0) {
-    if (daily.some((connection) => !connection.usage.resetsAt)) {
-      dailyLabel = 'Reset time unknown';
-    } else if (daily.some((connection) => isPastTimestamp(connection.usage.resetsAt, now))) {
+    const hasUnknownReset = daily.some((connection) => !connection.usage.resetsAt);
+    const hasExpiredReset = daily.some((connection) => isPastTimestamp(connection.usage.resetsAt, now));
+    if (hasExpiredReset) {
       dailyExpired = true;
-      dailyLabel = `Estimate expired · refresh to update · ${lastVerifiedContext(daily)}`;
+      dailyLabel = hasUnknownReset
+        ? `Estimate expired · refresh to update · reset time unknown for other connections · ${lastVerifiedContext(daily)}`
+        : `Estimate expired · refresh to update · ${lastVerifiedContext(daily)}`;
+    } else if (hasUnknownReset) {
+      dailyLabel = 'Reset time unknown';
     } else {
       const resetTimes = new Set(daily.map((connection) => connection.usage.resetsAt));
       if (resetTimes.size > 1) {
@@ -224,21 +245,40 @@ function AllowanceOverview({ activeConnections }: { activeConnections: Connectio
                   </span>
                   <span className="overview-meta">{percentLabel}</span>
                 </div>
+                {row.expired ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline" className={`${WARN_BADGE_CLASS} usage-warning-badge`}>
+                      Estimate expired · refresh to update
+                    </Badge>
+                    <span className="xs muted">{formatLastVerified(row.verifiedAt)} · stored figures are not current.</span>
+                  </div>
+                ) : null}
                 <p className="allowance-item__value">
                   {row.remainingUnits === null ? 'Unknown' : formatUsd(row.remainingUnits)}
                   <span className="allowance-item__unit">
                     {row.remainingUnits === null
-                      ? ' remaining'
-                      : ` remaining${row.remainingCalculated ? ' · calculated' : ''}`}
+                      ? row.expired
+                        ? ' remaining · last verified'
+                        : ' remaining'
+                      : row.expired
+                        ? ` last verified remaining${row.remainingCalculated ? ' · calculated' : ''}`
+                        : ` remaining${row.remainingCalculated ? ' · calculated' : ''}`}
                   </span>
                 </p>
                 {row.usedUnits !== null && row.usedPercent !== null ? (
                   <div
                     className="allowance-meter"
                     role="img"
-                    aria-label={`${formatUsd(row.usedUnits)} used of ${formatUsd(row.limitUnits)} reported limit`}
+                    aria-label={
+                      row.expired
+                        ? `Last verified ${formatUsd(row.usedUnits)} used of ${formatUsd(row.limitUnits)} reported limit; estimate expired`
+                        : `${formatUsd(row.usedUnits)} used of ${formatUsd(row.limitUnits)} reported limit`
+                    }
                   >
-                    <span className="allowance-meter__fill" style={{ width: allowanceBarWidth(row.usedUnits, row.limitUnits) }} />
+                    <span
+                      className={`allowance-meter__fill${row.expired ? ' allowance-meter__fill--stale' : ''}`}
+                      style={{ width: allowanceBarWidth(row.usedUnits, row.limitUnits) }}
+                    />
                   </div>
                 ) : (
                   <div className="allowance-meter allowance-meter--empty" aria-hidden="true" />
@@ -754,6 +794,14 @@ export function DashboardPage() {
                     {connection.verifiedAt ? ` · Last verified ${formatDateTime(connection.verifiedAt)}` : ''}
                   </p>
                   <div className="mt-1">
+                    {usage.expired ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline" className={`${WARN_BADGE_CLASS} usage-warning-badge`}>
+                          Estimate expired · refresh to update
+                        </Badge>
+                        <span className="xs muted">{formatLastVerified(connection.verifiedAt)} · stored figures are not current.</span>
+                      </div>
+                    ) : null}
                     <p className="stat-line">
                       <span>{usage.label}</span>
                       <strong>{usage.figure}</strong>
@@ -764,7 +812,7 @@ export function DashboardPage() {
                     <div className="usage-meter" aria-hidden="true">
                       <div className="allowance-meter">
                         <span
-                          className="allowance-meter__fill"
+                          className={`allowance-meter__fill${reported.expired ? ' allowance-meter__fill--stale' : ''}`}
                           style={{ width: allowanceBarWidth(reported.usedUnits, reported.limitUnits) }}
                         />
                       </div>
