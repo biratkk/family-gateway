@@ -42,7 +42,7 @@ Read this first so the deployment you are setting up matches what the app actual
 - **OpenCode pilot:** opt-in, experimental, **disabled by default**. It proxies only the signed-in owner's own active OpenRouter connection, uses Chat Completions with streaming and function tools, and can incur charges on the owner's account. It is **not** allowance sharing. It is supported only with local SQLite (no hardlinks) and **fails closed on PostgreSQL**, so leave `OPENCODE_PILOT_ENABLED=false` on PostgreSQL deployments (including the Railway backend in the target split and the standalone alternatives).
 - **Coding tools:** T3Code and Pi are unavailable. Only the opt-in OpenCode pilot exists.
 - **Database:** local development can use SQLite. **Production requires PostgreSQL 14+** with migrations run separately (`npm run db:migrate`) before serving. The serving process never migrates PostgreSQL and fails closed if the schema or runtime grants are missing.
-- **Deployment:** the split Vercel proxy and Railway backend configuration is in this repository and covered by local unit/integration/E2E simulation tests, but no live Vercel/Railway deployment is performed or guaranteed by this repository review.
+- **Deployment:** the split Vercel proxy and Railway backend configuration is in this repository and covered by local unit/integration/E2E tests plus an isolated local `vercel build` proof of the generated routes and built proxy function, but no live Vercel/Railway deployment is performed or guaranteed by this repository review.
 
 ## Local quick start
 
@@ -236,7 +236,7 @@ This table covers local setups, the target Vercel frontend/proxy + Railway backe
 
 ## Verification notes
 
-- This guide and [the deployment guide](./deployment.md) document the repository's current split Vercel proxy + Railway backend configuration. No live Vercel, Railway, Google, or provider deployment was performed or modified by this documentation change; live routing/header application, platform-generated error headers, Railway TLS termination, DNS, and provider endpoints remain unverified here.
+- This guide and [the deployment guide](./deployment.md) document the repository's current split Vercel proxy + Railway backend configuration. Local tests include an isolated `vercel build` check of generated routes and the built proxy function, but no live Vercel, Railway, Google, or provider deployment was performed or modified by this documentation change; live routing/header application, platform-generated error headers, Railway TLS termination, DNS, and provider endpoints remain unverified here.
 - Google, Vercel, and Railway steps come from the official documentation linked in each section and the repository's own configuration checks. The Vercel-only and Railway-only sections are standalone alternatives and have not been exercised against live Google Cloud, Vercel, Railway, or provider accounts. No live deployment was performed.
 - The repository's tests use mock OIDC and provider upstreams and fake keys. They verify the proxy handler, fail-closed configuration, header/no-store behavior, and production HTTPS flow against local simulations; they do not verify live provider terms, live provider usage/limits, live Google sign-in, live Vercel/Railway behavior, or DNS/TLS.
 
