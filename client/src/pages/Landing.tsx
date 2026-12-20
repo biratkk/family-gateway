@@ -226,6 +226,7 @@ export function LandingPage() {
                     <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
                   </a>
                 </Button>
+              </div>
               <div className="hero-foot">
                 <Badge variant="outline" className={WARN_BADGE_CLASS}>
                   Sharing is gated
