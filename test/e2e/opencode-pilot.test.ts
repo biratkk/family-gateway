@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
@@ -14,9 +14,59 @@ import {
 
 const MODEL_SLUG = 'test-vendor/pilot-model';
 const OPENROUTER_KEY = 'sk-or-v1-opencode-e2e-secret-123456';
-const OPENCODE_BIN = process.env.OPENCODE_BIN ?? 'opencode';
-const hasOpenCode =
-  spawnSync(OPENCODE_BIN, ['--version'], { stdio: 'ignore', timeout: 5_000 }).status === 0;
+const OPENCODE_TESTED_VERSION = '2.3.2';
+const LOOPBACK_ONLY_SANDBOX_PROFILE = [
+  '(version 1)',
+  '(allow default)',
+  '(deny network*)',
+  '(allow network-bind (local ip))',
+  '(allow network-inbound (local ip))',
+  '(allow network-outbound (remote ip "localhost:*"))',
+  '',
+].join('\n');
+
+function resolveExecutable(name: string): string | null {
+  if (name.includes('/')) {
+    try {
+      accessSync(name, constants.X_OK);
+      return name;
+    } catch {
+      return null;
+    }
+  }
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    if (!directory) continue;
+    const candidate = join(directory, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+const openCodeBinary = resolveExecutable(process.env.OPENCODE_BIN ?? 'opencode');
+const versionCheck = openCodeBinary
+  ? spawnSync(openCodeBinary, ['--version'], { encoding: 'utf8', timeout: 5_000 })
+  : null;
+const versionOutput = versionCheck?.status === 0 ? versionCheck.stdout.trim() : null;
+const openCodeVersion = versionOutput ? (versionOutput.match(/\d+\.\d+\.\d+/)?.[0] ?? versionOutput) : null;
+const sandboxExecAvailable = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
+const externalEgressControl = process.env.OPENCODE_E2E_OUTER_EGRESS_CONTROL === '1';
+const unverifiedSkipReason = !openCodeBinary || !openCodeVersion
+  ? `OpenCode CLI (${process.env.OPENCODE_BIN ?? 'opencode'}) is not installed`
+  : openCodeVersion !== OPENCODE_TESTED_VERSION
+    ? `OpenCode CLI ${openCodeVersion} is not the pinned tested version ${OPENCODE_TESTED_VERSION}`
+    : !sandboxExecAvailable && !externalEgressControl
+      ? 'No enforceable loopback-only egress sandbox is available; run on macOS with /usr/bin/sandbox-exec or set OPENCODE_E2E_OUTER_EGRESS_CONTROL=1 only inside an externally network-isolated environment'
+      : false;
+
+function isLoopbackUrl(raw: string): boolean {
+  const hostname = new URL(raw).hostname;
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1';
+}
 
 function streamReply(content: string): PilotReply {
   return {
@@ -162,9 +212,11 @@ async function runOpenCode(
       },
     },
   };
+  mkdirSync(join(directory, 'tmp'), { recursive: true });
   const env = {
-    ...process.env,
+    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     HOME: directory,
+    TMPDIR: join(directory, 'tmp'),
     XDG_CONFIG_HOME: join(directory, 'config'),
     XDG_DATA_HOME: join(directory, 'data'),
     XDG_CACHE_HOME: join(directory, 'cache'),
@@ -172,15 +224,35 @@ async function runOpenCode(
     OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
     OPENCODE_DISABLE_AUTOUPDATE: 'true',
     OPENCODE_DISABLE_MODELS_FETCH: 'true',
+    OPENCODE_DISABLE_FREE_MODELS: 'true',
     OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
     OPENCODE_DISABLE_CLAUDE_CODE: 'true',
     OPENCODE_DB: join(directory, 'opencode.db'),
+    LANG: 'C',
+    LC_ALL: 'C',
+    TERM: 'dumb',
+    NO_COLOR: '1',
   };
-  const child = spawn(
-    OPENCODE_BIN,
-    ['run', '--model', 'family-gateway/standard', '--format', 'json', 'Read the test file and report the result.'],
-    { cwd: workDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
+  assert.ok(openCodeBinary, 'OpenCode binary must be resolved before running');
+  assert.equal(isLoopbackUrl(gatewayBaseUrl), true, 'gateway URL must be loopback-only');
+  assert.equal(isLoopbackUrl(config.provider['family-gateway'].options.baseURL), true);
+  const runArgs = [
+    'run',
+    '--model',
+    'family-gateway/standard',
+    '--format',
+    'json',
+    'Read the test file and report the result.',
+  ];
+  let command = openCodeBinary;
+  let args = runArgs;
+  if (sandboxExecAvailable) {
+    const profilePath = join(directory, 'loopback-only.sb');
+    writeFileSync(profilePath, LOOPBACK_ONLY_SANDBOX_PROFILE);
+    command = '/usr/bin/sandbox-exec';
+    args = ['-f', profilePath, openCodeBinary, ...runArgs];
+  }
+  const child = spawn(command, args, { cwd: workDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => (stdout += chunk));
@@ -193,7 +265,7 @@ async function runOpenCode(
 
 test(
   'real OpenCode streams through the gateway and completes a mocked tool round-trip',
-  { skip: hasOpenCode ? false : `OpenCode CLI (${OPENCODE_BIN}) is not installed` },
+  { skip: unverifiedSkipReason },
   async () => {
     const upstream: MockOpenCodeUpstream = await startMockOpenCodeUpstream();
     const server = await startE2EServer({
@@ -214,6 +286,8 @@ test(
     mkdirSync(workDirectory);
     const testFile = join(workDirectory, 'pilot-tool.txt');
     writeFileSync(testFile, 'PILOT_TOOL_OK\n');
+    assert.equal(isLoopbackUrl(server.baseUrl), true, 'E2E gateway must be loopback-only');
+    assert.equal(isLoopbackUrl(upstream.baseUrl), true, 'mock provider must be loopback-only');
 
     let toolResultSeen = false;
     upstream.onChat = (request) => {
