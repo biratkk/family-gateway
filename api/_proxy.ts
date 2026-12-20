@@ -153,7 +153,7 @@ function resolveTargetPath(rawUrl: string): { pathname: string; search: string }
 }
 
 function pickClientIp(headers: IncomingHttpHeaders): string | undefined {
-  for (const name of ['x-real-ip', 'x-vercel-forwarded-for', 'x-forwarded-for']) {
+  for (const name of ['x-vercel-forwarded-for', 'x-real-ip']) {
     const raw = singleHeader(headers, name);
     if (!raw) continue;
     const candidate = raw.split(',')[0]?.trim() ?? '';

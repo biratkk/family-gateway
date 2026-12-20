@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer as createHttpServer, request as httpRequest, type IncomingHttpHeaders, type Server } from 'node:http';
+import {
+  createServer as createHttpServer,
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import {
   createGatewayProxy,
   loadGatewayProxyConfig,
@@ -152,6 +160,47 @@ test('Vercel gateway proxy configuration fails closed without leaking secrets', 
   );
 });
 
+test('Vercel gateway proxy configuration fails closed and the entry handler returns proxy_not_configured', async () => {
+  const envCases: Array<Record<string, string>> = [
+    {},
+    { GATEWAY_BACKEND_ORIGIN: 'http://backend.example', GATEWAY_PROXY_SECRET: PROXY_SECRET },
+    { GATEWAY_BACKEND_ORIGIN: 'https://backend.example', GATEWAY_PROXY_SECRET: 'short' },
+    { GATEWAY_BACKEND_ORIGIN: 'https://backend.example/path', GATEWAY_PROXY_SECRET: PROXY_SECRET },
+  ];
+  const previousOrigin = process.env.GATEWAY_BACKEND_ORIGIN;
+  const previousSecret = process.env.GATEWAY_PROXY_SECRET;
+  try {
+    for (const [index, env] of envCases.entries()) {
+      delete process.env.GATEWAY_BACKEND_ORIGIN;
+      delete process.env.GATEWAY_PROXY_SECRET;
+      if (env.GATEWAY_BACKEND_ORIGIN) process.env.GATEWAY_BACKEND_ORIGIN = env.GATEWAY_BACKEND_ORIGIN;
+      if (env.GATEWAY_PROXY_SECRET) process.env.GATEWAY_PROXY_SECRET = env.GATEWAY_PROXY_SECRET;
+      const entryUrl = pathToFileURL(join(import.meta.dirname, '../../api/[...path].ts'));
+      entryUrl.searchParams.set('fail-closed-case', String(index));
+      const entry = (await import(entryUrl.href)) as {
+        default: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+      };
+      const server = createHttpServer((req, res) => void entry.default(req, res));
+      const port = await listen(server);
+      try {
+        const response = await edgeRequest(port, { path: '/api/session' });
+        assert.equal(response.status, 503, `case ${index}`);
+        assert.equal(response.headers['cache-control'], 'no-store');
+        assert.equal(response.headers['x-content-type-options'], 'nosniff');
+        assert.match(response.headers['strict-transport-security'] ?? '', /max-age=31536000/);
+        assert.equal(JSON.parse(response.body).error.code, 'proxy_not_configured');
+      } finally {
+        await close(server);
+      }
+    }
+  } finally {
+    if (previousOrigin === undefined) delete process.env.GATEWAY_BACKEND_ORIGIN;
+    else process.env.GATEWAY_BACKEND_ORIGIN = previousOrigin;
+    if (previousSecret === undefined) delete process.env.GATEWAY_PROXY_SECRET;
+    else process.env.GATEWAY_PROXY_SECRET = previousSecret;
+  }
+});
+
 test('Vercel gateway proxy forwards allowlisted headers, overwrites trusted headers, and sanitizes responses', async () => {
   const tls = createCertificate();
   const recorded: RecordedRequest[] = [];
@@ -203,7 +252,8 @@ test('Vercel gateway proxy forwards allowlisted headers, overwrites trusted head
         cookie: 'fg_session=browser-cookie',
         authorization: 'Bearer gateway-credential',
         'x-csrf-token': 'csrf-value',
-        'x-real-ip': '203.0.113.5',
+        'x-vercel-forwarded-for': '203.0.113.5',
+        'x-real-ip': '198.51.100.66',
         'x-forwarded-for': '198.51.100.7',
         'x-vercel-id': 'client-supplied-vercel-id',
         [PROXY_SECRET_HEADER]: 'client-supplied-secret',
@@ -238,6 +288,8 @@ test('Vercel gateway proxy forwards allowlisted headers, overwrites trusted head
     assert.equal(seen.headers['x-forwarded-host'], 'family-gateway.vercel.app');
     assert.equal(seen.headers['x-forwarded-proto'], 'https');
     assert.equal(seen.headers['x-vercel-id'], undefined);
+    assert.equal(seen.headers['x-vercel-forwarded-for'], undefined);
+    assert.equal(seen.headers['x-real-ip'], undefined);
     assert.equal(seen.headers.cookie, 'fg_session=browser-cookie');
     assert.equal(seen.headers.authorization, 'Bearer gateway-credential');
     assert.equal(seen.headers['x-csrf-token'], 'csrf-value');
@@ -263,6 +315,16 @@ test('Vercel gateway proxy forwards allowlisted headers, overwrites trusted head
     const exactRewrite = await edgeRequest(edgePort, { path: '/api/__gateway_auth' });
     assert.equal(exactRewrite.status, 200);
     assert.equal(recorded[3]!.url, '/auth');
+
+    const arbitraryForwarded = await edgeRequest(edgePort, {
+      path: '/api/session',
+      headers: { 'x-forwarded-for': '198.51.100.8' },
+    });
+    assert.equal(arbitraryForwarded.status, 200);
+    assert.equal(recorded[4]!.headers[PROXY_CLIENT_IP_HEADER], undefined);
+    assert.equal(recorded[4]!.headers['x-forwarded-for'], undefined);
+    assert.equal(recorded[4]!.headers['x-real-ip'], undefined);
+    assert.equal(recorded[4]!.headers['x-vercel-forwarded-for'], undefined);
   } finally {
     await close(edge);
     await close(backend);
@@ -299,7 +361,15 @@ test('Vercel gateway proxy rejects unsafe paths, methods, oversized bodies, and 
     assert.equal(methodNotAllowed.headers['cache-control'], 'no-store');
     assert.ok(methodNotAllowed.headers.allow);
 
-    for (const path of ['/foo', '/api/%2e%2e/secret', '/assets/app.js', '//evil.example/api/session']) {
+    for (const path of [
+      '/foo',
+      '/api/%2e%2e/secret',
+      '/api/..%2Fsecret',
+      '/api/%00secret',
+      '/api/%5csecret',
+      '/assets/app.js',
+      '//evil.example/api/session',
+    ]) {
       const response = await edgeRequest(edgePort, { path });
       assert.equal(response.status, 400, path);
       assert.equal(response.headers['cache-control'], 'no-store');
@@ -320,6 +390,47 @@ test('Vercel gateway proxy rejects unsafe paths, methods, oversized bodies, and 
     assert.equal(hugeDeclared.headers['cache-control'], 'no-store');
     assert.equal(JSON.parse(hugeDeclared.body).error.code, 'payload_too_large');
     assert.equal(recorded.length, 0, 'rejected requests never reach the backend');
+
+    const chunkedTooLarge = await new Promise<{ status: number; cacheControl: string | undefined; code: string }>(
+      (resolve, reject) => {
+        const req = httpRequest(
+          {
+            host: '127.0.0.1',
+            port: edgePort,
+            method: 'POST',
+            path: '/api/groups',
+            headers: { 'content-type': 'application/json' },
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () => {
+              const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { error: { code: string } };
+              resolve({
+                status: res.statusCode ?? 0,
+                cacheControl: res.headers['cache-control'] as string | undefined,
+                code: parsed.error.code,
+              });
+            });
+          },
+        );
+        req.on('error', reject);
+        req.write('x'.repeat(10));
+        req.write('y'.repeat(10));
+        req.end();
+      },
+    );
+    assert.equal(chunkedTooLarge.status, 413);
+    assert.equal(chunkedTooLarge.cacheControl, 'no-store');
+    assert.equal(chunkedTooLarge.code, 'payload_too_large');
+    assert.equal(recorded.length, 0, 'chunked oversized bodies never reach the backend');
+
+    reply = { status: 200, headers: { 'content-type': 'application/json' }, body: '{"ok":true}' };
+    const encodedPath = await edgeRequest(edgePort, { path: '/api/%73ession?x=1' });
+    assert.equal(encodedPath.status, 200);
+    assert.equal(encodedPath.headers['cache-control'], 'no-store');
+    assert.equal(recorded[0]?.url, '/api/%73ession?x=1');
+    recorded.length = 0;
 
     reply = { status: 200, headers: { 'content-type': 'application/json' }, body: '{}', delayMs: 300 };
     const timedOut = await edgeRequest(edgePort, { path: '/api/session' });
@@ -349,6 +460,81 @@ test('Vercel gateway proxy rejects unsafe paths, methods, oversized bodies, and 
   } finally {
     await close(edge);
     await close(backend).catch(() => undefined);
+    rmSync(tls.directory, { recursive: true, force: true });
+  }
+});
+
+test('Vercel gateway proxy aborts an upstream stream when the browser disconnects', async () => {
+  const tls = createCertificate();
+  let upstreamClosed!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    upstreamClosed = resolve;
+  });
+  const intervals: NodeJS.Timeout[] = [];
+  const backend = createHttpsServer({ key: tls.key, cert: tls.cert }, (req, res) => {
+    if (req.url === '/api/stream') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: first\n\n');
+      const interval = setInterval(() => res.write('data: keepalive\n\n'), 20);
+      intervals.push(interval);
+      res.on('close', () => {
+        clearInterval(interval);
+        if (!res.writableEnded) upstreamClosed();
+      });
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"ok":true}');
+  });
+  const backendPort = await listen(backend);
+  const proxy = createGatewayProxy({
+    backendOrigin: `https://localhost:${backendPort}`,
+    proxySecret: PROXY_SECRET,
+    tlsCa: tls.cert,
+    timeoutMs: 5_000,
+  });
+  const edge = createHttpServer((req, res) => void proxy(req, res));
+  const edgePort = await listen(edge);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const req = httpRequest(
+        { host: '127.0.0.1', port: edgePort, path: '/api/stream' },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          res.once('data', () => {
+            res.destroy();
+            req.destroy();
+            resolve();
+          });
+        },
+      );
+      req.on('error', (error) => {
+        if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error);
+      });
+      req.end();
+    });
+    let abortTimeout: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        closed,
+        new Promise<never>((_resolve, reject) => {
+          abortTimeout = setTimeout(
+            () => reject(new Error('Upstream stream was not aborted after client disconnect.')),
+            1500,
+          );
+        }),
+      ]);
+    } finally {
+      if (abortTimeout) clearTimeout(abortTimeout);
+    }
+    const after = await edgeRequest(edgePort, { path: '/api/ok' });
+    assert.equal(after.status, 200);
+    assert.equal(after.headers['cache-control'], 'no-store');
+    assert.equal(after.body, '{"ok":true}');
+  } finally {
+    for (const interval of intervals) clearInterval(interval);
+    await close(edge);
+    await close(backend);
     rmSync(tls.directory, { recursive: true, force: true });
   }
 });

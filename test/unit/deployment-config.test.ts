@@ -79,6 +79,15 @@ test('Vercel config defines single-origin proxy rewrites, security headers, no-s
   }
   assert.ok(htmlRule?.source.includes('?!api|auth|assets|fonts|favicon|brand'));
 
+  for (const source of ['/api/:path*', '/api', '/auth/:path*', '/auth']) {
+    const rule = config.headers.find((candidate) => candidate.source === source);
+    assert.equal(
+      rule?.headers.find((header) => header.key === 'Cache-Control')?.value,
+      'no-store',
+      `${source} must explicitly declare no-store for proxy and API responses`,
+    );
+  }
+
   const assetRule = config.headers.find((rule) => rule.source === '/assets/(.*)');
   assert.equal(assetRule?.headers.find((header) => header.key === 'Cache-Control')?.value, 'public, max-age=31536000, immutable');
   const fontRule = config.headers.find((rule) => rule.source === '/fonts/(.*)');

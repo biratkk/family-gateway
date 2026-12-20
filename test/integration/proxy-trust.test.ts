@@ -89,6 +89,8 @@ test('configured proxy secret gates backend access, trusts only validated client
         [PROXY_SECRET_HEADER]: PROXY_SECRET,
         [PROXY_CLIENT_IP_HEADER]: 'not-an-ip',
         'x-forwarded-for': '198.51.100.12',
+        'x-vercel-forwarded-for': '198.51.100.14',
+        'x-real-ip': '198.51.100.15',
       },
     });
     assert.equal(rawForwarded.statusCode, 302);
@@ -99,6 +101,8 @@ test('configured proxy secret gates backend access, trusts only validated client
         [PROXY_SECRET_HEADER]: PROXY_SECRET,
         [PROXY_CLIENT_IP_HEADER]: 'still-not-an-ip',
         'x-forwarded-for': '198.51.100.13',
+        'x-vercel-forwarded-for': '198.51.100.16',
+        'x-real-ip': '198.51.100.17',
       },
     });
     assert.equal(rawForwardedAgain.statusCode, 429, 'unvalidated forwarding headers do not create separate buckets');
