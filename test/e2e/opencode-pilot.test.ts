@@ -19,8 +19,8 @@ const LOOPBACK_ONLY_SANDBOX_PROFILE = [
   '(version 1)',
   '(allow default)',
   '(deny network*)',
-  '(allow network-bind (local ip))',
-  '(allow network-inbound (local ip))',
+  '(allow network-bind (local ip "localhost:*"))',
+  '(allow network-inbound (local ip "localhost:*"))',
   '(allow network-outbound (remote ip "localhost:*"))',
   '',
 ].join('\n');
