@@ -14,17 +14,10 @@ import {
   SelectValue,
 } from '../components/ui/select.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
+import { refreshConnectionSnapshot, refreshFailureMessage } from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
-import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
-
-type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
-
-function capabilityBadge(label: string): BadgeStyle {
-  if (label === 'Usage tracking only') return { variant: 'default' };
-  if (label === 'Neither yet') return { variant: 'secondary' };
-  return { variant: 'outline', className: WARN_BADGE_CLASS };
-}
 
 function UsageBlock({ connection }: { connection: ConnectionView }) {
   const usage = connection.usage;
@@ -178,14 +171,11 @@ export function ProvidersPage() {
     setActionError(null);
     setActionNote(null);
     try {
-      const result = await apiRequest<{ connection: ConnectionView }>(
-        `/api/providers/connections/${encodeURIComponent(connection.id)}/refresh`,
-        { method: 'POST', csrfToken: session.csrfToken },
-      );
-      setActionNote(`Refreshed ${result.connection.label}. ${result.connection.usage.note}`);
+      const updated = await refreshConnectionSnapshot(connection.id, session.csrfToken);
+      setActionNote(`Refreshed ${updated.label}. ${updated.usage.note}`);
       await load();
     } catch (error) {
-      setActionError(errorMessage(error));
+      setActionError(refreshFailureMessage(connection.label, error));
       await load();
     } finally {
       setBusy(null);
