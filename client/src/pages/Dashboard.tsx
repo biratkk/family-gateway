@@ -219,8 +219,8 @@ export function DashboardPage() {
               Groups
             </h2>
             <p className="section-lede">
-              Each group is private. Only its current members can see its requests, and the owner can invite, revoke, or
-              remove people.
+              Only its current members can see the group and its activity. Requests are visible only to current members
+              who sent or received them, and the owner can invite, revoke, or remove people.
             </p>
           </div>
         </div>
@@ -276,7 +276,8 @@ export function DashboardPage() {
         </h2>
         <p className="section-lede">
           A request asks for a percentage of another member’s total allowance for the current window. Nothing moves
-          until the recipient approves, and nothing can be sent while sharing is gated.
+          until the recipient approves, and nothing can be sent while sharing is gated. Only requests involving you in
+          groups you currently belong to appear here.
         </p>
 
         {incomingPending.length > 0 ? (
@@ -350,8 +351,8 @@ export function DashboardPage() {
 
         {data.requests.length === 0 ? (
           <p className="section-lede mt-6">
-            No requests yet. You can try a request from inside a group to see the server’s explanation for why sharing
-            is blocked, or wait until a provider is verified.
+            No requests involving you yet. You can try a request from inside a group to see the server’s explanation
+            for why sharing is blocked, or wait until a provider is verified.
           </p>
         ) : (
           <div className="ledger">

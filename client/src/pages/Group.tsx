@@ -276,7 +276,8 @@ export function GroupPage() {
         </div>
         <p className="page-lede">
           Private group · {memberCount} {memberCount === 1 ? 'member' : 'members'} · Created {formatDate(group.createdAt)}.
-          Only current members can see this group, its requests, and its activity.
+          Only current members can see this group and its activity. Requests are visible only to current members who
+          sent or received them.
         </p>
       </header>
 
@@ -449,7 +450,8 @@ export function GroupPage() {
           </div>
         ) : (
           <p className="small muted mt-6">
-            No requests in this group yet. A request stays pending until the recipient answers or the usage window ends.
+            No requests involving you in this group yet. A request you send or receive stays pending until it is
+            answered or the usage window ends.
           </p>
         )}
       </section>

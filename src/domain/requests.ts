@@ -274,16 +274,24 @@ export function listGroupRequests(ctx: AppContext, groupId: string, userId: stri
   requireMember(ctx.db, groupId, userId);
   expireStaleRequests(ctx.db, ctx.clock.now());
   const rows = ctx.db
-    .prepare(`${REQUEST_SELECT} WHERE r.group_id = ? ORDER BY r.created_at DESC, r.rowid DESC`)
-    .all(groupId) as unknown as RequestRow[];
+    .prepare(
+      `${REQUEST_SELECT} WHERE r.group_id = ? AND (r.requester_id = ? OR r.recipient_id = ?)
+       ORDER BY r.created_at DESC, r.rowid DESC`,
+    )
+    .all(groupId, userId, userId) as unknown as RequestRow[];
   return rows.map(toSummary);
 }
 
 export function listRequestsForUser(ctx: AppContext, userId: string): RequestSummary[] {
   expireStaleRequests(ctx.db, ctx.clock.now());
   const rows = ctx.db
-    .prepare(`${REQUEST_SELECT} WHERE r.requester_id = ? OR r.recipient_id = ? ORDER BY r.created_at DESC, r.rowid DESC`)
-    .all(userId, userId) as unknown as RequestRow[];
+    .prepare(
+      `${REQUEST_SELECT}
+       JOIN memberships m ON m.group_id = r.group_id AND m.user_id = ?
+       WHERE r.requester_id = ? OR r.recipient_id = ?
+       ORDER BY r.created_at DESC, r.rowid DESC`,
+    )
+    .all(userId, userId, userId) as unknown as RequestRow[];
   return rows.map(toSummary);
 }
 

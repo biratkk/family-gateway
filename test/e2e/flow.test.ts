@@ -134,6 +134,16 @@ async function evaluateJson<T>(page: Page, path: string): Promise<T> {
   }, path) as Promise<T>;
 }
 
+function withDatabase<T>(fn: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(server.databasePath);
+  try {
+    db.exec('PRAGMA busy_timeout = 5000;');
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+
 test('serves the built client with strict headers, deep links, and no leaked files', async () => {
   const home = await fetch(`${server.baseUrl}/`);
   assert.equal(home.status, 200);
@@ -688,10 +698,10 @@ test('allowance requests are refused with an honest reason, change nothing, and 
 
   await sam.reload();
   await sam.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
-  await sam.getByText('No requests in this group yet.').waitFor({ state: 'visible' });
+  await sam.getByText('No requests involving you in this group yet.').waitFor({ state: 'visible' });
   await sam.goto(`${server.baseUrl}/app`);
   await sam.getByRole('heading', { name: /Your ledger, Sam\./ }).waitFor({ state: 'visible' });
-  assert.match(await sam.locator('body').innerText(), /No requests yet\./);
+  assert.match(await sam.locator('body').innerText(), /No requests involving you yet\./);
   const samSession = await evaluateJson<{ body: { authenticated: boolean } }>(sam, '/api/session');
   assert.equal(samSession.body.authenticated, true);
 
@@ -732,6 +742,134 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   assert.deepEqual(samErrors, []);
   await ritaContext.close();
   await samContext.close();
+});
+
+test('request history is visible only to current group members who are parties', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Quiet ledger key', limit: 20, limit_remaining: 16, usage: 4, limit_reset: 'weekly' } },
+  });
+  const ownerPage = await newPage();
+  const ownerErrors = collectPageErrors(ownerPage.page, 'ivy');
+  await devSignIn(ownerPage.page, { email: 'ivy.owner@example.test', name: 'Ivy Owner' });
+  const groupName = 'Quiet Ledger';
+  const groupId = await createGroup(ownerPage.page, groupName);
+  const mayaInvite = await createInvite(ownerPage.page, 'maya.member@example.test');
+  const theoInvite = await createInvite(ownerPage.page, 'theo.third@example.test');
+
+  const mayaPage = await newPage();
+  const mayaErrors = collectPageErrors(mayaPage.page, 'maya');
+  await devSignIn(mayaPage.page, { email: 'maya.member@example.test', name: 'Maya Member' });
+  await mayaPage.page.goto(`${server.baseUrl}${mayaInvite}`);
+  await mayaPage.page.getByRole('button', { name: `Join ${groupName}`, exact: true }).click();
+  await mayaPage.page.waitForURL(new RegExp(`/app/groups/${groupId}$`));
+  await mayaPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });
+
+  const theoPage = await newPage();
+  const theoErrors = collectPageErrors(theoPage.page, 'theo');
+  await devSignIn(theoPage.page, { email: 'theo.third@example.test', name: 'Theo Third' });
+  await theoPage.page.goto(`${server.baseUrl}${theoInvite}`);
+  await theoPage.page.getByRole('button', { name: `Join ${groupName}`, exact: true }).click();
+  await theoPage.page.waitForURL(new RegExp(`/app/groups/${groupId}$`));
+  await theoPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });
+
+  await ownerPage.page.goto(`${server.baseUrl}/app/providers`);
+  await ownerPage.page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await ownerPage.page.locator('#connect-provider').selectOption('openrouter');
+  await ownerPage.page.locator('#connect-label').fill('Quiet ledger key');
+  await ownerPage.page.locator('#connect-key').fill('sk-or-v1-quiet-ledger-key-1234');
+  await ownerPage.page.getByRole('button', { name: 'Verify and connect' }).click();
+  await ownerPage.page.getByRole('status').filter({ hasText: /OpenRouter key verified/ }).waitFor({ state: 'visible' });
+
+  const message = 'Release week model budget.';
+  const seeded = withDatabase((db) => {
+    const user = (email: string) =>
+      (db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string }).id;
+    const ownerId = user('ivy.owner@example.test');
+    const mayaId = user('maya.member@example.test');
+    const connection = db
+      .prepare("SELECT id FROM provider_connections WHERE user_id = ? AND status = 'active'")
+      .get(ownerId) as { id: string };
+    const requestId = 'req_e2e_visibility';
+    db.prepare(
+      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+        total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
+       VALUES (?, ?, ?, ?, ?, 'openrouter', 20, 20000000, 4000000, '2030-01-07T00:00:00.000Z', '2030-01-14T00:00:00.000Z',
+         'pending', ?, ?)`,
+    ).run(requestId, groupId, mayaId, ownerId, connection.id, message, new Date().toISOString());
+    return { requestId };
+  });
+
+  await ownerPage.page.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await ownerPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });
+  await mayaPage.page.reload();
+  await mayaPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });
+  await theoPage.page.reload();
+  await theoPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });
+
+  for (const [label, page] of [
+    ['owner', ownerPage.page],
+    ['requester', mayaPage.page],
+  ] as const) {
+    await page.locator('section[aria-labelledby="requests-title"]').getByText(message).waitFor({ state: 'visible' });
+    const listed = await evaluateJson<{ body: { requests: Array<{ id: string; status: string }> } }>(page, '/api/requests');
+    assert.ok(
+      listed.body.requests.some((request) => request.id === seeded.requestId && request.status === 'pending'),
+      `${label} sees the request as a party`,
+    );
+  }
+
+  const theoSection = theoPage.page.locator('section[aria-labelledby="requests-title"]');
+  await theoSection.getByText('No requests involving you in this group yet.').waitFor({ state: 'visible' });
+  assert.equal((await theoSection.innerText()).includes(message), false, 'unrelated members cannot see request content');
+  await theoPage.page.goto(`${server.baseUrl}/app`);
+  await theoPage.page.getByRole('heading', { name: /Your ledger, Theo\./ }).waitFor({ state: 'visible' });
+  await theoPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
+  assert.equal((await theoPage.page.locator('body').innerText()).includes(message), false);
+  const theoRequests = await evaluateJson<{ body: { requests: unknown[] } }>(theoPage.page, '/api/requests');
+  assert.deepEqual(theoRequests.body.requests, []);
+  const theoGroupRequests = await evaluateJson<{ body: { requests: unknown[] } }>(
+    theoPage.page,
+    `/api/groups/${groupId}/requests`,
+  );
+  assert.deepEqual(theoGroupRequests.body.requests, []);
+
+  await mayaPage.page.getByRole('button', { name: 'Leave group' }).click();
+  await mayaPage.page.waitForURL(/\/app$/);
+  await mayaPage.page.getByRole('heading', { name: /Your ledger, Maya\./ }).waitFor({ state: 'visible' });
+  await mayaPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
+  assert.equal((await mayaPage.page.locator('body').innerText()).includes(message), false);
+  const mayaAfterLeave = await evaluateJson<{ body: { requests: unknown[] } }>(mayaPage.page, '/api/requests');
+  assert.deepEqual(mayaAfterLeave.body.requests, [], 'members who leave lose their request history');
+  const mayaGroupAfterLeave = await evaluateJson<{ status: number }>(mayaPage.page, `/api/groups/${groupId}/requests`);
+  assert.equal(mayaGroupAfterLeave.status, 404);
+  await mayaPage.page.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await mayaPage.page
+    .getByRole('alert')
+    .filter({ hasText: 'That group does not exist, or you are not a member.' })
+    .waitFor({ state: 'visible' });
+
+  await ownerPage.page.reload();
+  await ownerPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });
+  const ownerRequestSection = ownerPage.page.locator('section[aria-labelledby="requests-title"]');
+  await ownerRequestSection.getByText(message).waitFor({ state: 'visible' });
+  assert.match(await ownerRequestSection.innerText(), /canceled/);
+  const ownerRequests = await evaluateJson<{ body: { requests: Array<{ id: string; status: string }> } }>(
+    ownerPage.page,
+    '/api/requests',
+  );
+  assert.equal(
+    ownerRequests.body.requests.find((request) => request.id === seeded.requestId)?.status,
+    'canceled',
+    'the remaining party keeps the canceled request in their history',
+  );
+
+  assert.deepEqual(ownerErrors, []);
+  assert.deepEqual(mayaErrors, []);
+  assert.deepEqual(theoErrors, []);
+  await ownerPage.context.close();
+  await mayaPage.context.close();
+  await theoPage.context.close();
 });
 
 test('members can leave a shared group and lose access to its ledger', async () => {

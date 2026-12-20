@@ -70,7 +70,11 @@ beforeEach(() => {
   harness.db.prepare('DELETE FROM requests').run();
 });
 
-function seedPendingRequest(message: string | null = null): string {
+function seedPendingRequest(
+  message: string | null = null,
+  requesterId = graceId,
+  recipientId = adaId,
+): string {
   const id = `req_fixture_${Math.random().toString(36).slice(2)}`;
   harness.db
     .prepare(
@@ -78,7 +82,7 @@ function seedPendingRequest(message: string | null = null): string {
         total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
        VALUES (?, ?, ?, ?, ?, 'openrouter', 50, 20000000, 10000000, ?, ?, 'pending', ?, ?)`,
     )
-    .run(id, groupId, graceId, adaId, connectionId, WINDOW_START, WINDOW_END, message, harness.clock.now().toISOString());
+    .run(id, groupId, requesterId, recipientId, connectionId, WINDOW_START, WINDOW_END, message, harness.clock.now().toISOString());
   return id;
 }
 
@@ -285,40 +289,79 @@ test('pending requests expire when their usage window ends and cannot then be ca
   harness.clock.set('2026-12-16T12:00:00.000Z');
 });
 
-test('requests are visible only to current members of the group', async () => {
-  const requestId = seedPendingRequest();
-  const adaView = (await ada.request({ method: 'GET', url: `/api/groups/${groupId}/requests` })).json() as {
-    requests: Array<{ id: string }>;
+test('requests are visible only to current members who are parties, including after removal or leaving', async () => {
+  const zoe = await devSignIn(harness.app, 'zoe.third@example.test', 'Zoe Third');
+  const zoeId = (await zoe.refreshSession()).user!.id;
+  const addMembership = (userId: string) =>
+    harness.db
+      .prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)")
+      .run(groupId, userId, harness.clock.now().toISOString());
+  addMembership(zoeId);
+
+  const listIds = async (browser: BrowserSession, url: string): Promise<string[]> => {
+    const response = await browser.request({ method: 'GET', url });
+    assert.equal(response.statusCode, 200, response.body);
+    return (response.json() as { requests: Array<{ id: string }> }).requests.map((request) => request.id).sort();
   };
-  assert.ok(adaView.requests.some((r) => r.id === requestId));
 
-  const detail = await ada.request({ method: 'GET', url: `/api/groups/${groupId}` });
-  assert.equal(detail.statusCode, 200);
-  const member = getGroupForMember(harness.db, groupId, graceId);
-  assert.equal(member.role, 'member');
+  try {
+    const graceRequestId = seedPendingRequest('Grace asks Ada.', graceId, adaId);
+    const zoeRequestId = seedPendingRequest('Zoe asks Ada.', zoeId, adaId);
 
-  const removed = await ada.request({
-    method: 'POST',
-    url: `/api/groups/${groupId}/members/${graceId}/remove`,
-    csrf: true,
-  });
-  assert.equal(removed.statusCode, 200, removed.body);
-  assert.equal((removed.json() as { canceledRequests: number }).canceledRequests, 1);
+    assert.deepEqual(await listIds(ada, `/api/groups/${groupId}/requests`), [graceRequestId, zoeRequestId].sort());
+    assert.deepEqual(await listIds(ada, '/api/requests'), [graceRequestId, zoeRequestId].sort());
+    assert.deepEqual(await listIds(grace, `/api/groups/${groupId}/requests`), [graceRequestId]);
+    assert.deepEqual(await listIds(grace, '/api/requests'), [graceRequestId]);
+    assert.deepEqual(await listIds(zoe, `/api/groups/${groupId}/requests`), [zoeRequestId]);
+    assert.deepEqual(await listIds(zoe, '/api/requests'), [zoeRequestId]);
+    assert.deepEqual(await listIds(eve, '/api/requests'), []);
 
-  const row = harness.db.prepare('SELECT status, decided_by FROM requests WHERE id = ?').get(requestId) as {
-    status: string;
-    decided_by: string | null;
-  };
-  assert.equal(row.status, 'canceled');
-  assert.equal(row.decided_by, null);
-  const graceRead = await grace.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
-  assert.equal(graceRead.statusCode, 404);
-  const outsiderRead = await eve.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
-  assert.equal(outsiderRead.statusCode, 404);
+    const detail = await ada.request({ method: 'GET', url: `/api/groups/${groupId}` });
+    assert.equal(detail.statusCode, 200);
+    const member = getGroupForMember(harness.db, groupId, graceId);
+    assert.equal(member.role, 'member');
 
-  harness.db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(
-    groupId,
-    graceId,
-    harness.clock.now().toISOString(),
-  );
+    const removed = await ada.request({
+      method: 'POST',
+      url: `/api/groups/${groupId}/members/${graceId}/remove`,
+      csrf: true,
+    });
+    assert.equal(removed.statusCode, 200, removed.body);
+    assert.equal((removed.json() as { canceledRequests: number }).canceledRequests, 1);
+
+    const row = harness.db.prepare('SELECT status, decided_by FROM requests WHERE id = ?').get(graceRequestId) as {
+      status: string;
+      decided_by: string | null;
+    };
+    assert.equal(row.status, 'canceled');
+    assert.equal(row.decided_by, null);
+
+    const graceRead = await grace.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
+    assert.equal(graceRead.statusCode, 404);
+    assert.deepEqual(await listIds(grace, '/api/requests'), [], 'removed members lose their request history');
+    assert.deepEqual(await listIds(zoe, '/api/requests'), [zoeRequestId]);
+    assert.deepEqual(await listIds(ada, '/api/requests'), [graceRequestId, zoeRequestId].sort());
+    const outsiderRead = await eve.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
+    assert.equal(outsiderRead.statusCode, 404);
+
+    addMembership(graceId);
+    assert.deepEqual(await listIds(grace, '/api/requests'), [graceRequestId]);
+
+    const secondGraceRequestId = seedPendingRequest('Grace asks again.', graceId, adaId);
+    const left = await grace.request({ method: 'POST', url: `/api/groups/${groupId}/leave`, csrf: true });
+    assert.equal(left.statusCode, 200, left.body);
+    assert.equal((left.json() as { canceledRequests: number }).canceledRequests, 1);
+    const afterLeave = await grace.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
+    assert.equal(afterLeave.statusCode, 404);
+    assert.deepEqual(await listIds(grace, '/api/requests'), [], 'members who leave lose their request history');
+    assert.deepEqual(await listIds(ada, `/api/groups/${groupId}/requests`), [graceRequestId, zoeRequestId, secondGraceRequestId].sort());
+  } finally {
+    harness.db.prepare("DELETE FROM memberships WHERE group_id = ? AND user_id = ? AND role = 'member'").run(groupId, zoeId);
+    if (!getGroupForMember(harness.db, groupId, adaId)) throw new Error('Owner membership fixture was lost.');
+    harness.db
+      .prepare(
+        "INSERT OR IGNORE INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+      )
+      .run(groupId, graceId, harness.clock.now().toISOString());
+  }
 });
