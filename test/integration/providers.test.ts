@@ -66,6 +66,8 @@ test('OpenRouter connection reports a real provider limit, spend, and reset when
   assert.equal(connection.usage.remainingUnits, 15_000_000);
   assert.equal(connection.usage.resetCadence, 'weekly');
   assert.equal(connection.usage.resetsAt, '2026-12-21T00:00:00.000Z');
+  assert.equal(connection.usage.resetTimeEstimated, true);
+  assert.match(connection.usage.note, /reset time is estimated from the key’s weekly reset cadence/);
 
   const upstreamCall = upstream.requests.find((r) => r.path === '/openrouter/key');
   assert.ok(upstreamCall);
@@ -115,8 +117,34 @@ test('OpenRouter without a key limit shows spend but never a confirmed balance',
   assert.equal(connection.usage.remainingUnits, null);
   assert.equal(connection.usage.resetsAt, null);
   assert.equal(connection.usage.usedUnits, 2_500_000);
+  assert.equal(connection.usage.resetTimeEstimated, false);
   assert.equal(connection.usage.source, 'unknown');
   assert.match(connection.usage.note, /remaining balance is unknown/);
+});
+
+test('OpenRouter missing spend stays unknown and reset estimates are labelled as estimates', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Partial key', limit: 20, limit_remaining: null, usage: null, limit_reset: 'weekly' } },
+  });
+  const response = await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-partial-limit-key-111111', label: 'Partial key' });
+  assert.equal(response.statusCode, 201, response.body);
+  const connection = (response.json() as { connection: ConnectionView }).connection;
+  const usage = connection.usage;
+  assert.equal(usage.providerLimitKnown, true);
+  assert.equal(usage.limitUnits, 20_000_000);
+  assert.equal(usage.usedUnits, null, 'missing spend is not converted to zero');
+  assert.equal(usage.remainingUnits, null, 'remaining balance is not invented from missing spend');
+  assert.equal(usage.resetsAt, '2026-12-21T00:00:00.000Z');
+  assert.equal(usage.resetTimeEstimated, true);
+  assert.equal(usage.source, 'provider_reported');
+  assert.match(usage.note, /did not report spend for this key/);
+  assert.match(usage.note, /reset time is estimated/);
+  const row = harness.db
+    .prepare('SELECT provider_used_units, provider_remaining_units FROM provider_connections WHERE id = ?')
+    .get(connection.id) as { provider_used_units: number | null; provider_remaining_units: number | null };
+  assert.equal(row.provider_used_units, null);
+  assert.equal(row.provider_remaining_units, null);
 });
 
 test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {

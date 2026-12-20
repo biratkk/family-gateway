@@ -25,6 +25,7 @@ export interface ConnectionUsage {
   remainingUnits: number | null;
   resetsAt: string | null;
   resetCadence: string | null;
+  resetTimeEstimated: boolean;
   source: 'provider_reported' | 'unknown';
   note: string;
 }

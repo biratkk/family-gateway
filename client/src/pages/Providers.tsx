@@ -60,12 +60,12 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
           Limit: <strong>{formatUsd(usage.limitUnits)}</strong>
         </span>
         <span>
-          Used: <strong>{formatUsd(usage.usedUnits ?? 0)}</strong>
+          Used: <strong>{usage.usedUnits !== null ? formatUsd(usage.usedUnits) : 'Unknown'}</strong>
         </span>
         <span>
           Remaining: <strong>{usage.remainingUnits !== null ? formatUsd(usage.remainingUnits) : 'Unknown'}</strong>
         </span>
-        <span>{formatResetTime(usage.resetsAt)}</span>
+        <span>{formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}</span>
       </div>
       <p className="ledger-row__body mt-2">{usage.note}</p>
     </div>

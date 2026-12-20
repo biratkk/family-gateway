@@ -37,13 +37,14 @@ export const verifyOpenRouter: ProviderVerifier = async ({ apiKey, config, fetch
   if (typeof data.is_free_tier === 'boolean') meta.isFreeTier = data.is_free_tier;
 
   if (limit !== null) {
-    const used = usage ?? 0;
-    const remaining = reportedRemaining !== null ? reportedRemaining : Math.max(0, limit - used);
+    const remaining = reportedRemaining !== null ? reportedRemaining : usage !== null ? Math.max(0, limit - usage) : null;
+    const resetAt = nextResetAt(resetCadence, clock.now());
+    if (resetAt) meta.resetTimeEstimated = true;
     const snapshot: VerificationSnapshot = {
       providerLimitUnits: toMicroUsd(limit),
-      providerUsedUnits: toMicroUsd(used),
-      providerRemainingUnits: toMicroUsd(remaining),
-      providerResetAt: nextResetAt(resetCadence, clock.now()),
+      providerUsedUnits: usage !== null ? toMicroUsd(usage) : null,
+      providerRemainingUnits: remaining !== null ? toMicroUsd(remaining) : null,
+      providerResetAt: resetAt,
       providerLimitSource: 'reported',
       meta,
     };

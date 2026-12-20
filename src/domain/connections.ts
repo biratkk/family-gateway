@@ -81,23 +81,34 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
       remainingUnits: null,
       resetsAt: null,
       resetCadence: null,
+      resetTimeEstimated: false,
       source: 'unknown',
       note: info.tracking.reason,
     };
   }
   if (row.provider_limit_source === 'reported' && row.provider_limit_units !== null) {
-    const note = row.provider_reset_at
-      ? `Limit reported by OpenRouter for this key. The next reset is calculated from the key’s ${resetCadence ?? 'reported'} reset cadence.`
-      : 'Limit reported by OpenRouter for this key. OpenRouter did not supply a reset time.';
+    const resetTimeEstimated = row.provider_reset_at !== null && meta.resetTimeEstimated === true;
+    const noteParts = ['Limit reported by OpenRouter for this key.'];
+    if (row.provider_used_units === null) {
+      noteParts.push('OpenRouter did not report spend for this key, so spend and remaining balance are unknown.');
+    }
+    if (resetTimeEstimated) {
+      noteParts.push(
+        `The reset time is estimated from the key’s ${resetCadence ?? 'reported'} reset cadence, not a time reported by OpenRouter.`,
+      );
+    } else {
+      noteParts.push('OpenRouter did not report a reset cadence that Family Gateway can turn into a reset time.');
+    }
     return {
       providerLimitKnown: true,
       limitUnits: row.provider_limit_units,
-      usedUnits: row.provider_used_units ?? 0,
+      usedUnits: row.provider_used_units,
       remainingUnits: row.provider_remaining_units,
       resetsAt: row.provider_reset_at,
       resetCadence,
+      resetTimeEstimated,
       source: 'provider_reported',
-      note,
+      note: noteParts.join(' '),
     };
   }
   return {
@@ -107,6 +118,7 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
     remainingUnits: null,
     resetsAt: null,
     resetCadence: null,
+    resetTimeEstimated: false,
     source: 'unknown',
     note: 'OpenRouter reports no limit for this key. Spend to date is shown, but the remaining balance is unknown.',
   };

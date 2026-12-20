@@ -34,9 +34,9 @@ export function formatDate(iso: string): string {
   return `${dateFormatter.format(new Date(iso))} UTC`;
 }
 
-export function formatResetTime(iso: string | null): string {
+export function formatResetTime(iso: string | null, estimated = false): string {
   if (!iso) return 'Reset time unknown';
-  return `Resets ${formatDateTime(iso)}`;
+  return `${estimated ? 'Estimated reset' : 'Resets'} ${formatDateTime(iso)}`;
 }
 
 export function nextWeeklyReset(now = new Date()): Date {

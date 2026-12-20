@@ -53,7 +53,7 @@ function usageSummary(connection: ConnectionView): { label: string; figure: stri
   return {
     label: 'Provider-reported limit',
     figure: usage.remainingUnits !== null ? `${formatUsd(usage.remainingUnits)} remaining` : 'Remaining unknown',
-    detail: `${formatUsd(usage.usedUnits ?? 0)} used of ${formatUsd(usage.limitUnits)}. ${formatResetTime(usage.resetsAt)}.`,
+    detail: `${usage.usedUnits !== null ? `${formatUsd(usage.usedUnits)} used` : 'Spend unknown'} of ${formatUsd(usage.limitUnits)}. ${formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}.`,
   };
 }
 
