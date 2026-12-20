@@ -41,7 +41,7 @@ This review separates two things that are easy to confuse:
 - Current Anthropic connections only call `GET /v1/models?limit=1` to verify an API key. Family Gateway does not read Anthropic usage, cost, plan, or credit data, so capability labels stay **"Sharing not supported"** and **"Usage tracking not available yet"**.
 - Anthropic documents organizational access controls and direct-to-app billing for Console organizations, but Family Gateway implements none of those flows. It does not have organization OAuth, linked billing, Admin API usage reads, workspace/member verification, or a way to distinguish a personal key from an organization key.
 - Anthropic documents a narrow provider-controlled path from eligible consumer/team plans to monthly API credits in one linked Console organization. That is a provider entitlement link, not a member-to-member allowance transfer. Family Gateway does not implement it, cannot verify whether a connected key belongs to such an organization, and must not treat a consumer plan as a shareable balance.
-- The current UI reason text says Anthropic "does not offer delegated usage between accounts." That is a simplification of the current documentation (organization access and linked billing exist for API organizations). It remains appropriate to keep sharing off, but the copy should be reviewed before any future sharing work. No UI or implementation file was changed in this research branch.
+- The UI reason text now says Family Gateway "does not support allowance sharing for Anthropic and never pools subscription logins" and that Family Gateway "has not verified or implemented a provider-delegated usage mechanism for member sharing." That scoped wording avoids claiming Anthropic offers no organization access, linked billing, or plan-credit mechanisms; it states only what Family Gateway supports and has verified. Sharing remains off, and any future sharing work still needs provider confirmation and legal review.
 
 ## OpenAI
 
@@ -71,7 +71,7 @@ This review separates two things that are easy to confuse:
 - OpenAI documents organization membership/projects/service accounts and organization-billed API usage. Those are mechanisms inside one API organization, not a Family Gateway member sharing their allowance with another member. Family Gateway stores one API key per user connection and does not verify which organization, project, or role owns the key.
 - Sign in with ChatGPT is a distinct, provider-controlled OAuth integration for using one's own plan in an approved app. It is not a member-to-member transfer, and Family Gateway has no Sign in with ChatGPT client, authorization flow, host registration, or partner approval. Its Responses API requirements also differ from the pilot's Chat Completions proxy.
 - The ChatGPT-linked API credits benefit links one eligible subscription to one API organization. It does not permit transferring those credits to another member's organization and does not increase ChatGPT usage limits. Family Gateway does not implement the claim flow or verify linked-organization status.
-- The current UI reason text says OpenAI "does not offer delegated usage between accounts." Current docs show organization access controls and Sign in with ChatGPT plan usage in participating apps, so that wording should be reviewed before future sharing work. Sharing remains off and no implementation file was changed.
+- The UI reason text now says Family Gateway "does not support allowance sharing for OpenAI and never pools subscription logins" and that Family Gateway "has not verified or implemented a provider-delegated usage mechanism for member sharing." That scoped wording avoids claiming OpenAI lacks organization access or Sign in with ChatGPT plan usage; it states only what Family Gateway supports and has verified. Sharing remains off.
 
 ## OpenRouter
 
@@ -117,7 +117,7 @@ This review separates two things that are easy to confuse:
 - No launched provider has verified or approved Family Gateway's member-to-member allowance sharing. Sharing stays off for all three providers.
 - Family Gateway has no provider organization login, organization membership/role verification, linked-billing connection, Admin API usage/cost reader, or provider-approved app registration.
 - Anthropic and OpenAI usage tracking is not implemented. OpenRouter tracking is key-scoped and does not read organization pools, budgets, or account credit balance.
-- The existing UI reason strings for Anthropic and OpenAI predate some current documentation and should be reviewed before future sharing work. This research branch does not change UI or implementation code.
+- The UI reason strings for Anthropic and OpenAI now scope the claim to Family Gateway (no support for allowance sharing and no verified or implemented provider-delegated usage mechanism for member sharing) rather than asserting the providers offer no such mechanisms. Sharing stays off; any future sharing work still needs review and provider confirmation.
 - The OpenCode pilot remains separate: it uses only the owner's own active OpenRouter connection, is disabled by default, fails closed on PostgreSQL, and is not approved allowance sharing.
 
 ### Before enabling sharing in a future change
