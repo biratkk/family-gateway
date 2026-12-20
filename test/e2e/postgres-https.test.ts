@@ -1,22 +1,23 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import pg from 'pg';
 import { chromium } from 'playwright';
 import { startE2EServer } from '../helpers/e2e-server.ts';
 import { startMockOidcProvider } from '../helpers/mock-oidc.ts';
 import { startMockUpstream } from '../helpers/mock-upstream.ts';
+import { getLoopbackTestDatabaseUrl } from '../helpers/test-database.ts';
+import { makeTestConfig } from '../helpers/test-app.ts';
+import { migrateDatabase } from '../../src/db/open-database.ts';
 
-const adminUrl = process.env.TEST_DATABASE_URL;
-const parsedAdmin = adminUrl ? new URL(adminUrl) : null;
-const isLoopback = Boolean(parsedAdmin && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(parsedAdmin.hostname));
-const skip = !adminUrl || !isLoopback ? 'TEST_DATABASE_URL must point to a loopback disposable PostgreSQL test database' : false;
+const adminUrl = getLoopbackTestDatabaseUrl() ?? undefined;
+const skip = adminUrl ? false : 'TEST_DATABASE_URL must point to a loopback disposable PostgreSQL test database';
 
 function uniqueName(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -165,6 +166,41 @@ test(
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
     const OPENROUTER_KEY = 'sk-or-v1-https-proxy-postgres-key-123456';
     try {
+      const migrationConfig = makeTestConfig({ DATABASE_URL: database.url, DATABASE_SSL_MODE: 'disable' });
+      if (migrationConfig.database.driver !== 'postgres') throw new Error('expected PostgreSQL migration config');
+      const unmigratedStartup = spawnSync(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
+        cwd: resolve(import.meta.dirname, '../..'),
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          APP_BASE_URL: proxyUrl,
+          OIDC_ISSUER: oidc.issuer,
+          OIDC_CLIENT_ID: oidc.clientId,
+          OIDC_CLIENT_SECRET: oidc.clientSecret,
+          OIDC_REDIRECT_URI: `${proxyUrl}/auth/callback`,
+          DATABASE_URL: database.url,
+          DATABASE_MIGRATION_URL: database.url,
+          DATABASE_SSL_MODE: 'disable',
+          FAMILY_GATEWAY_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString('base64'),
+          HOST: '127.0.0.1',
+          PORT: String(await freePort()),
+        },
+        encoding: 'utf8',
+        timeout: 10_000,
+      });
+      assert.notEqual(unmigratedStartup.status, 0, 'server must refuse to serve an uninitialized PostgreSQL database');
+      assert.match(unmigratedStartup.stderr, /schema is not initialized/);
+      const unmigratedClient = new pg.Client({ connectionString: database.url, ssl: false });
+      await unmigratedClient.connect();
+      try {
+        const tables = await unmigratedClient.query<{ n: string }>(
+          "SELECT COUNT(*)::text AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')",
+        );
+        assert.equal(tables.rows[0]?.n, '0', 'unmigrated serving process must not create tables');
+      } finally {
+        await unmigratedClient.end();
+      }
+      await migrateDatabase(migrationConfig.database);
       server = await startE2EServer({
         NODE_ENV: 'production',
         APP_BASE_URL: proxyUrl,
@@ -176,7 +212,7 @@ test(
         DATABASE_URL: database.url,
         DATABASE_SSL_MODE: 'disable',
         NODE_EXTRA_CA_CERTS: tls.certPath,
-        TRUST_PROXY: 'true',
+        TRUST_PROXY: 'loopback',
         AUTH_DEV_MODE: 'false',
         OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
         ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,

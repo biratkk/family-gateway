@@ -8,25 +8,49 @@ import { registerRequestRoutes } from './routes/requests.ts';
 import { registerOpenCodeRoutes } from './routes/opencode.ts';
 import { registerClientServing } from './static.ts';
 import { AppError } from './lib/errors.ts';
+import { sanitizeLogUrl } from './lib/logging.ts';
 
 export interface BuildAppOptions {
   logger?: boolean;
+  logStream?: { write(chunk: string): void };
 }
 
 export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): Promise<FastifyInstance> {
-  const app = Fastify({
-    logger:
-      options.logger === false || ctx.config.env === 'test'
-        ? false
-        : {
-            redact: [
-              'req.headers.cookie',
-              'req.headers.authorization',
-              'res.headers["set-cookie"]',
-              'req.headers["x-api-key"]',
-            ],
+  const logger =
+    options.logger === false || ctx.config.env === 'test'
+      ? false
+      : {
+          redact: [
+            'req.headers.cookie',
+            'req.headers.authorization',
+            'req.headers["x-csrf-token"]',
+            'res.headers["set-cookie"]',
+            'req.headers["x-api-key"]',
+          ],
+          serializers: {
+            req(request: {
+              method?: string;
+              url?: string;
+              host?: string;
+              hostname?: string;
+              ip?: string;
+              remotePort?: number;
+              socket?: { remoteAddress?: string; remotePort?: number };
+            }) {
+              return {
+                method: request.method,
+                url: sanitizeLogUrl(request.url ?? ''),
+                host: request.host ?? request.hostname,
+                remoteAddress: request.socket?.remoteAddress ?? request.ip,
+                remotePort: request.socket?.remotePort ?? request.remotePort,
+              };
+            },
           },
-    trustProxy: ctx.config.trustProxy,
+          ...(options.logStream ? { stream: options.logStream } : {}),
+        };
+  const app = Fastify({
+    logger,
+    trustProxy: ctx.config.trustedProxies.length > 0 ? ctx.config.trustedProxies : false,
     bodyLimit: ctx.config.maxBodyBytes,
   });
 

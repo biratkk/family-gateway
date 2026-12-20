@@ -8,32 +8,39 @@ import {
   BrowserSession,
   createHarness,
   devSignIn,
+  makeTestConfig,
   type TestHarness,
 } from '../helpers/test-app.ts';
+import { getLoopbackTestDatabaseUrl } from '../helpers/test-database.ts';
 import { decryptSecret } from '../../src/lib/crypto.ts';
 import { ManualClock } from '../../src/lib/time.ts';
-import { openAppDatabase } from '../../src/db/open-database.ts';
-import { openPostgresAppDatabase } from '../../src/db/postgres-adapter.ts';
+import { migrateDatabase, openAppDatabase } from '../../src/db/open-database.ts';
 import type { PostgresDatabaseConfig } from '../../src/db/app-db.ts';
 import { upsertOidcUser } from '../../src/auth/users.ts';
 import { createGroup } from '../../src/domain/groups.ts';
 
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+const TEST_DATABASE_URL = getLoopbackTestDatabaseUrl() ?? undefined;
 const skip = TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL is not set';
 
 function uniqueName(prefix: string): string {
   return `${prefix}_${randomBytes(5).toString('hex')}`;
 }
 
+function postgresDatabase(config: ReturnType<typeof makeTestConfig>): PostgresDatabaseConfig {
+  if (config.database.driver !== 'postgres') throw new Error('expected PostgreSQL config');
+  return config.database;
+}
+
 function directConfig(): PostgresDatabaseConfig {
   if (!TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL is not set.');
-  return {
-    driver: 'postgres',
-    url: TEST_DATABASE_URL,
-    sslMode: 'disable',
-    poolMax: 10,
-    connectionTimeoutMs: 5_000,
-  };
+  return postgresDatabase(
+    makeTestConfig({
+      DATABASE_URL: TEST_DATABASE_URL,
+      DATABASE_SSL_MODE: 'disable',
+      DATABASE_POOL_MAX: '10',
+      DATABASE_CONNECT_TIMEOUT_MS: '5000',
+    }),
+  );
 }
 
 async function withAdmin<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
@@ -373,17 +380,16 @@ test('PostgreSQL serializes membership removal against a pending request decisio
   }
 });
 
-test('PostgreSQL migration locking serializes concurrent migrators and rejects schema mismatches', { skip }, async () => {
+test('PostgreSQL migration locking serializes concurrent migrators and readiness rejects schema mismatches', { skip }, async () => {
   const schema = uniqueName('fg_migrate');
   await withAdmin(async (client) => {
     await client.query(`CREATE SCHEMA "${schema}"`);
   });
   try {
     const config = directConfig();
-    const databases = await Promise.all(
-      Array.from({ length: 4 }, () => openPostgresAppDatabase(config, { schema })),
-    );
-    await Promise.all(databases.map((db) => db.close()));
+    await Promise.all(Array.from({ length: 4 }, () => migrateDatabase(config, { schema })));
+    const verified = await openAppDatabase(config, { schema });
+    await verified.close();
     const versions = await withAdmin(async (client) => {
       await client.query(`SET search_path TO "${schema}"`);
       const result = await client.query<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
@@ -395,16 +401,21 @@ test('PostgreSQL migration locking serializes concurrent migrators and rejects s
       await client.query(`SET search_path TO "${schema}"`);
       await client.query('INSERT INTO schema_migrations (version, applied_at) VALUES (99, $1)', [new Date().toISOString()]);
     });
-    await assert.rejects(
-      openAppDatabase(config, { schema }),
-      /schema version 99 is not supported/,
-    );
+    await assert.rejects(openAppDatabase(config, { schema }), /schema version 99 is not supported/);
+    await assert.rejects(migrateDatabase(config, { schema }), /schema version 99 is not supported/);
     await withAdmin(async (client) => {
       await client.query(`SET search_path TO "${schema}"`);
       await client.query('DELETE FROM schema_migrations WHERE version = 99');
       await client.query('DELETE FROM schema_migrations WHERE version = 2');
     });
     await assert.rejects(openAppDatabase(config, { schema }), /gap at version 2/);
+    await assert.rejects(migrateDatabase(config, { schema }), /gap at version 2/);
+    await withAdmin(async (client) => {
+      await client.query(`SET search_path TO "${schema}"`);
+      await client.query('INSERT INTO schema_migrations (version, applied_at) VALUES (2, $1)', [new Date().toISOString()]);
+      await client.query('DELETE FROM schema_migrations WHERE version = 3');
+    });
+    await assert.rejects(openAppDatabase(config, { schema }), /missing migrations 3/);
   } finally {
     await dropSchema(schema);
   }
@@ -416,7 +427,7 @@ test('PostgreSQL migration locking serializes concurrent migrators and rejects s
     await client.query('CREATE TABLE users (id TEXT PRIMARY KEY)');
   });
   try {
-    await assert.rejects(openAppDatabase(directConfig(), { schema: failedSchema }));
+    await assert.rejects(migrateDatabase(directConfig(), { schema: failedSchema }));
     const applied = await withAdmin(async (client) => {
       await client.query(`SET search_path TO "${failedSchema}"`);
       const result = await client.query<{ n: number }>('SELECT COUNT(*) AS n FROM schema_migrations');
@@ -428,26 +439,30 @@ test('PostgreSQL migration locking serializes concurrent migrators and rejects s
   }
 });
 
-test('PostgreSQL supports separate migration and least-privilege runtime roles', { skip }, async () => {
+test('PostgreSQL serving process uses runtime credentials only, requires separate migration, and fails closed on missing grants', { skip }, async () => {
   const schema = uniqueName('fg_role_schema');
+  const missingTableSchema = uniqueName('fg_missing_table_grants');
+  const missingSequenceSchema = uniqueName('fg_missing_sequence_grants');
   const role = uniqueName('fg_app_role');
   const password = 'fg_app_password_123';
   let databaseName = '';
   await withAdmin(async (client) => {
     const currentUserResult = await client.query<{ current_user: string }>('SELECT current_user');
-    const ownerRole = currentUserResult.rows[0]!.current_user;
     const databaseResult = await client.query<{ current_database: string }>('SELECT current_database()');
+    const owner = currentUserResult.rows[0]!.current_user;
     const database = databaseResult.rows[0]!.current_database;
     databaseName = database;
     await client.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
     await client.query(`GRANT CONNECT ON DATABASE "${database}" TO "${role}"`);
-    await client.query(`CREATE SCHEMA "${schema}"`);
-    await client.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`);
+    for (const targetSchema of [schema, missingTableSchema, missingSequenceSchema]) {
+      await client.query(`CREATE SCHEMA "${targetSchema}"`);
+      await client.query(`GRANT USAGE ON SCHEMA "${targetSchema}" TO "${role}"`);
+    }
     await client.query(
-      `ALTER DEFAULT PRIVILEGES FOR ROLE "${ownerRole}" IN SCHEMA "${schema}" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${role}"`,
+      `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${schema}" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${role}"`,
     );
     await client.query(
-      `ALTER DEFAULT PRIVILEGES FOR ROLE "${ownerRole}" IN SCHEMA "${schema}" GRANT USAGE, SELECT ON SEQUENCES TO "${role}"`,
+      `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${schema}" GRANT USAGE, SELECT ON SEQUENCES TO "${role}"`,
     );
   });
   let db: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
@@ -455,22 +470,45 @@ test('PostgreSQL supports separate migration and least-privilege runtime roles',
     const runtimeUrl = new URL(TEST_DATABASE_URL!);
     runtimeUrl.username = role;
     runtimeUrl.password = password;
-    const config: PostgresDatabaseConfig = {
-      ...directConfig(),
-      url: runtimeUrl.toString(),
-      migrationUrl: TEST_DATABASE_URL!,
-      migrationSslMode: 'disable',
-    };
     const { loadConfig } = await import('../../src/config.ts');
-    const configFromEnv = loadConfig({
+    const runtimeOnlyConfig = loadConfig({
       NODE_ENV: 'test',
       FAMILY_GATEWAY_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
-      DATABASE_URL: config.url,
-      DATABASE_MIGRATION_URL: config.migrationUrl,
+      DATABASE_URL: runtimeUrl.toString(),
       DATABASE_SSL_MODE: 'disable',
     });
-    assert.equal(configFromEnv.database.driver, 'postgres');
-    db = await openAppDatabase(configFromEnv.database, { schema });
+    assert.equal(runtimeOnlyConfig.database.driver, 'postgres');
+    const migrationConfig = loadConfig({
+      NODE_ENV: 'test',
+      FAMILY_GATEWAY_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
+      DATABASE_URL: runtimeUrl.toString(),
+      DATABASE_MIGRATION_URL: TEST_DATABASE_URL!,
+      DATABASE_SSL_MODE: 'disable',
+    });
+    const runtimeDatabase = postgresDatabase(runtimeOnlyConfig);
+    const migrationDatabase = postgresDatabase(migrationConfig);
+
+    await assert.rejects(
+      openAppDatabase(migrationDatabase, { schema }),
+      /not initialized/,
+      'serving must not create schema objects or use migration credentials',
+    );
+    const tableCount = await withAdmin(async (client) => {
+      await client.query(`SET search_path TO "${schema}"`);
+      const result = await client.query<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')",
+      );
+      return result.rows[0]!.n;
+    });
+    assert.equal(tableCount, 0, 'serving process must not run migrations');
+
+    await assert.rejects(
+      migrateDatabase(runtimeDatabase, { schema }),
+      /permission denied|must be owner/,
+      'migration command requires migration credentials',
+    );
+    await migrateDatabase(migrationDatabase, { schema });
+    db = await openAppDatabase(migrationDatabase, { schema });
     const clock = new ManualClock('2026-12-16T12:00:00Z');
     const user = await upsertOidcUser(
       db,
@@ -482,13 +520,73 @@ test('PostgreSQL supports separate migration and least-privilege runtime roles',
     assert.equal(group.members.length, 1);
     await assert.rejects(db.run('CREATE TABLE should_be_denied (id INTEGER)'), /permission denied|must be owner/);
     await assert.rejects(db.run('DROP TABLE users'), /permission denied|must be owner/);
+
+    await migrateDatabase(migrationDatabase, { schema: missingTableSchema });
+    await withAdmin(async (client) => {
+      await client.query(`GRANT SELECT ON TABLE "${missingTableSchema}".schema_migrations TO "${role}"`);
+    });
+    await assert.rejects(
+      openAppDatabase(migrationDatabase, { schema: missingTableSchema }),
+      /missing required grants.*users \(SELECT, INSERT, UPDATE, DELETE\)/,
+      'runtime role without table grants must fail closed',
+    );
+
+    await migrateDatabase(migrationDatabase, { schema: missingSequenceSchema });
+    await withAdmin(async (client) => {
+      await client.query(
+        `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${missingSequenceSchema}" TO "${role}"`,
+      );
+    });
+    await assert.rejects(
+      openAppDatabase(migrationDatabase, { schema: missingSequenceSchema }),
+      /missing required grants.*users_seq_seq \(USAGE\)/,
+      'runtime role without sequence grants must fail closed',
+    );
   } finally {
     await db?.close();
     await withAdmin(async (client) => {
-      await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      for (const targetSchema of [schema, missingTableSchema, missingSequenceSchema]) {
+        await client.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`);
+      }
       await client.query(`REVOKE ALL PRIVILEGES ON DATABASE "${databaseName}" FROM "${role}"`);
       await client.query(`DROP ROLE IF EXISTS "${role}"`);
     });
+  }
+});
+
+test('PostgreSQL adapter enforces configured TLS and does not allow URL parameter downgrades', { skip }, async () => {
+  const schema = uniqueName('fg_tls');
+  await withAdmin(async (client) => {
+    await client.query(`CREATE SCHEMA "${schema}"`);
+  });
+  try {
+    await migrateDatabase(directConfig(), { schema });
+    const requiredUrl = new URL(TEST_DATABASE_URL!);
+    requiredUrl.searchParams.set('sslmode', 'require');
+    const requiredConfig = postgresDatabase(makeTestConfig({ DATABASE_URL: requiredUrl.toString() }));
+    assert.equal(requiredConfig.connection.sslMode, 'require');
+    await assert.rejects(
+      openAppDatabase(requiredConfig, { schema }),
+      /does not support SSL|SSL/,
+      'sslmode=require must not silently fall back to plaintext',
+    );
+    const verifiedUrl = new URL(TEST_DATABASE_URL!);
+    verifiedUrl.searchParams.set('sslmode', 'verify-full');
+    const verifiedConfig = postgresDatabase(makeTestConfig({ DATABASE_URL: verifiedUrl.toString() }));
+    assert.equal(verifiedConfig.connection.sslMode, 'verify-full');
+    await assert.rejects(
+      openAppDatabase(verifiedConfig, { schema }),
+      /does not support SSL|SSL/,
+      'verify-full must enforce TLS',
+    );
+    const explicitDisable = postgresDatabase(
+      makeTestConfig({ DATABASE_URL: requiredUrl.toString(), DATABASE_SSL_MODE: 'disable' }),
+    );
+    assert.equal(explicitDisable.connection.sslMode, 'disable');
+    const db = await openAppDatabase(explicitDisable, { schema });
+    await db.close();
+  } finally {
+    await dropSchema(schema);
   }
 });
 

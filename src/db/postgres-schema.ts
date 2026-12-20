@@ -227,3 +227,22 @@ export const POSTGRES_MIGRATIONS: string[] = [
   CREATE INDEX gateway_credentials_connection_idx ON gateway_credentials(connection_id);
   `,
 ];
+
+export const POSTGRES_APP_TABLES = [
+  'users',
+  'sessions',
+  'oidc_states',
+  'groups',
+  'memberships',
+  'invitations',
+  'provider_connections',
+  'gateway_allowances',
+  'requests',
+  'shares',
+  'gateway_credentials',
+  'usage_events',
+  'notifications',
+  'audit_events',
+] as const;
+
+export const POSTGRES_APP_SEQUENCES = POSTGRES_APP_TABLES.map((table) => `${table}_seq_seq`);

@@ -1,4 +1,11 @@
-import type { DatabaseConfig, DatabaseSslMode, PostgresDatabaseConfig } from './db/app-db.ts';
+import { readFileSync, statSync } from 'node:fs';
+import { isIP } from 'node:net';
+import type {
+  DatabaseConfig,
+  DatabaseSslMode,
+  PostgresConnectionConfig,
+  PostgresDatabaseConfig,
+} from './db/app-db.ts';
 
 export type AppEnv = 'development' | 'test' | 'production';
 
@@ -49,7 +56,7 @@ export interface Config {
   upstream: UpstreamConfig;
   rateLimits: RateLimitConfig;
   opencodePilot: OpenCodePilotConfig;
-  trustProxy: boolean;
+  trustedProxies: string[];
   maxBodyBytes: number;
   clientDistPath: string;
 }
@@ -141,6 +148,7 @@ function parseEncryptionKey(raw: string | undefined): Buffer {
 
 const DATABASE_SSL_MODES: readonly DatabaseSslMode[] = ['disable', 'require', 'verify-full'];
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const ALLOWED_DATABASE_QUERY_KEYS = new Set(['sslmode']);
 
 function parseSslMode(env: NodeJS.ProcessEnv, url: URL, appEnv: AppEnv): DatabaseSslMode {
   const explicit = env.DATABASE_SSL_MODE?.trim().toLowerCase();
@@ -154,14 +162,119 @@ function parseSslMode(env: NodeJS.ProcessEnv, url: URL, appEnv: AppEnv): Databas
     }
     return mode;
   }
-  const fromUrl = url.searchParams.get('sslmode')?.trim().toLowerCase();
+  const modes = url.searchParams.getAll('sslmode').map((value) => value.trim().toLowerCase());
+  if (modes.length > 1) throw new ConfigError('Database URL must not specify sslmode more than once.');
+  const fromUrl = modes[0];
   if (fromUrl) {
     if (fromUrl === 'disable') return parseSslMode({ ...env, DATABASE_SSL_MODE: 'disable' }, url, appEnv);
     if (fromUrl === 'verify-ca' || fromUrl === 'verify-full') return 'verify-full';
     if (fromUrl === 'prefer' || fromUrl === 'allow' || fromUrl === 'require' || fromUrl === 'no-verify') return 'require';
-    throw new ConfigError('DATABASE_URL contains an unsupported sslmode value.');
+    throw new ConfigError('Database URL contains an unsupported sslmode value.');
   }
   return appEnv === 'production' ? 'require' : 'disable';
+}
+
+function loadSslCa(rawPath: string | undefined, mode: DatabaseSslMode, name: string): string | undefined {
+  if (!rawPath?.trim()) return undefined;
+  if (mode !== 'verify-full') {
+    throw new ConfigError(`${name} requires certificate verification; set DATABASE_SSL_MODE=verify-full.`);
+  }
+  const path = rawPath.trim();
+  try {
+    const stats = statSync(path);
+    if (!stats.isFile() || stats.size === 0 || stats.size > 1_000_000) {
+      throw new Error('invalid CA file');
+    }
+    const pem = readFileSync(path, 'utf8');
+    if (!pem.includes('-----BEGIN CERTIFICATE-----')) throw new Error('invalid CA file');
+    return pem;
+  } catch {
+    throw new ConfigError(`${name} must point to a readable PEM CA certificate file.`);
+  }
+}
+
+function parsePostgresConnectionUrl(
+  rawUrl: string | undefined,
+  appEnv: AppEnv,
+  env: NodeJS.ProcessEnv,
+  urlEnvName: 'DATABASE_URL' | 'DATABASE_MIGRATION_URL',
+  caEnvName: 'DATABASE_SSL_CA_PATH' | 'DATABASE_MIGRATION_SSL_CA_PATH',
+): PostgresConnectionConfig | undefined {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new ConfigError(`${urlEnvName} must be a valid postgres:// or postgresql:// connection URL.`);
+  }
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
+    throw new ConfigError(`${urlEnvName} must use the postgres:// or postgresql:// scheme.`);
+  }
+  if (!url.hostname || !url.pathname || url.pathname === '/' || url.pathname.endsWith('/')) {
+    throw new ConfigError(`${urlEnvName} must include a host and database name.`);
+  }
+  if (url.hash) throw new ConfigError(`${urlEnvName} must not include a URL fragment.`);
+  for (const key of url.searchParams.keys()) {
+    if (!ALLOWED_DATABASE_QUERY_KEYS.has(key)) {
+      throw new ConfigError(`${urlEnvName} contains unsupported query parameters; only sslmode is allowed.`);
+    }
+  }
+  const rawPort = url.port;
+  const port = rawPort === '' ? 5432 : Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new ConfigError(`${urlEnvName} must include a valid port between 1 and 65535.`);
+  }
+  const user = decodeURIComponent(url.username);
+  if (!user) throw new ConfigError(`${urlEnvName} must include a user name.`);
+  const host = url.hostname.startsWith('[') && url.hostname.endsWith(']') ? url.hostname.slice(1, -1) : url.hostname;
+  const database = decodeURIComponent(url.pathname.slice(1));
+  if (!database || database.includes('/')) {
+    throw new ConfigError(`${urlEnvName} must include a database name.`);
+  }
+  const sslMode = parseSslMode(env, url, appEnv);
+  const sslCa = loadSslCa(env[caEnvName], sslMode, caEnvName);
+  return {
+    host,
+    port,
+    database,
+    user,
+    ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    sslMode,
+    ...(sslCa ? { sslCa } : {}),
+  };
+}
+
+function parseTrustedProxies(raw: string | undefined): string[] {
+  const value = raw?.trim();
+  if (!value || ['0', 'false', 'no', 'off'].includes(value.toLowerCase())) return [];
+  if (['1', 'true', 'yes', 'on'].includes(value.toLowerCase())) {
+    throw new ConfigError(
+      'TRUST_PROXY=true would trust every forwarding header. Set TRUST_PROXY=loopback or an explicit comma-separated list of trusted proxy IPs/CIDRs.',
+    );
+  }
+  const tokens = value.toLowerCase() === 'loopback' ? ['127.0.0.1/32', '::1/128'] : value.split(',');
+  const proxies: string[] = [];
+  for (const rawToken of tokens) {
+    const token = rawToken.trim();
+    if (!token) throw new ConfigError('TRUST_PROXY contains an empty proxy entry.');
+    const [address, prefixText, ...rest] = token.split('/');
+    if (!address || rest.length > 0) throw new ConfigError('TRUST_PROXY entries must be IPv4/IPv6 addresses or CIDR ranges.');
+    const family = isIP(address);
+    if (family === 0) throw new ConfigError('TRUST_PROXY entries must be IPv4/IPv6 addresses or CIDR ranges.');
+    if (prefixText !== undefined) {
+      if (!/^\d+$/.test(prefixText)) throw new ConfigError('TRUST_PROXY CIDR prefixes must be integers.');
+      const prefix = Number(prefixText);
+      const maxPrefix = family === 4 ? 32 : 128;
+      if (prefix < 1 || prefix > maxPrefix) {
+        throw new ConfigError('TRUST_PROXY must not trust all addresses (/0) or use an out-of-range CIDR prefix.');
+      }
+      proxies.push(`${address}/${prefix}`);
+    } else {
+      proxies.push(address);
+    }
+  }
+  return [...new Set(proxies)];
 }
 
 function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseConfig {
@@ -172,44 +285,27 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
         'DATABASE_URL is required when NODE_ENV=production. Use PostgreSQL; local SQLite files are not a durable production database.',
       );
     }
+    if (env.DATABASE_MIGRATION_URL?.trim()) {
+      throw new ConfigError('DATABASE_MIGRATION_URL requires DATABASE_URL for PostgreSQL.');
+    }
     return { driver: 'sqlite', path: env.DATABASE_PATH ?? './data/family-gateway.sqlite' };
   }
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new ConfigError('DATABASE_URL must be a valid postgres:// or postgresql:// connection URL.');
-  }
-  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
-    throw new ConfigError('DATABASE_URL must use the postgres:// or postgresql:// scheme.');
-  }
-  if (!url.hostname || !url.pathname || url.pathname === '/') {
-    throw new ConfigError('DATABASE_URL must include a host and database name.');
-  }
-  const rawMigrationUrl = env.DATABASE_MIGRATION_URL?.trim();
-  let migrationUrl: string | undefined;
-  let migrationSslMode: DatabaseSslMode | undefined;
-  if (rawMigrationUrl) {
-    let migrationParsed: URL;
-    try {
-      migrationParsed = new URL(rawMigrationUrl);
-    } catch {
-      throw new ConfigError('DATABASE_MIGRATION_URL must be a valid postgres:// or postgresql:// connection URL.');
-    }
-    if (migrationParsed.protocol !== 'postgres:' && migrationParsed.protocol !== 'postgresql:') {
-      throw new ConfigError('DATABASE_MIGRATION_URL must use the postgres:// or postgresql:// scheme.');
-    }
-    if (!migrationParsed.hostname || !migrationParsed.pathname || migrationParsed.pathname === '/') {
-      throw new ConfigError('DATABASE_MIGRATION_URL must include a host and database name.');
-    }
-    migrationUrl = rawMigrationUrl;
-    migrationSslMode = parseSslMode(env, migrationParsed, appEnv);
-  }
+  const connection = parsePostgresConnectionUrl(rawUrl, appEnv, env, 'DATABASE_URL', 'DATABASE_SSL_CA_PATH');
+  if (!connection) throw new ConfigError('DATABASE_URL is required for PostgreSQL.');
+  const migrationCaPath = env.DATABASE_MIGRATION_SSL_CA_PATH ?? env.DATABASE_SSL_CA_PATH;
+  const migrationConnection = parsePostgresConnectionUrl(
+    env.DATABASE_MIGRATION_URL,
+    appEnv,
+    migrationCaPath === env.DATABASE_SSL_CA_PATH
+      ? env
+      : { ...env, DATABASE_SSL_CA_PATH: migrationCaPath },
+    'DATABASE_MIGRATION_URL',
+    'DATABASE_SSL_CA_PATH',
+  );
   const database: PostgresDatabaseConfig = {
     driver: 'postgres',
-    url: rawUrl,
-    sslMode: parseSslMode(env, url, appEnv),
-    ...(migrationUrl ? { migrationUrl, migrationSslMode } : {}),
+    connection,
+    ...(migrationConnection ? { migrationConnection } : {}),
     poolMax: parsePositiveInt('DATABASE_POOL_MAX', env.DATABASE_POOL_MAX, 10),
     connectionTimeoutMs: parsePositiveInt('DATABASE_CONNECT_TIMEOUT_MS', env.DATABASE_CONNECT_TIMEOUT_MS, 10_000),
   };
@@ -309,7 +405,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       aiTokensPerMinute: parsePositiveInt('RATE_LIMIT_AI_TOKENS_PER_MINUTE', env.RATE_LIMIT_AI_TOKENS_PER_MINUTE, 500_000),
     },
     opencodePilot,
-    trustProxy: parseBool(env.TRUST_PROXY, false),
+    trustedProxies: parseTrustedProxies(env.TRUST_PROXY),
     maxBodyBytes,
     clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',
   };

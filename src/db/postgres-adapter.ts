@@ -1,7 +1,11 @@
 import pg from 'pg';
 import { assertMigrationHistory } from './migrations.ts';
-import { POSTGRES_MIGRATIONS } from './postgres-schema.ts';
-import type { Db, PostgresDatabaseConfig } from './app-db.ts';
+import {
+  POSTGRES_APP_SEQUENCES,
+  POSTGRES_APP_TABLES,
+  POSTGRES_MIGRATIONS,
+} from './postgres-schema.ts';
+import type { Db, PostgresConnectionConfig, PostgresDatabaseConfig } from './app-db.ts';
 
 const { Client, Pool, types } = pg;
 
@@ -12,16 +16,6 @@ const WRITE_LOCK_KEY = 1179082058;
 
 export interface OpenPostgresOptions {
   schema?: string;
-  runMigrations?: boolean;
-}
-
-function migrationConfigOf(config: PostgresDatabaseConfig): PostgresDatabaseConfig {
-  if (!config.migrationUrl) return config;
-  return {
-    ...config,
-    url: config.migrationUrl,
-    sslMode: config.migrationSslMode ?? config.sslMode,
-  };
 }
 
 function normalizeParams(params: readonly unknown[] = []): unknown[] {
@@ -61,24 +55,46 @@ export function translatePlaceholders(sql: string): string {
   return result;
 }
 
-function sslOptions(mode: PostgresDatabaseConfig['sslMode']): pg.PoolConfig['ssl'] {
-  if (mode === 'disable') return false;
-  if (mode === 'verify-full') return { rejectUnauthorized: true };
+function sslOptions(connection: PostgresConnectionConfig): pg.PoolConfig['ssl'] {
+  if (connection.sslMode === 'disable') {
+    if (connection.sslCa) throw new Error('SSL CA is set while PostgreSQL TLS is disabled.');
+    return false;
+  }
+  if (connection.sslMode === 'verify-full') {
+    return {
+      rejectUnauthorized: true,
+      ...(connection.sslCa ? { ca: connection.sslCa } : {}),
+    };
+  }
+  if (connection.sslCa) throw new Error('SSL CA requires verify-full certificate verification.');
   return { rejectUnauthorized: false };
 }
 
-function connectionStringWithoutSslMode(url: string): string {
-  const parsed = new URL(url);
-  parsed.searchParams.delete('sslmode');
-  return parsed.toString();
+function connectionConfig(
+  connection: PostgresConnectionConfig,
+  config: PostgresDatabaseConfig,
+  schema?: string,
+): pg.ClientConfig {
+  return {
+    host: connection.host,
+    port: connection.port,
+    database: connection.database,
+    user: connection.user,
+    ...(connection.password !== undefined ? { password: connection.password } : {}),
+    ssl: sslOptions(connection),
+    connectionTimeoutMillis: config.connectionTimeoutMs,
+    ...(schema ? { options: `-c search_path=${schema}` } : {}),
+  };
 }
 
-function basePoolConfig(config: PostgresDatabaseConfig): pg.PoolConfig {
+function poolConfig(
+  connection: PostgresConnectionConfig,
+  config: PostgresDatabaseConfig,
+  schema?: string,
+): pg.PoolConfig {
   return {
-    connectionString: connectionStringWithoutSslMode(config.url),
-    ssl: sslOptions(config.sslMode),
+    ...connectionConfig(connection, config, schema),
     max: config.poolMax,
-    connectionTimeoutMillis: config.connectionTimeoutMs,
     idleTimeoutMillis: 30_000,
   };
 }
@@ -93,25 +109,14 @@ function quoteIdentifier(identifier: string): string {
   return `"${identifier.replaceAll('"', '""')}"`;
 }
 
-async function ensureSchema(config: PostgresDatabaseConfig, schema: string): Promise<void> {
-  assertSchemaName(schema);
-  const client = new Client({
-    connectionString: connectionStringWithoutSslMode(config.url),
-    ssl: sslOptions(config.sslMode),
-    connectionTimeoutMillis: config.connectionTimeoutMs,
-  });
-  await client.connect();
-  try {
+async function migrateWithClient(client: pg.Client, schema?: string): Promise<void> {
+  if (schema) {
+    assertSchemaName(schema);
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schema)}`);
-  } finally {
-    await client.end();
+    await client.query(`SET search_path TO ${quoteIdentifier(schema)}`);
   }
-}
-
-async function runMigrations(pool: pg.Pool): Promise<void> {
-  const client = await pool.connect();
+  await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
   try {
-    await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
       applied_at TEXT NOT NULL
@@ -145,8 +150,121 @@ async function runMigrations(pool: pg.Pool): Promise<void> {
     } catch {
       // The connection may be broken; PostgreSQL releases the session lock when it closes.
     }
-    client.release();
   }
+}
+
+export async function migratePostgresDatabase(
+  config: PostgresDatabaseConfig,
+  options: OpenPostgresOptions = {},
+): Promise<void> {
+  const connection = config.migrationConnection ?? config.connection;
+  const client = new Client(connectionConfig(connection, config));
+  await client.connect();
+  try {
+    await migrateWithClient(client, options.schema);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+async function verifySchemaVersion(pool: pg.Pool): Promise<void> {
+  const table = await pool.query<{ table_name: string | null }>(
+    "SELECT to_regclass('schema_migrations')::text AS table_name",
+  );
+  if (!table.rows[0]?.table_name) {
+    throw new Error('Database schema is not initialized. Run `npm run db:migrate` before starting the server.');
+  }
+  let appliedResult: pg.QueryResult<{ version: number }>;
+  try {
+    appliedResult = await pool.query<{ version: number }>('SELECT version FROM schema_migrations');
+  } catch (error) {
+    if ((error as { code?: string }).code === '42501') {
+      throw new Error('Database runtime role lacks the required SELECT grant on schema_migrations.');
+    }
+    throw error;
+  }
+  const applied = new Set(appliedResult.rows.map((row) => row.version));
+  assertMigrationHistory(applied, POSTGRES_MIGRATIONS.length);
+  const missing = POSTGRES_MIGRATIONS.map((_, index) => index + 1).filter((version) => !applied.has(version));
+  if (missing.length > 0) {
+    throw new Error(
+      `Database schema is missing migrations ${missing.join(', ')}. Run \`npm run db:migrate\` with the migration role before starting the server.`,
+    );
+  }
+}
+
+async function verifyGrants(pool: pg.Pool): Promise<void> {
+  const schemaPrivilege = await pool.query<{ can_use: boolean; schema_name: string | null }>(
+    "SELECT current_schema() AS schema_name, has_schema_privilege(current_user, current_schema(), 'USAGE') AS can_use",
+  );
+  const schemaRow = schemaPrivilege.rows[0];
+  if (!schemaRow?.schema_name || !schemaRow.can_use) {
+    throw new Error('Database runtime role cannot use the current schema (missing USAGE grant).');
+  }
+  const userResult = await pool.query<{ current_user: string }>('SELECT current_user');
+  const role = userResult.rows[0]?.current_user ?? 'runtime role';
+  const tableRows = await pool.query<{
+    relname: string;
+    can_select: boolean;
+    can_insert: boolean;
+    can_update: boolean;
+    can_delete: boolean;
+  }>(
+    `SELECT c.relname,
+            has_table_privilege(current_user, c.oid, 'SELECT') AS can_select,
+            has_table_privilege(current_user, c.oid, 'INSERT') AS can_insert,
+            has_table_privilege(current_user, c.oid, 'UPDATE') AS can_update,
+            has_table_privilege(current_user, c.oid, 'DELETE') AS can_delete
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema()
+       AND c.relkind IN ('r', 'p')
+       AND c.relname = ANY($1::text[])`,
+    [POSTGRES_APP_TABLES],
+  );
+  const tables = new Map(tableRows.rows.map((row) => [row.relname, row]));
+  const missingTables = POSTGRES_APP_TABLES.filter((table) => !tables.has(table));
+  if (missingTables.length > 0) {
+    throw new Error(`Database schema is missing expected tables: ${missingTables.join(', ')}.`);
+  }
+  const missingGrants: string[] = [];
+  for (const table of POSTGRES_APP_TABLES) {
+    const row = tables.get(table)!;
+    const denied: string[] = [];
+    if (!row.can_select) denied.push('SELECT');
+    if (!row.can_insert) denied.push('INSERT');
+    if (!row.can_update) denied.push('UPDATE');
+    if (!row.can_delete) denied.push('DELETE');
+    if (denied.length > 0) missingGrants.push(`${table} (${denied.join(', ')})`);
+  }
+  const sequenceRows = await pool.query<{ relname: string; can_use: boolean }>(
+    `SELECT c.relname,
+            has_sequence_privilege(current_user, c.oid, 'USAGE') AS can_use
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema()
+       AND c.relkind = 'S'
+       AND c.relname = ANY($1::text[])`,
+    [POSTGRES_APP_SEQUENCES],
+  );
+  const sequences = new Map(sequenceRows.rows.map((row) => [row.relname, row.can_use]));
+  const missingSequences = POSTGRES_APP_SEQUENCES.filter((sequence) => !sequences.has(sequence));
+  if (missingSequences.length > 0) {
+    throw new Error(`Database schema is missing expected sequences: ${missingSequences.join(', ')}.`);
+  }
+  for (const sequence of POSTGRES_APP_SEQUENCES) {
+    if (!sequences.get(sequence)) missingGrants.push(`${sequence} (USAGE)`);
+  }
+  if (missingGrants.length > 0) {
+    throw new Error(
+      `Database runtime role "${role}" is missing required grants: ${missingGrants.join('; ')}. Grant runtime DML privileges through the migration role before starting the server.`,
+    );
+  }
+}
+
+export async function verifyPostgresReadiness(pool: pg.Pool): Promise<void> {
+  await verifySchemaVersion(pool);
+  await verifyGrants(pool);
 }
 
 class PostgresTransactionDb implements Db {
@@ -234,33 +352,13 @@ export async function openPostgresAppDatabase(
   config: PostgresDatabaseConfig,
   options: OpenPostgresOptions = {},
 ): Promise<PostgresAppDb> {
-  const migrationConfig = migrationConfigOf(config);
-  let schema: string | undefined;
-  if (options.schema) {
-    schema = options.schema;
-    await ensureSchema(migrationConfig, schema);
-  }
-  const poolConfig = basePoolConfig(config);
-  if (schema) {
-    poolConfig.options = `-c search_path=${schema}`;
-  }
-  const pool = new Pool(poolConfig);
-  let separateMigrationPool: pg.Pool | null = null;
-  if (options.runMigrations !== false && migrationConfig !== config) {
-    const migrationPoolConfig = basePoolConfig(migrationConfig);
-    if (schema) migrationPoolConfig.options = `-c search_path=${schema}`;
-    separateMigrationPool = new Pool(migrationPoolConfig);
-  }
+  if (options.schema) assertSchemaName(options.schema);
+  const pool = new Pool(poolConfig(config.connection, config, options.schema));
   try {
-    if (options.runMigrations !== false) {
-      await runMigrations(separateMigrationPool ?? pool);
-    }
-    await pool.query('SELECT 1');
+    await verifyPostgresReadiness(pool);
   } catch (error) {
     await pool.end().catch(() => undefined);
     throw error;
-  } finally {
-    await separateMigrationPool?.end().catch(() => undefined);
   }
   return new PostgresAppDb(pool);
 }

@@ -5,10 +5,11 @@ import { buildApp } from '../../src/app.ts';
 import { OidcClient } from '../../src/auth/oidc.ts';
 import { loadConfig, type Config } from '../../src/config.ts';
 import type { AppContext } from '../../src/context.ts';
-import { openAppDatabase, type Db } from '../../src/db/open-database.ts';
+import { migrateDatabase, openAppDatabase, type Db } from '../../src/db/open-database.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
 import { ManualClock } from '../../src/lib/time.ts';
 import type { MockOidcProvider } from './mock-oidc.ts';
+import { getLoopbackTestDatabaseUrl } from './test-database.ts';
 
 export const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
 
@@ -55,16 +56,20 @@ export async function createHarness(options: {
   const backend = selectedBackend(options.backend);
   let schema: string | undefined;
   let ownsSchema = false;
+  let testDatabaseUrl: string | null = null;
   if (backend === 'postgres') {
-    const databaseUrl = process.env.TEST_DATABASE_URL;
-    if (!databaseUrl) throw new Error('TEST_DATABASE_URL is required for the PostgreSQL test backend.');
+    testDatabaseUrl = getLoopbackTestDatabaseUrl();
+    if (!testDatabaseUrl) throw new Error('TEST_DATABASE_URL is required for the PostgreSQL test backend.');
     schema = options.schema ?? `fg_test_${randomBytes(6).toString('hex')}`;
     ownsSchema = !options.schema;
-    env.DATABASE_URL = databaseUrl;
+    env.DATABASE_URL = testDatabaseUrl;
     env.DATABASE_SSL_MODE = process.env.TEST_DATABASE_SSL_MODE ?? 'disable';
     delete env.DATABASE_PATH;
   }
   const config = makeTestConfig(env);
+  if (config.database.driver === 'postgres') {
+    await migrateDatabase(config.database, { schema });
+  }
   const db = await openAppDatabase(config.database, { schema });
   const clock = options.clock ?? new ManualClock('2026-12-16T12:00:00Z');
   const ctx: AppContext = {
@@ -84,9 +89,9 @@ export async function createHarness(options: {
     close: async () => {
       await app.close();
       await db.close();
-      if (ownsSchema && schema && process.env.TEST_DATABASE_URL) {
+      if (ownsSchema && schema && testDatabaseUrl) {
         const client = new pg.Client({
-          connectionString: process.env.TEST_DATABASE_URL,
+          connectionString: testDatabaseUrl,
           ssl: false,
         });
         await client.connect();

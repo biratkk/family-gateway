@@ -1,5 +1,5 @@
 import type { DatabaseConfig, Db } from './app-db.ts';
-import { openPostgresAppDatabase, type OpenPostgresOptions } from './postgres-adapter.ts';
+import { migratePostgresDatabase, openPostgresAppDatabase } from './postgres-adapter.ts';
 import { openSqliteAppDatabase } from './sqlite-adapter.ts';
 
 export type { DatabaseConfig, Db } from './app-db.ts';
@@ -10,14 +10,24 @@ export interface OpenAppDatabaseOptions {
   schema?: string;
 }
 
+export async function migrateDatabase(
+  config: DatabaseConfig,
+  options: OpenAppDatabaseOptions = {},
+): Promise<void> {
+  if (config.driver === 'postgres') {
+    await migratePostgresDatabase(config, options.schema ? { schema: options.schema } : {});
+    return;
+  }
+  const raw = openSqliteAppDatabase(config.path, { rejectHardlinkedFiles: options.rejectHardlinkedFiles });
+  await raw.close();
+}
+
 export async function openAppDatabase(
   config: DatabaseConfig,
   options: OpenAppDatabaseOptions = {},
 ): Promise<Db> {
   if (config.driver === 'postgres') {
-    const postgresOptions: OpenPostgresOptions = {};
-    if (options.schema) postgresOptions.schema = options.schema;
-    return openPostgresAppDatabase(config, postgresOptions);
+    return openPostgresAppDatabase(config, options.schema ? { schema: options.schema } : {});
   }
   return openSqliteAppDatabase(config.path, { rejectHardlinkedFiles: options.rejectHardlinkedFiles });
 }

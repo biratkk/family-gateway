@@ -265,7 +265,7 @@ test('forwarded client headers are trusted only when TRUST_PROXY is enabled', as
   }
 
   const trusted = await createHarness({
-    env: { RATE_LIMIT_AUTH_PER_MINUTE: '1', TRUST_PROXY: 'true' },
+    env: { RATE_LIMIT_AUTH_PER_MINUTE: '1', TRUST_PROXY: 'loopback' },
   });
   try {
     const first = await trusted.app.inject({
@@ -289,6 +289,20 @@ test('forwarded client headers are trusted only when TRUST_PROXY is enabled', as
   } finally {
     await trusted.close();
   }
+});
+
+test('trusted proxy configuration rejects broad forwarding trust', () => {
+  for (const value of ['true', '1', 'yes', '*', '0.0.0.0/0', '::/0', 'not-an-ip', '127.0.0.1/33', '127.0.0.1/0']) {
+    assert.throws(
+      () => makeTestConfig({ TRUST_PROXY: value }),
+      /TRUST_PROXY/,
+      `expected TRUST_PROXY=${value} to fail closed`,
+    );
+  }
+  const explicit = makeTestConfig({ TRUST_PROXY: '127.0.0.1/32, 10.0.0.0/8, ::1' });
+  assert.deepEqual(explicit.trustedProxies, ['127.0.0.1/32', '10.0.0.0/8', '::1']);
+  assert.deepEqual(makeTestConfig({ TRUST_PROXY: 'loopback' }).trustedProxies, ['127.0.0.1/32', '::1/128']);
+  assert.deepEqual(makeTestConfig().trustedProxies, []);
 });
 
 test('production requires https for configured and discovered OIDC endpoints', async () => {

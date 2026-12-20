@@ -1,17 +1,16 @@
 import { existsSync } from 'node:fs';
 import { loadConfig } from '../config.ts';
-import { openAppDatabase } from '../db/open-database.ts';
+import { migrateDatabase } from '../db/open-database.ts';
 import { DatabaseWriterLockError, HardlinkedDatabaseError } from '../db/writer-lock.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const config = loadConfig();
 try {
-  const db = await openAppDatabase(config.database, { rejectHardlinkedFiles: config.opencodePilot.enabled });
-  await db.close();
+  await migrateDatabase(config.database, { rejectHardlinkedFiles: config.opencodePilot.enabled });
   console.log(
     config.database.driver === 'sqlite'
       ? `Database ready at ${config.database.path}`
-      : `Database ready (PostgreSQL, ssl=${config.database.sslMode})`,
+      : `Database migrations ready (PostgreSQL, ssl=${(config.database.migrationConnection ?? config.database.connection).sslMode})`,
   );
 } catch (error) {
   console.error(

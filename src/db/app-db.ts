@@ -7,12 +7,20 @@ export interface SqliteDatabaseConfig {
   path: string;
 }
 
+export interface PostgresConnectionConfig {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password?: string;
+  sslMode: DatabaseSslMode;
+  sslCa?: string;
+}
+
 export interface PostgresDatabaseConfig {
   driver: 'postgres';
-  url: string;
-  sslMode: DatabaseSslMode;
-  migrationUrl?: string;
-  migrationSslMode?: DatabaseSslMode;
+  connection: PostgresConnectionConfig;
+  migrationConnection?: PostgresConnectionConfig;
   poolMax: number;
   connectionTimeoutMs: number;
 }
