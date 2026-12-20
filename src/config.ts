@@ -151,16 +151,33 @@ function parseEncryptionKey(raw: string | undefined): Buffer {
 const DATABASE_SSL_MODES: readonly DatabaseSslMode[] = ['disable', 'require', 'verify-full'];
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const ALLOWED_DATABASE_QUERY_KEYS = new Set(['sslmode']);
+type DatabaseUrlEnvName = 'DATABASE_URL' | 'DATABASE_MIGRATION_URL';
+const SSL_CA_ENV: Record<DatabaseUrlEnvName, { path: string; pem: string }> = {
+  DATABASE_URL: { path: 'DATABASE_SSL_CA_PATH', pem: 'DATABASE_SSL_CA_PEM' },
+  DATABASE_MIGRATION_URL: { path: 'DATABASE_MIGRATION_SSL_CA_PATH', pem: 'DATABASE_MIGRATION_SSL_CA_PEM' },
+};
 
-function parseSslMode(env: NodeJS.ProcessEnv, url: URL, appEnv: AppEnv): DatabaseSslMode {
+function parseSslMode(
+  env: NodeJS.ProcessEnv,
+  url: URL,
+  appEnv: AppEnv,
+  urlEnvName: DatabaseUrlEnvName,
+): DatabaseSslMode {
   const explicit = env.DATABASE_SSL_MODE?.trim().toLowerCase();
   if (explicit) {
     if (!(DATABASE_SSL_MODES as readonly string[]).includes(explicit)) {
       throw new ConfigError('DATABASE_SSL_MODE must be disable, require, or verify-full.');
     }
     const mode = explicit as DatabaseSslMode;
-    if (appEnv === 'production' && mode === 'disable' && !LOOPBACK_HOSTS.has(url.hostname)) {
-      throw new ConfigError('DATABASE_SSL_MODE=disable is not allowed for non-loopback PostgreSQL in production.');
+    if (appEnv === 'production') {
+      if (mode === 'disable' && !LOOPBACK_HOSTS.has(url.hostname)) {
+        throw new ConfigError('DATABASE_SSL_MODE=disable is not allowed for non-loopback PostgreSQL in production.');
+      }
+      if (mode === 'require') {
+        throw new ConfigError(
+          'DATABASE_SSL_MODE=require is not allowed in production because it does not verify the server certificate; use DATABASE_SSL_MODE=verify-full with DATABASE_SSL_CA_PATH, DATABASE_SSL_CA_PEM, or system CAs.',
+        );
+      }
     }
     return mode;
   }
@@ -168,39 +185,71 @@ function parseSslMode(env: NodeJS.ProcessEnv, url: URL, appEnv: AppEnv): Databas
   if (modes.length > 1) throw new ConfigError('Database URL must not specify sslmode more than once.');
   const fromUrl = modes[0];
   if (fromUrl) {
-    if (fromUrl === 'disable') return parseSslMode({ ...env, DATABASE_SSL_MODE: 'disable' }, url, appEnv);
+    if (fromUrl === 'disable') return parseSslMode({ ...env, DATABASE_SSL_MODE: 'disable' }, url, appEnv, urlEnvName);
     if (fromUrl === 'verify-ca' || fromUrl === 'verify-full') return 'verify-full';
-    if (fromUrl === 'prefer' || fromUrl === 'allow' || fromUrl === 'require' || fromUrl === 'no-verify') return 'require';
+    if (fromUrl === 'prefer' || fromUrl === 'allow' || fromUrl === 'require' || fromUrl === 'no-verify') {
+      if (appEnv === 'production') {
+        throw new ConfigError(
+          `${urlEnvName} sslmode=${fromUrl} is not allowed in production because it does not verify the server certificate; use sslmode=verify-full.`,
+        );
+      }
+      return 'require';
+    }
     throw new ConfigError('Database URL contains an unsupported sslmode value.');
   }
-  return appEnv === 'production' ? 'require' : 'disable';
+  return appEnv === 'production' ? 'verify-full' : 'disable';
 }
 
-function loadSslCa(rawPath: string | undefined, mode: DatabaseSslMode, name: string): string | undefined {
-  if (!rawPath?.trim()) return undefined;
+function loadSslCa(
+  env: NodeJS.ProcessEnv,
+  urlEnvName: DatabaseUrlEnvName,
+  mode: DatabaseSslMode,
+): string | undefined {
+  const names = SSL_CA_ENV[urlEnvName];
+  const rawPath = env[names.path]?.trim();
+  const rawPem = env[names.pem];
+  const hasPem = Boolean(rawPem?.trim());
+  if (rawPath && hasPem) {
+    throw new ConfigError(`Set either ${names.path} or ${names.pem}, not both.`);
+  }
+  if (!rawPath && !hasPem) return undefined;
+  const name = rawPath ? names.path : names.pem;
   if (mode !== 'verify-full') {
-    throw new ConfigError(`${name} requires certificate verification; set DATABASE_SSL_MODE=verify-full.`);
+    throw new ConfigError(
+      `${name} requires verified TLS; use DATABASE_SSL_MODE=verify-full or ${urlEnvName} sslmode=verify-full.`,
+    );
   }
-  const path = rawPath.trim();
-  try {
-    const stats = statSync(path);
-    if (!stats.isFile() || stats.size === 0 || stats.size > 1_000_000) {
-      throw new Error('invalid CA file');
+  if (rawPath) {
+    try {
+      const stats = statSync(rawPath);
+      if (!stats.isFile() || stats.size === 0 || stats.size > 1_000_000) {
+        throw new Error('invalid CA file');
+      }
+      const pem = readFileSync(rawPath, 'utf8');
+      if (!pem.includes('-----BEGIN CERTIFICATE-----') || !pem.includes('-----END CERTIFICATE-----')) {
+        throw new Error('invalid CA file');
+      }
+      return pem;
+    } catch {
+      throw new ConfigError(`${name} must point to a readable PEM CA certificate file.`);
     }
-    const pem = readFileSync(path, 'utf8');
-    if (!pem.includes('-----BEGIN CERTIFICATE-----')) throw new Error('invalid CA file');
-    return pem;
-  } catch {
-    throw new ConfigError(`${name} must point to a readable PEM CA certificate file.`);
   }
+  const pem = rawPem ?? '';
+  if (
+    pem.length > 1_000_000 ||
+    !pem.includes('-----BEGIN CERTIFICATE-----') ||
+    !pem.includes('-----END CERTIFICATE-----')
+  ) {
+    throw new ConfigError(`${name} must contain a PEM CA certificate.`);
+  }
+  return pem;
 }
 
 function parsePostgresConnectionUrl(
   rawUrl: string | undefined,
   appEnv: AppEnv,
   env: NodeJS.ProcessEnv,
-  urlEnvName: 'DATABASE_URL' | 'DATABASE_MIGRATION_URL',
-  caEnvName: 'DATABASE_SSL_CA_PATH' | 'DATABASE_MIGRATION_SSL_CA_PATH',
+  urlEnvName: DatabaseUrlEnvName,
 ): PostgresConnectionConfig | undefined {
   const trimmed = rawUrl?.trim();
   if (!trimmed) return undefined;
@@ -234,8 +283,8 @@ function parsePostgresConnectionUrl(
   if (!database || database.includes('/')) {
     throw new ConfigError(`${urlEnvName} must include a database name.`);
   }
-  const sslMode = parseSslMode(env, url, appEnv);
-  const sslCa = loadSslCa(env[caEnvName], sslMode, caEnvName);
+  const sslMode = parseSslMode(env, url, appEnv, urlEnvName);
+  const sslCa = loadSslCa(env, urlEnvName, sslMode);
   return {
     host,
     port,
@@ -315,15 +364,21 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
     }
     return { driver: 'sqlite', path: env.DATABASE_PATH ?? './data/family-gateway.sqlite' };
   }
-  const connection = parsePostgresConnectionUrl(rawUrl, appEnv, env, 'DATABASE_URL', 'DATABASE_SSL_CA_PATH');
+  const connection = parsePostgresConnectionUrl(rawUrl, appEnv, env, 'DATABASE_URL');
   if (!connection) throw new ConfigError('DATABASE_URL is required for PostgreSQL.');
   const migrationConnection = parsePostgresConnectionUrl(
     env.DATABASE_MIGRATION_URL,
     appEnv,
-    { ...env, DATABASE_SSL_CA_PATH: env.DATABASE_MIGRATION_SSL_CA_PATH },
+    env,
     'DATABASE_MIGRATION_URL',
-    'DATABASE_SSL_CA_PATH',
   );
+  if (!migrationConnection) {
+    if (env.DATABASE_MIGRATION_SSL_CA_PATH?.trim() || env.DATABASE_MIGRATION_SSL_CA_PEM?.trim()) {
+      throw new ConfigError(
+        'DATABASE_MIGRATION_SSL_CA_PATH and DATABASE_MIGRATION_SSL_CA_PEM require DATABASE_MIGRATION_URL.',
+      );
+    }
+  }
   if (migrationConnection && migrationConnection.database !== connection.database) {
     throw new ConfigError('DATABASE_MIGRATION_URL must target the same database name as DATABASE_URL.');
   }
