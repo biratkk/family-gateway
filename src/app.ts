@@ -4,6 +4,7 @@ import type { AppContext } from './context.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { registerGroupRoutes } from './routes/groups.ts';
 import { registerProviderRoutes } from './routes/providers.ts';
+import { registerRequestRoutes } from './routes/requests.ts';
 import { AppError } from './lib/errors.ts';
 
 export interface BuildAppOptions {
@@ -73,6 +74,7 @@ export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): 
   registerAuthRoutes(app, ctx);
   registerGroupRoutes(app, ctx);
   registerProviderRoutes(app, ctx);
+  registerRequestRoutes(app, ctx);
 
   return app;
 }
