@@ -4,17 +4,26 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
-import { Select } from '../components/ui/select.tsx';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
+import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
 
-function capabilityVariant(label: string): 'accent' | 'warn' | 'neutral' {
-  if (label === 'Usage tracking only') return 'accent';
-  if (label === 'Sharing and usage tracking') return 'accent';
-  return 'neutral';
+type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
+
+function capabilityBadge(label: string): BadgeStyle {
+  if (label === 'Usage tracking only') return { variant: 'default' };
+  if (label === 'Neither yet') return { variant: 'secondary' };
+  return { variant: 'outline', className: WARN_BADGE_CLASS };
 }
 
 function UsageBlock({ connection }: { connection: ConnectionView }) {
@@ -23,7 +32,9 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
     return (
       <div className="mt-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Badge variant="warn">Limit unknown</Badge>
+          <Badge variant="outline" className={WARN_BADGE_CLASS}>
+            Limit unknown
+          </Badge>
           <span className="small muted">No balance is shown for this provider.</span>
         </div>
         <p className="ledger-row__body mt-2">{connection.tracking.reason}</p>
@@ -35,7 +46,9 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
     return (
       <div className="mt-3">
         <div className="flex flex-wrap items-center gap-3">
-          <Badge variant="warn">Limit unknown</Badge>
+          <Badge variant="outline" className={WARN_BADGE_CLASS}>
+            Limit unknown
+          </Badge>
           <span className="small muted">Remaining balance unknown — not a confirmed amount.</span>
         </div>
         <div className="stat-line mt-2">
@@ -52,7 +65,7 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
   return (
     <div className="mt-3">
       <div className="flex flex-wrap items-center gap-3">
-        <Badge variant="accent">Provider-reported limit</Badge>
+        <Badge variant="default">Provider-reported limit</Badge>
         <span className="xs muted">Reported by {connection.providerName}, not set by Family Gateway.</span>
       </div>
       <div className="stat-line mt-2">
@@ -180,11 +193,11 @@ export function ProvidersPage() {
   if (loadError) {
     return (
       <div className="pt-10">
-        <Alert variant="danger" role="alert">
+        <Alert variant="destructive" role="alert">
           {loadError}
         </Alert>
         <div className="btn-row mt-6">
-          <Button variant="secondary" onClick={() => void load()}>
+          <Button type="button" variant="outline" onClick={() => void load()}>
             Try again
           </Button>
         </div>
@@ -208,12 +221,12 @@ export function ProvidersPage() {
       </header>
 
       {actionError ? (
-        <Alert variant="danger" role="alert" className="mb-8">
+        <Alert variant="destructive" role="alert" className="mb-8">
           {actionError}
         </Alert>
       ) : null}
       {actionNote ? (
-        <Alert variant="accent" role="status" className="mb-8">
+        <Alert className={`${ACCENT_ALERT_CLASS} mb-8`} role="status">
           {actionNote}
         </Alert>
       ) : null}
@@ -231,8 +244,10 @@ export function ProvidersPage() {
             <article className="provider-entry" key={info.id}>
               <div className="provider-entry__head">
                 <h3 className="provider-entry__name">{info.name}</h3>
-                <Badge variant={info.sharing.capability === 'supported' ? 'accent' : 'warn'}>{info.sharing.summary}</Badge>
-                <Badge variant={info.tracking.capability === 'supported' ? 'accent' : 'neutral'}>
+                <Badge variant="outline" className={WARN_BADGE_CLASS}>
+                  {info.sharing.summary}
+                </Badge>
+                <Badge variant={info.tracking.capability === 'supported' ? 'default' : 'secondary'}>
                   {info.tracking.summary}
                 </Badge>
               </div>
@@ -244,9 +259,11 @@ export function ProvidersPage() {
               </p>
               <p>
                 {info.note}{' '}
-                <a className="link-action" href={info.docsUrl} target="_blank" rel="noreferrer">
-                  {info.name} API docs
-                </a>
+                <Button asChild variant="link" className="h-auto justify-start px-0">
+                  <a href={info.docsUrl} target="_blank" rel="noreferrer" aria-label={`${info.name} API docs (opens in a new tab)`}>
+                    {info.name} API docs
+                  </a>
+                </Button>
               </p>
             </article>
           ))}
@@ -263,21 +280,23 @@ export function ProvidersPage() {
         </p>
         <form className="form-panel" onSubmit={connect} noValidate autoComplete="off">
           <div className="form-grid form-grid--2">
-            <Field label="Provider" htmlFor="connect-provider">
-              <Select
-                id="connect-provider"
-                name="provider"
-                value={provider}
-                onChange={(event) => setProvider(event.target.value as ProviderId)}
-              >
-                {providers.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
+            <Field>
+              <FieldLabel htmlFor="connect-provider">Provider</FieldLabel>
+              <Select value={provider} onValueChange={(value) => setProvider(value as ProviderId)}>
+                <SelectTrigger id="connect-provider" className="w-full">
+                  <SelectValue placeholder="Choose provider" />
+                </SelectTrigger>
+                <SelectContent>
+                  {providers.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             </Field>
-            <Field label="Connection label (optional)" htmlFor="connect-label" hint="For example: Household key">
+            <Field>
+              <FieldLabel htmlFor="connect-label">Connection label (optional)</FieldLabel>
               <Input
                 id="connect-label"
                 name="label"
@@ -285,14 +304,13 @@ export function ProvidersPage() {
                 placeholder={selectedInfo?.name ?? 'Provider'}
                 value={label}
                 onChange={(event) => setLabel(event.target.value)}
+                aria-describedby="connect-label-hint"
               />
+              <FieldDescription id="connect-label-hint">For example: Household key</FieldDescription>
             </Field>
           </div>
-          <Field
-            label={selectedInfo?.credentialLabel ?? 'API key'}
-            htmlFor="connect-key"
-            hint="Pasted keys are sent only to Family Gateway over this connection and never shown again after saving."
-          >
+          <Field>
+            <FieldLabel htmlFor="connect-key">{selectedInfo?.credentialLabel ?? 'API key'}</FieldLabel>
             <Input
               id="connect-key"
               name="apiKey"
@@ -303,7 +321,11 @@ export function ProvidersPage() {
               value={apiKey}
               onChange={(event) => setApiKey(event.target.value)}
               required
+              aria-describedby="connect-key-hint"
             />
+            <FieldDescription id="connect-key-hint">
+              Pasted keys are sent only to Family Gateway over this connection and never shown again after saving.
+            </FieldDescription>
           </Field>
           {selectedInfo ? (
             <p className="small muted">
@@ -343,10 +365,8 @@ export function ProvidersPage() {
                     <h3 className="ledger-row__title" id={`connection-${connection.id}`}>
                       {connection.providerName} · {connection.label}
                     </h3>
-                    <Badge variant={active ? capabilityVariant(connection.capabilityLabel) : 'neutral'}>
-                      {connection.capabilityLabel}
-                    </Badge>
-                    {!active ? <Badge variant="neutral">Disconnected</Badge> : null}
+                    <Badge {...capabilityBadge(connection.capabilityLabel)}>{connection.capabilityLabel}</Badge>
+                    {!active ? <Badge variant="secondary">Disconnected</Badge> : null}
                   </div>
                   <p className="ledger-row__meta">
                     Key {connection.credentialHint} · Added {formatDateTime(connection.createdAt)}
@@ -365,8 +385,9 @@ export function ProvidersPage() {
                       <div className="btn-row mt-4">
                         {connection.tracking.capability === 'supported' ? (
                           <Button
-                            variant="secondary"
-                            size="small"
+                            type="button"
+                            variant="outline"
+                            size="sm"
                             disabled={busy === `refresh:${connection.id}`}
                             aria-busy={busy === `refresh:${connection.id}`}
                             onClick={() => void refresh(connection)}
@@ -376,8 +397,9 @@ export function ProvidersPage() {
                           </Button>
                         ) : null}
                         <Button
-                          variant="danger"
-                          size="small"
+                          type="button"
+                          variant="destructive"
+                          size="sm"
                           disabled={busy === `disconnect:${connection.id}`}
                           aria-busy={busy === `disconnect:${connection.id}`}
                           onClick={() => void disconnect(connection)}

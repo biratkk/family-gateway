@@ -127,6 +127,11 @@ async function createInvite(page: Page, email: string): Promise<string> {
   return url.pathname;
 }
 
+async function chooseOption(page: Page, triggerSelector: string, optionName: string): Promise<void> {
+  await page.locator(triggerSelector).click();
+  await page.getByRole('option', { name: optionName, exact: true }).click();
+}
+
 async function evaluateJson<T>(page: Page, path: string): Promise<T> {
   return page.evaluate(async (target) => {
     const response = await fetch(target);
@@ -209,8 +214,20 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'Gateway credentials for T3Code, OpenCode, and Pi depend on routed calls.',
     'Credentials stay private.',
     'Family Gateway never pools subscription logins.',
+    'reset time estimated from the key’s reset cadence and labelled as an estimate',
+    'Missing spend stays unknown instead of becoming zero',
+    'Only current members who sent or received a request can see it.',
+    'Disconnecting deletes the stored credential.',
+    'only current group members who sent or received a request can read it',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+  }
+  for (const removed of [
+    'shown with the provider reset time',
+    'the calculated amount, and the reset time',
+    'can be disconnected or refreshed at any time',
+  ]) {
+    assert.equal(text.includes(removed), false, `landing page should not claim: ${removed}`);
   }
 
   await page.keyboard.press('Tab');
@@ -490,7 +507,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.equal((capabilityText.match(/Sharing supported/g) ?? []).length, 0);
 
   const openRouterKey = 'sk-or-v1-secret-household-key-3456';
-  await page.locator('#connect-provider').selectOption('openrouter');
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
   await page.locator('#connect-label').fill('Household key');
   await page.locator('#connect-key').fill(openRouterKey);
   await page.getByRole('button', { name: 'Verify and connect' }).click();
@@ -545,7 +562,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     status: 200,
     body: { data: { label: 'No limit key', limit: null, limit_remaining: null, usage: 3.2, limit_reset: null } },
   });
-  await page.locator('#connect-provider').selectOption('openrouter');
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
   await page.locator('#connect-label').fill('No limit key');
   await page.locator('#connect-key').fill('sk-or-v1-unknown-limit-key-5678');
   await page.getByRole('button', { name: 'Verify and connect' }).click();
@@ -567,7 +584,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     status: 200,
     body: { data: { label: 'Missing usage key', limit: 20, limit_remaining: null, usage: null, limit_reset: 'weekly' } },
   });
-  await page.locator('#connect-provider').selectOption('openrouter');
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
   await page.locator('#connect-label').fill('Missing usage key');
   await page.locator('#connect-key').fill('sk-or-v1-missing-usage-key-2468');
   await page.getByRole('button', { name: 'Verify and connect' }).click();
@@ -589,7 +606,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.equal(missingUsageText.includes('Resets '), false, 'the estimated reset time is labelled as estimated');
 
   const anthropicKey = 'sk-ant-api03-secret-claude-key-9999';
-  await page.locator('#connect-provider').selectOption('anthropic');
+  await chooseOption(page, '#connect-provider', 'Anthropic');
   await page.locator('#connect-label').fill('Claude key');
   await page.locator('#connect-key').fill(anthropicKey);
   await page.getByRole('button', { name: 'Verify and connect' }).click();
@@ -611,7 +628,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
 
   upstream.openai = () => ({ status: 401, body: { error: { message: 'Incorrect API key provided' } } });
   const beforeInvalid = await evaluateJson<{ body: { connections: unknown[] } }>(page, '/api/providers');
-  await page.locator('#connect-provider').selectOption('openai');
+  await chooseOption(page, '#connect-provider', 'OpenAI');
   await page.locator('#connect-label').fill('Bad key');
   await page.locator('#connect-key').fill('sk-bad-key-00000000');
   await page.getByRole('button', { name: 'Verify and connect' }).click();
@@ -696,7 +713,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   await devSignIn(sam, { email: 'sam.studious@example.test', name: 'Sam Studious' });
   await sam.goto(`${server.baseUrl}/app/providers`);
   await sam.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
-  await sam.locator('#connect-provider').selectOption('openrouter');
+  await chooseOption(sam, '#connect-provider', 'OpenRouter');
   await sam.locator('#connect-label').fill('Sam OpenRouter');
   await sam.locator('#connect-key').fill('sk-or-v1-sam-secret-key-4321');
   await sam.getByRole('button', { name: 'Verify and connect' }).click();
@@ -710,16 +727,16 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   await rita.goto(`${server.baseUrl}/app/groups/${groupId}`);
   await rita.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
   await waitForCondition(
-    async () => (await rita.locator('#request-recipient').count()) === 1,
-    'request form should appear once another member joins',
-  );
-  assert.equal(
-    await rita.locator('#request-recipient').inputValue(),
-    await rita.locator('#request-recipient option').first().getAttribute('value'),
+    async () => (await rita.locator('#request-recipient').innerText()).includes('Sam Studious'),
+    'request form should default to the other member once they join',
   );
   await rita.locator('#request-percent').fill('25');
   await rita.locator('#request-message').fill('Pairing on the API today.');
-  const summaryText = await rita.locator('.callout').filter({ hasText: 'Before you send' }).innerText();
+  const summaryText = await rita
+    .locator('section[aria-labelledby="requests-title"]')
+    .getByRole('status')
+    .filter({ hasText: 'Before you send' })
+    .innerText();
   for (const expected of [
     'Provider: OpenRouter',
     'Recipient: Sam Studious',
@@ -747,7 +764,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   );
   assert.deepEqual(requestsAfterOpenRouter.body.requests, []);
 
-  await rita.locator('#request-provider').selectOption('anthropic');
+  await chooseOption(rita, '#request-provider', 'Anthropic');
   await rita.getByRole('button', { name: 'Send request' }).click();
   await rita
     .getByRole('alert')
@@ -834,7 +851,7 @@ test('request history is visible only to current group members who are parties',
 
   await ownerPage.page.goto(`${server.baseUrl}/app/providers`);
   await ownerPage.page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
-  await ownerPage.page.locator('#connect-provider').selectOption('openrouter');
+  await chooseOption(ownerPage.page, '#connect-provider', 'OpenRouter');
   await ownerPage.page.locator('#connect-label').fill('Quiet ledger key');
   await ownerPage.page.locator('#connect-key').fill('sk-or-v1-quiet-ledger-key-1234');
   await ownerPage.page.getByRole('button', { name: 'Verify and connect' }).click();
@@ -856,6 +873,17 @@ test('request history is visible only to current group members who are parties',
        VALUES (?, ?, ?, ?, ?, 'openrouter', 20, 20000000, 4000000, '2030-01-07T00:00:00.000Z', '2030-01-14T00:00:00.000Z',
          'pending', ?, ?)`,
     ).run(requestId, groupId, mayaId, ownerId, connection.id, message, new Date().toISOString());
+    db.prepare(
+      `INSERT INTO audit_events (id, group_id, actor_id, action, subject_type, subject_id, metadata_json, created_at)
+       VALUES (?, ?, ?, 'request.created', 'request', ?, ?, ?)`,
+    ).run(
+      'aud_e2e_visibility',
+      groupId,
+      mayaId,
+      requestId,
+      JSON.stringify({ provider: 'openrouter', percent: 20 }),
+      new Date().toISOString(),
+    );
     return { requestId };
   });
 
@@ -881,6 +909,8 @@ test('request history is visible only to current group members who are parties',
   const theoSection = theoPage.page.locator('section[aria-labelledby="requests-title"]');
   await theoSection.getByText('No requests involving you in this group yet.').waitFor({ state: 'visible' });
   assert.equal((await theoSection.innerText()).includes(message), false, 'unrelated members cannot see request content');
+  const theoActivity = theoPage.page.locator('section[aria-labelledby="activity-title"]');
+  assert.equal((await theoActivity.innerText()).includes('sent an allowance request'), false);
   await theoPage.page.goto(`${server.baseUrl}/app`);
   await theoPage.page.getByRole('heading', { name: /Your ledger, Theo\./ }).waitFor({ state: 'visible' });
   await theoPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
@@ -892,6 +922,19 @@ test('request history is visible only to current group members who are parties',
     `/api/groups/${groupId}/requests`,
   );
   assert.deepEqual(theoGroupRequests.body.requests, []);
+  const theoGroupDetail = await evaluateJson<{ body: unknown }>(theoPage.page, `/api/groups/${groupId}`);
+  assert.equal(JSON.stringify(theoGroupDetail.body).includes(seeded.requestId), false, 'group detail hides unrelated requests');
+  assert.equal(JSON.stringify(theoGroupDetail.body).includes('request.created'), false);
+  const ownerGroupDetail = await evaluateJson<{ body: { activity: Array<{ action: string; subjectId: string | null }> } }>(
+    ownerPage.page,
+    `/api/groups/${groupId}`,
+  );
+  assert.ok(
+    ownerGroupDetail.body.activity.some(
+      (event) => event.action === 'request.created' && event.subjectId === seeded.requestId,
+    ),
+    'parties keep request activity',
+  );
 
   await mayaPage.page.getByRole('button', { name: 'Leave group' }).click();
   await mayaPage.page.waitForURL(/\/app$/);

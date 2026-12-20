@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
+import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type { InvitationLookup } from '../lib/types.ts';
 
 const STATUS_COPY: Record<InvitationLookup['invitation']['status'], string> = {
@@ -84,7 +85,7 @@ export function InvitePage() {
       <div className="container auth-wrap">
         <div className="auth-panel">
           <h1 className="page-title">Invitation not found.</h1>
-          <Alert variant="danger" className="mt-6" role="alert">
+          <Alert variant="destructive" className="mt-6" role="alert">
             {error ?? 'This invitation link is not valid.'}
           </Alert>
           <p className="small muted mt-6">
@@ -108,14 +109,17 @@ export function InvitePage() {
 
         <div className="form-panel">
           <div className="flex flex-wrap items-center gap-3">
-            <Badge variant={invitation.status === 'pending' ? 'warn' : 'neutral'}>
+            <Badge
+              variant={invitation.status === 'pending' ? 'outline' : 'secondary'}
+              className={invitation.status === 'pending' ? WARN_BADGE_CLASS : undefined}
+            >
               {STATUS_COPY[invitation.status]}
             </Badge>
             <span className="small muted">Expires {formatDateTime(invitation.expiresAt)}</span>
           </div>
 
           {actionError ? (
-            <Alert variant="danger" role="alert">
+            <Alert variant="destructive" role="alert">
               {actionError}
             </Alert>
           ) : null}
@@ -136,12 +140,18 @@ export function InvitePage() {
 
           {reason === 'email_mismatch' && session?.user ? (
             <>
-              <Alert variant="warn">
+              <Alert className={WARN_ALERT_CLASS}>
                 This invitation was sent to <strong>{invitation.email}</strong>, but you are signed in as{' '}
                 <strong>{session.user.email}</strong>. Nothing was changed.
               </Alert>
               <div className="btn-row">
-                <Button variant="secondary" onClick={switchAccount} disabled={busy} aria-busy={busy}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={switchAccount}
+                  disabled={busy}
+                  aria-busy={busy}
+                >
                   {busy ? 'Signing out…' : 'Sign out and switch account'}
                 </Button>
                 <Button asChild variant="ghost">
@@ -152,7 +162,7 @@ export function InvitePage() {
           ) : null}
 
           {reason === 'not_pending' || (reason === 'signed_out' && invitation.status !== 'pending') ? (
-            <Alert variant={invitation.status === 'revoked' ? 'danger' : 'warn'}>
+            <Alert variant={invitation.status === 'revoked' ? 'destructive' : 'default'} className={invitation.status === 'revoked' ? undefined : WARN_ALERT_CLASS}>
               {invitation.status === 'revoked'
                 ? 'This invitation was revoked by the group owner. Ask them for a new invitation if you still want to join.'
                 : invitation.status === 'expired'
@@ -163,7 +173,7 @@ export function InvitePage() {
 
           {reason === 'already_member' ? (
             <>
-              <Alert variant="accent">You are already a member of {invitation.groupName}.</Alert>
+              <Alert className={ACCENT_ALERT_CLASS}>You are already a member of {invitation.groupName}.</Alert>
               <div className="btn-row">
                 <Button asChild>
                   <Link to="/app">Open your ledger</Link>
@@ -179,7 +189,7 @@ export function InvitePage() {
                 and requests inside the group. Allowance sharing stays off until a provider is verified for it.
               </p>
               <div className="btn-row">
-                <Button onClick={accept} disabled={busy} aria-busy={busy}>
+                <Button type="button" onClick={accept} disabled={busy} aria-busy={busy}>
                   {busy ? 'Joining…' : `Join ${invitation.groupName}`}
                 </Button>
                 <Button asChild variant="ghost">

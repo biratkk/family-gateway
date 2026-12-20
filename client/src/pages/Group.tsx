@@ -4,12 +4,20 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
-import { Select } from '../components/ui/select.tsx';
+import { Label } from '../components/ui/label.tsx';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../components/ui/select.tsx';
 import { Textarea } from '../components/ui/textarea.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDate, formatDateTime, formatUsd, windowResetLabel } from '../lib/format.ts';
+import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type {
   ActivityRecord,
   CreatedInvitation,
@@ -31,19 +39,21 @@ const PROVIDER_OPTIONS: Array<{ id: ProviderId; name: string }> = [
   { id: 'openrouter', name: 'OpenRouter' },
 ];
 
-const INVITATION_BADGE: Record<InvitationSummary['status'], 'warn' | 'accent' | 'neutral' | 'danger'> = {
-  pending: 'warn',
-  accepted: 'accent',
-  revoked: 'neutral',
-  expired: 'neutral',
+type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
+
+const INVITATION_BADGE: Record<InvitationSummary['status'], BadgeStyle> = {
+  pending: { variant: 'outline', className: WARN_BADGE_CLASS },
+  accepted: { variant: 'default' },
+  revoked: { variant: 'secondary' },
+  expired: { variant: 'secondary' },
 };
 
-const REQUEST_BADGE: Record<RequestSummary['status'], 'warn' | 'accent' | 'danger' | 'neutral'> = {
-  pending: 'warn',
-  approved: 'accent',
-  declined: 'danger',
-  canceled: 'neutral',
-  expired: 'neutral',
+const REQUEST_BADGE: Record<RequestSummary['status'], BadgeStyle> = {
+  pending: { variant: 'outline', className: WARN_BADGE_CLASS },
+  approved: { variant: 'default' },
+  declined: { variant: 'destructive' },
+  canceled: { variant: 'secondary' },
+  expired: { variant: 'secondary' },
 };
 
 const ACTION_COPY: Record<string, string> = {
@@ -133,11 +143,11 @@ export function GroupPage() {
   if (loadError || !payload) {
     return (
       <div className="pt-10">
-        <Alert variant="danger" role="alert">
+        <Alert variant="destructive" role="alert">
           {loadError ?? 'That group could not be loaded.'}
         </Alert>
         <div className="btn-row mt-6">
-          <Button asChild variant="secondary">
+          <Button asChild variant="outline">
             <Link to="/app">Back to your ledger</Link>
           </Button>
         </div>
@@ -272,7 +282,7 @@ export function GroupPage() {
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="page-title">{group.name}</h1>
-          <Badge variant={isOwner ? 'accent' : 'neutral'}>{isOwner ? 'Owner' : 'Member'}</Badge>
+          <Badge variant={isOwner ? 'default' : 'secondary'}>{isOwner ? 'Owner' : 'Member'}</Badge>
         </div>
         <p className="page-lede">
           Private group · {memberCount} {memberCount === 1 ? 'member' : 'members'} · Created {formatDate(group.createdAt)}.
@@ -282,12 +292,12 @@ export function GroupPage() {
       </header>
 
       {actionError ? (
-        <Alert variant="danger" role="alert" className="mb-8">
+        <Alert variant="destructive" role="alert" className="mb-8">
           {actionError}
         </Alert>
       ) : null}
       {actionNote ? (
-        <Alert variant="accent" role="status" className="mb-8">
+        <Alert className={`${ACCENT_ALERT_CLASS} mb-8`} role="status">
           {actionNote}
         </Alert>
       ) : null}
@@ -310,35 +320,38 @@ export function GroupPage() {
         ) : (
           <form className="form-panel" onSubmit={sendRequest} noValidate>
             <div className="form-grid form-grid--3">
-              <Field label="Ask" htmlFor="request-recipient">
-                <Select
-                  id="request-recipient"
-                  name="recipient"
-                  value={recipientId}
-                  onChange={(event) => setRecipientId(event.target.value)}
-                >
-                  {otherMembers.map((member) => (
-                    <option key={member.userId} value={member.userId}>
-                      {member.name} ({member.email})
-                    </option>
-                  ))}
+              <Field>
+                <FieldLabel htmlFor="request-recipient">Ask</FieldLabel>
+                <Select value={recipientId} onValueChange={setRecipientId}>
+                  <SelectTrigger id="request-recipient" className="w-full">
+                    <SelectValue placeholder="Choose a member" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {otherMembers.map((member) => (
+                      <SelectItem key={member.userId} value={member.userId}>
+                        {member.name} ({member.email})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </Field>
-              <Field label="Provider" htmlFor="request-provider">
-                <Select
-                  id="request-provider"
-                  name="provider"
-                  value={provider}
-                  onChange={(event) => setProvider(event.target.value as ProviderId)}
-                >
-                  {PROVIDER_OPTIONS.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
-                  ))}
+              <Field>
+                <FieldLabel htmlFor="request-provider">Provider</FieldLabel>
+                <Select value={provider} onValueChange={(value) => setProvider(value as ProviderId)}>
+                  <SelectTrigger id="request-provider" className="w-full">
+                    <SelectValue placeholder="Choose provider" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROVIDER_OPTIONS.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </Field>
-              <Field label="Percentage of their total allowance" htmlFor="request-percent">
+              <Field>
+                <FieldLabel htmlFor="request-percent">Percentage of their total allowance</FieldLabel>
                 <Input
                   id="request-percent"
                   name="percent"
@@ -352,7 +365,8 @@ export function GroupPage() {
                 />
               </Field>
             </div>
-            <Field label="Message (optional)" htmlFor="request-message">
+            <Field>
+              <FieldLabel htmlFor="request-message">Message (optional)</FieldLabel>
               <Textarea
                 id="request-message"
                 name="message"
@@ -363,8 +377,8 @@ export function GroupPage() {
               />
             </Field>
 
-            <Alert variant="warn">
-              <span className="callout-title">Before you send</span>
+            <Alert className={WARN_ALERT_CLASS} role="status">
+              <span className="block font-semibold">Before you send</span>
               <span className="block">
                 Provider: <strong>{selectedProvider.name}</strong> · Recipient:{' '}
                 <strong>{selectedRecipient?.name ?? '—'}</strong>
@@ -408,7 +422,7 @@ export function GroupPage() {
                     <h3 className="ledger-row__title">
                       {request.requesterName} → {request.recipientName}: {request.percent}% of {request.providerName}
                     </h3>
-                    <Badge variant={REQUEST_BADGE[request.status]}>{request.status}</Badge>
+                    <Badge {...REQUEST_BADGE[request.status]}>{request.status}</Badge>
                   </div>
                   <p className="ledger-row__meta">
                     {formatUsd(request.requestedUnits)} of {formatUsd(request.totalAllowanceUnits)} · Window ends{' '}
@@ -418,8 +432,9 @@ export function GroupPage() {
                   {pending && isRequester ? (
                     <div className="btn-row">
                       <Button
-                        variant="secondary"
-                        size="small"
+                        type="button"
+                        variant="outline"
+                        size="sm"
                         disabled={busy === `cancel:${request.id}`}
                         aria-busy={busy === `cancel:${request.id}`}
                         onClick={() => void requestAction(request, 'cancel')}
@@ -431,8 +446,9 @@ export function GroupPage() {
                   {pending && isRecipient ? (
                     <div className="btn-row">
                       <Button
-                        variant="danger"
-                        size="small"
+                        type="button"
+                        variant="destructive"
+                        size="sm"
                         disabled={busy === `decline:${request.id}`}
                         aria-busy={busy === `decline:${request.id}`}
                         onClick={() => void requestAction(request, 'decline')}
@@ -468,7 +484,8 @@ export function GroupPage() {
         {isOwner ? (
           <form className="form-panel" onSubmit={sendInvite} noValidate>
             <div className="form-grid form-grid--2 items-end">
-              <Field label="Email address to invite" htmlFor="invite-email" hint="They must sign in with this email.">
+              <Field>
+                <FieldLabel htmlFor="invite-email">Email address to invite</FieldLabel>
                 <Input
                   id="invite-email"
                   name="email"
@@ -479,7 +496,9 @@ export function GroupPage() {
                   value={inviteEmail}
                   onChange={(event) => setInviteEmail(event.target.value)}
                   required
+                  aria-describedby="invite-email-hint"
                 />
+                <FieldDescription id="invite-email-hint">They must sign in with this email.</FieldDescription>
               </Field>
               <div className="form-actions">
                 <Button type="submit" disabled={busy === 'invite'} aria-busy={busy === 'invite'}>
@@ -489,21 +508,21 @@ export function GroupPage() {
             </div>
           </form>
         ) : (
-          <Alert variant="neutral">Only the group owner can invite or remove people in this group.</Alert>
+          <Alert role="status">Only the group owner can invite or remove people in this group.</Alert>
         )}
 
         {createdInvite ? (
-          <Alert variant="accent" className="mt-6">
-            <span className="callout-title">Invitation link for {createdInvite.email}</span>
+          <Alert className={`${ACCENT_ALERT_CLASS} mt-6`} role="status">
+            <span className="block font-semibold">Invitation link for {createdInvite.email}</span>
             <span className="block mb-3">
               This link is shown once. Send it to them directly. It expires {formatDateTime(createdInvite.expiresAt)}.
             </span>
             <div className="form-actions">
-              <label className="sr-only" htmlFor="invite-link">
+              <Label className="sr-only" htmlFor="invite-link">
                 Invitation link
-              </label>
+              </Label>
               <Input id="invite-link" readOnly value={inviteUrl} className="font-mono text-xs" />
-              <Button type="button" variant="secondary" size="small" onClick={() => void copyInviteLink()}>
+              <Button type="button" variant="outline" size="sm" onClick={() => void copyInviteLink()}>
                 {copyState === 'copied' ? 'Copied' : 'Copy link'}
               </Button>
             </div>
@@ -522,7 +541,7 @@ export function GroupPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-3">
                     <h3 className="ledger-row__title">{invitation.email}</h3>
-                    <Badge variant={INVITATION_BADGE[invitation.status]}>{invitation.status}</Badge>
+                    <Badge {...INVITATION_BADGE[invitation.status]}>{invitation.status}</Badge>
                   </div>
                   <p className="ledger-row__meta">
                     Created {formatDateTime(invitation.createdAt)} · Expires {formatDateTime(invitation.expiresAt)}
@@ -532,8 +551,9 @@ export function GroupPage() {
                 </div>
                 {invitation.status === 'pending' ? (
                   <Button
-                    variant="secondary"
-                    size="small"
+                    type="button"
+                    variant="outline"
+                    size="sm"
                     disabled={busy === `revoke:${invitation.id}`}
                     aria-busy={busy === `revoke:${invitation.id}`}
                     onClick={() => void revokeInvite(invitation)}
@@ -566,7 +586,7 @@ export function GroupPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-3">
                   <h3 className="ledger-row__title">{member.name}</h3>
-                  <Badge variant={member.role === 'owner' ? 'accent' : 'neutral'}>{member.role}</Badge>
+                  <Badge variant={member.role === 'owner' ? 'default' : 'secondary'}>{member.role}</Badge>
                   {member.userId === session.user.id ? <span className="xs muted">You</span> : null}
                 </div>
                 <p className="ledger-row__meta">
@@ -575,8 +595,9 @@ export function GroupPage() {
               </div>
               {isOwner && member.role !== 'owner' ? (
                 <Button
-                  variant="danger"
-                  size="small"
+                  type="button"
+                  variant="destructive"
+                  size="sm"
                   disabled={busy === `remove:${member.userId}`}
                   aria-busy={busy === `remove:${member.userId}`}
                   onClick={() => void removeMember(member.userId, member.name)}
@@ -592,7 +613,7 @@ export function GroupPage() {
         <div className="mt-8">
           {isOwner && memberCount > 1 ? (
             <div className="form-actions">
-              <Button variant="danger" disabled>
+              <Button type="button" variant="destructive" disabled>
                 Leave group
               </Button>
               <span className="small muted">Remove the other members before leaving. A group cannot be left without an owner.</span>
@@ -600,7 +621,8 @@ export function GroupPage() {
           ) : (
             <div className="form-actions">
               <Button
-                variant="danger"
+                type="button"
+                variant="destructive"
                 disabled={busy === 'leave'}
                 aria-busy={busy === 'leave'}
                 onClick={() => void leaveGroup()}

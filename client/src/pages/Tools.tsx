@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
+import { WARN_ALERT_CLASS } from '../lib/ui.ts';
 
 const TOOLS: Array<{ name: string; body: string }> = [
   {
@@ -50,8 +51,8 @@ export function ToolsPage() {
         </p>
       </header>
 
-      <Alert variant="warn">
-        <span className="callout-title">Coding tool connections are not available yet.</span>
+      <Alert className={WARN_ALERT_CLASS}>
+        <span className="block font-semibold">Coding tool connections are not available yet.</span>
         Routing calls requires a provider connection verified for allowance sharing and usage accounting. No launch
         provider has verified that yet, so this build does not issue gateway credentials or offer setup steps that
         would fail. Nothing here is simulated.
@@ -71,7 +72,7 @@ export function ToolsPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-3">
                   <h3 className="ledger-row__title">{tool.name}</h3>
-                  <Badge variant="neutral">Not available yet</Badge>
+                  <Badge variant="secondary">Not available yet</Badge>
                 </div>
                 <p className="ledger-row__body mt-1">{tool.body}</p>
               </div>
@@ -95,19 +96,19 @@ export function ToolsPage() {
             <div className="ledger-row" key={tier.name}>
               <div className="flex flex-wrap items-center gap-3">
                 <h3 className="ledger-row__title">{tier.name}</h3>
-                <Badge variant="neutral">Not offered yet</Badge>
+                <Badge variant="secondary">Not offered yet</Badge>
               </div>
               <dl className="form-grid form-grid--3 mt-2 small">
                 <div>
-                  <dt className="field-label">Speed</dt>
+                  <dt className="text-sm font-medium">Speed</dt>
                   <dd className="m-0 muted">{tier.speed}</dd>
                 </div>
                 <div>
-                  <dt className="field-label">Reasoning depth</dt>
+                  <dt className="text-sm font-medium">Reasoning depth</dt>
                   <dd className="m-0 muted">{tier.reasoning}</dd>
                 </div>
                 <div>
-                  <dt className="field-label">Capabilities</dt>
+                  <dt className="text-sm font-medium">Capabilities</dt>
                   <dd className="m-0 muted">{tier.capabilities}</dd>
                 </div>
               </dl>
@@ -128,7 +129,7 @@ export function ToolsPage() {
           <Button asChild>
             <Link to="/app/providers">Manage provider connections</Link>
           </Button>
-          <Button asChild variant="secondary">
+          <Button asChild variant="outline">
             <Link to="/app">Back to your ledger</Link>
           </Button>
         </div>

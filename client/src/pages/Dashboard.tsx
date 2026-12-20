@@ -4,10 +4,11 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
+import { WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type {
   ConnectionView,
   GroupDetail,
@@ -26,13 +27,21 @@ interface DashboardData {
   unreadCount: number;
 }
 
-const STATUS_VARIANT: Record<RequestSummary['status'], 'warn' | 'accent' | 'danger' | 'neutral'> = {
-  pending: 'warn',
-  approved: 'accent',
-  declined: 'danger',
-  canceled: 'neutral',
-  expired: 'neutral',
+type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
+
+const STATUS_BADGE: Record<RequestSummary['status'], BadgeStyle> = {
+  pending: { variant: 'outline', className: WARN_BADGE_CLASS },
+  approved: { variant: 'default' },
+  declined: { variant: 'destructive' },
+  canceled: { variant: 'secondary' },
+  expired: { variant: 'secondary' },
 };
+
+function capabilityBadge(label: string): BadgeStyle {
+  if (label === 'Usage tracking only') return { variant: 'default' };
+  if (label === 'Neither yet') return { variant: 'secondary' };
+  return { variant: 'outline', className: WARN_BADGE_CLASS };
+}
 
 function usageSummary(connection: ConnectionView): { label: string; figure: string; detail: string } {
   const usage = connection.usage;
@@ -168,11 +177,11 @@ export function DashboardPage() {
   if (loadError || !data) {
     return (
       <div className="pt-10">
-        <Alert variant="danger" role="alert">
+        <Alert variant="destructive" role="alert">
           {loadError ?? 'Could not load your ledger.'}
         </Alert>
         <div className="btn-row mt-6">
-          <Button variant="secondary" onClick={() => void load()}>
+          <Button type="button" variant="outline" onClick={() => void load()}>
             Try again
           </Button>
         </div>
@@ -199,15 +208,15 @@ export function DashboardPage() {
         </p>
       </header>
 
-      <Alert variant="warn">
-        <span className="callout-title">Sharing is off for now.</span>
+      <Alert className={WARN_ALERT_CLASS} role="status">
+        <span className="block font-semibold">Sharing is off for now.</span>
         No launch provider has verified that allowance sharing between accounts is allowed. Requests are refused with
         the reason, no balances change, and Family Gateway never falls back to spending a provider key without consent.{' '}
         <Link to="/app/providers">See what each connection supports</Link>.
       </Alert>
 
       {actionError ? (
-        <Alert variant="danger" className="mt-6" role="alert">
+        <Alert variant="destructive" className="mt-6" role="alert">
           {actionError}
         </Alert>
       ) : null}
@@ -227,7 +236,8 @@ export function DashboardPage() {
 
         <form className="form-panel" onSubmit={createGroup} noValidate>
           <div className="form-grid form-grid--2 items-end">
-            <Field label="New group name" htmlFor="group-name" hint="2 to 60 characters. You become the owner.">
+            <Field>
+              <FieldLabel htmlFor="group-name">New group name</FieldLabel>
               <Input
                 id="group-name"
                 name="group"
@@ -236,7 +246,11 @@ export function DashboardPage() {
                 maxLength={60}
                 placeholder="Lovelace House"
                 required
+                aria-describedby="group-name-hint"
               />
+              <FieldDescription id="group-name-hint">
+                2 to 60 characters. You become the owner.
+              </FieldDescription>
             </Field>
             <div className="form-actions">
               <Button type="submit" disabled={creatingGroup} aria-busy={creatingGroup}>
@@ -261,7 +275,7 @@ export function DashboardPage() {
                     {group.memberCount === 1 ? 'member' : 'members'}
                   </p>
                 </div>
-                <Button asChild variant="secondary" size="small">
+                <Button asChild variant="outline" size="sm">
                   <Link to={`/app/groups/${group.id}`}>Open group</Link>
                 </Button>
               </div>
@@ -302,8 +316,9 @@ export function DashboardPage() {
                   </div>
                   <div className="btn-row">
                     <Button
-                      variant="danger"
-                      size="small"
+                      type="button"
+                      variant="destructive"
+                      size="sm"
                       disabled={busyId === request.id}
                       aria-busy={busyId === request.id}
                       onClick={() => void decideRequest(request, 'decline')}
@@ -334,8 +349,9 @@ export function DashboardPage() {
                   </div>
                   <div className="btn-row">
                     <Button
-                      variant="secondary"
-                      size="small"
+                      type="button"
+                      variant="outline"
+                      size="sm"
                       disabled={busyId === request.id}
                       aria-busy={busyId === request.id}
                       onClick={() => void decideRequest(request, 'cancel')}
@@ -362,7 +378,7 @@ export function DashboardPage() {
                   <h3 className="ledger-row__title">
                     {request.requesterName} → {request.recipientName}: {request.percent}% of {request.providerName}
                   </h3>
-                  <Badge variant={STATUS_VARIANT[request.status]}>{request.status}</Badge>
+                  <Badge {...STATUS_BADGE[request.status]}>{request.status}</Badge>
                 </div>
                 <p className="ledger-row__meta">
                   Requested {formatUsd(request.requestedUnits)} of {formatUsd(request.totalAllowanceUnits)} · Window
@@ -395,7 +411,7 @@ export function DashboardPage() {
               and any limit set by Family Gateway would be labelled a gateway limit.
             </p>
           </div>
-          <Button asChild variant="secondary" size="small">
+          <Button asChild variant="outline" size="sm">
             <Link to="/app/providers">Manage providers</Link>
           </Button>
         </div>
@@ -415,17 +431,7 @@ export function DashboardPage() {
                     <h3 className="ledger-row__title">
                       {connection.providerName} · {connection.label}
                     </h3>
-                    <Badge
-                      variant={
-                        connection.capabilityLabel === 'Usage tracking only'
-                          ? 'accent'
-                          : connection.capabilityLabel === 'Neither yet'
-                            ? 'neutral'
-                            : 'warn'
-                      }
-                    >
-                      {connection.capabilityLabel}
-                    </Badge>
+                    <Badge {...capabilityBadge(connection.capabilityLabel)}>{connection.capabilityLabel}</Badge>
                   </div>
                   <p className="ledger-row__meta">
                     Key {connection.credentialHint} · Sharing {connection.sharing.capability === 'supported' ? 'supported' : 'not available'}
@@ -450,7 +456,7 @@ export function DashboardPage() {
             <h2 className="section-title" id="notifications-title">
               Notifications{' '}
               {data.unreadCount > 0 ? (
-                <Badge variant="accent" className="align-middle">
+                <Badge variant="default" className="align-middle">
                   {data.unreadCount} unread
                 </Badge>
               ) : null}
@@ -462,8 +468,9 @@ export function DashboardPage() {
           </div>
           {data.unreadCount > 0 ? (
             <Button
-              variant="secondary"
-              size="small"
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={() => void markAllRead()}
               disabled={busyId === 'all'}
               aria-busy={busyId === 'all'}
@@ -491,19 +498,20 @@ export function DashboardPage() {
                 <p className="notice-body">{notification.body}</p>
                 <div className="flex flex-wrap items-center gap-4">
                   {notification.link ? (
-                    <Link className="link-action" to={notification.link}>
-                      Open
-                    </Link>
+                    <Button asChild variant="link" className="h-auto justify-start px-0">
+                      <Link to={notification.link}>Open</Link>
+                    </Button>
                   ) : null}
                   {!notification.readAt ? (
-                    <button
+                    <Button
                       type="button"
-                      className="link-action"
+                      variant="link"
+                      className="h-auto px-0"
                       onClick={() => void markNotificationRead(notification.id)}
                       disabled={busyId === notification.id}
                     >
                       {busyId === notification.id ? 'Saving…' : 'Mark read'}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               </li>

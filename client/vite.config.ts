@@ -5,6 +5,11 @@ import { resolve } from 'node:path';
 
 export default defineConfig({
   root: resolve(import.meta.dirname, '.'),
+  resolve: {
+    alias: {
+      '@': resolve(import.meta.dirname, 'src'),
+    },
+  },
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,

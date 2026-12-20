@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import * as React from 'react';
+import { Button } from './ui/button.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { SessionResponse } from '../lib/types.ts';
 
@@ -41,13 +42,13 @@ export function SiteHeader() {
         </nav>
         <div className="nav-actions">
           {authenticated ? (
-            <Link className="btn btn--secondary btn--small" to="/app">
-              Open dashboard
-            </Link>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/app">Open dashboard</Link>
+            </Button>
           ) : (
-            <Link className="btn btn--primary btn--small" to="/signin">
-              Sign in
-            </Link>
+            <Button asChild size="sm">
+              <Link to="/signin">Sign in</Link>
+            </Button>
           )}
         </div>
       </div>
@@ -172,9 +173,9 @@ export function AppLayout() {
             <span className="small muted" data-testid="nav-user">
               {session.user.name}
             </span>
-            <button type="button" className="btn btn--secondary btn--small" onClick={handleSignOut} disabled={signingOut}>
+            <Button type="button" variant="outline" size="sm" onClick={handleSignOut} disabled={signingOut}>
               {signingOut ? 'Signing out…' : 'Sign out'}
-            </button>
+            </Button>
           </div>
         </div>
       </header>

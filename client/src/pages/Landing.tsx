@@ -3,13 +3,17 @@ import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { useSession } from '../lib/session.tsx';
+import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+
+type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 
 interface ProviderLedgerRow {
   name: string;
   sharing: string;
-  sharingVariant: 'warn' | 'danger' | 'accent';
+  sharingVariant: BadgeVariant;
+  sharingClass?: string;
   tracking: string;
-  trackingVariant: 'accent' | 'warn' | 'neutral';
+  trackingVariant: BadgeVariant;
   paragraphs: string[];
   docsUrl: string;
 }
@@ -18,9 +22,9 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
   {
     name: 'Anthropic',
     sharing: 'Sharing not supported',
-    sharingVariant: 'danger',
+    sharingVariant: 'destructive',
     tracking: 'Usage tracking not available yet',
-    trackingVariant: 'neutral',
+    trackingVariant: 'secondary',
     paragraphs: [
       'Claude Pro and Max subscriptions cannot be shared between accounts, and Anthropic does not offer delegated usage from one account to another. Family Gateway never pools subscription logins.',
       'You can verify an Anthropic API key and keep it encrypted at rest. Family Gateway does not read Anthropic usage or limits yet, so nothing is presented as a balance.',
@@ -30,9 +34,9 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
   {
     name: 'OpenAI',
     sharing: 'Sharing not supported',
-    sharingVariant: 'danger',
+    sharingVariant: 'destructive',
     tracking: 'Usage tracking not available yet',
-    trackingVariant: 'neutral',
+    trackingVariant: 'secondary',
     paragraphs: [
       'ChatGPT subscriptions cannot be shared between accounts, and OpenAI does not offer delegated usage between accounts. Family Gateway never pools subscription logins.',
       'You can verify an OpenAI API key and keep it encrypted at rest. Family Gateway does not read OpenAI usage or limits yet, so nothing is presented as a balance.',
@@ -42,52 +46,55 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
   {
     name: 'OpenRouter',
     sharing: 'Sharing not verified',
-    sharingVariant: 'warn',
+    sharingVariant: 'outline',
+    sharingClass: WARN_BADGE_CLASS,
     tracking: 'Usage tracking only',
-    trackingVariant: 'accent',
+    trackingVariant: 'default',
     paragraphs: [
       'OpenRouter has not been verified as allowing one member’s allowance to be transferred to another member, so sharing stays off. Family Gateway will not spend from a connected key on anyone else’s behalf.',
-      'Family Gateway reads spend and any key limit from OpenRouter’s own key endpoint. When OpenRouter reports a key limit, it is shown with the provider reset time. When it reports no limit, spend to date is shown and the remaining balance stays unknown.',
+      'Family Gateway reads spend and any key limit from OpenRouter’s own key endpoint. When OpenRouter reports a key limit, it is shown with a reset time estimated from the key’s reset cadence and labelled as an estimate. Missing spend stays unknown instead of becoming zero, and when OpenRouter reports no limit, the remaining balance stays unknown.',
     ],
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
   },
 ];
 
-const TODAY_ROWS: Array<{ title: string; status: string; variant: 'accent' | 'warn' | 'neutral' | 'danger'; body: string }> = [
+const TODAY_ROWS: Array<{ title: string; status: string; variant: BadgeVariant; className?: string; body: string }> = [
   {
     title: 'Sign in with Google',
     status: 'Available',
-    variant: 'accent',
+    variant: 'default',
     body: 'OpenID Connect with only the openid, email, and profile scopes. First sign-in creates an account; later sign-ins with the same Google account return to it. Signing out ends only the Family Gateway session.',
   },
   {
     title: 'Private groups and invitations',
     status: 'Available',
-    variant: 'accent',
-    body: 'Create a private group, invite people by email, revoke unused invitations, remove members, and leave a group. Non-members cannot see a group or its requests, and removed members lose access immediately.',
+    variant: 'default',
+    body: 'Create a private group, invite people by email, revoke unused invitations, remove members, and leave a group. Non-members cannot see a group or its requests, and removed members lose access immediately. Only current members who sent or received a request can see it.',
   },
   {
     title: 'Provider connections',
     status: 'Partial',
-    variant: 'warn',
-    body: 'Anthropic, OpenAI, and OpenRouter API keys are verified against the provider, encrypted at rest, and can be disconnected or refreshed at any time.',
+    variant: 'outline',
+    className: WARN_BADGE_CLASS,
+    body: 'Anthropic, OpenAI, and OpenRouter API keys are verified against the provider, encrypted at rest, and can be disconnected at any time. Disconnecting deletes the stored credential. OpenRouter connections can be refreshed to update their usage snapshot.',
   },
   {
     title: 'Usage tracking',
     status: 'OpenRouter only',
-    variant: 'warn',
-    body: 'OpenRouter spend and limits are read from the provider. Anthropic and OpenAI show neither a limit nor a balance yet, and unknown limits are never shown as a confirmed amount.',
+    variant: 'outline',
+    className: WARN_BADGE_CLASS,
+    body: 'OpenRouter spend and limits are read from the provider when reported. Missing spend or limits stay unknown, estimated reset times are labelled as estimates, and Anthropic and OpenAI show neither a limit nor a balance yet.',
   },
   {
     title: 'Allowance requests and sharing',
     status: 'Gated',
-    variant: 'danger',
+    variant: 'destructive',
     body: 'Requesting or approving another member’s allowance is blocked. No launch provider has verified that sharing allowance between accounts is allowed, so the server refuses requests with an explanation and changes no balances.',
   },
   {
     title: 'Coding tool connections',
     status: 'Not yet',
-    variant: 'neutral',
+    variant: 'secondary',
     body: 'Gateway credentials for T3Code, OpenCode, and Pi depend on routed calls. They stay off until a provider is verified for sharing, so no setup steps are offered that would not work.',
   },
 ];
@@ -102,9 +109,9 @@ export function LandingPage() {
         <div className="container">
           <h1 className="hero-title">Share the AI usage you don’t need.</h1>
           <p className="hero-lede">
-            Family Gateway is a private ledger for your household or group. Ask another member for part of their AI
-            allowance, approve what you can spare, and see which provider limits are real. Nothing moves until both
-            sides agree — and nothing moves at all unless the provider allows it.
+            Family Gateway is a private ledger for your household or group. Create a private group, see which provider
+            limits are real, and prepare allowance requests that stay blocked until a provider allows sharing. Nothing
+            moves until both sides agree — and nothing moves at all unless the provider allows it.
           </p>
           <div className="hero-actions">
             {authenticated ? (
@@ -116,12 +123,14 @@ export function LandingPage() {
                 <Link to="/signin">Sign in to start a group</Link>
               </Button>
             )}
-            <a className="btn btn--secondary" href="#provider-status">
-              Read the provider ledger
-            </a>
+            <Button asChild variant="outline">
+              <a href="#provider-status">Read the provider ledger</a>
+            </Button>
           </div>
           <div className="hero-foot">
-            <Badge variant="warn">Sharing is gated</Badge>
+            <Badge variant="outline" className={WARN_BADGE_CLASS}>
+              Sharing is gated
+            </Badge>
             <span>No launch provider has verified allowance sharing between accounts yet.</span>
           </div>
         </div>
@@ -142,20 +151,20 @@ export function LandingPage() {
               <p>
                 Usage moves in weekly windows, Monday 00:00 UTC to the next Monday 00:00 UTC. Unused shared allowance
                 never carries into a new window. If the recipient’s provider resets sooner than the window ends, that
-                provider limit still applies to the share.
+                provider limit will still apply to the share.
               </p>
               <p>
-                <strong>One provider, one window.</strong> A share can only be spent on the provider and window named on
-                the request. It stops for new calls if either member leaves the group or the underlying provider
-                connection is disconnected.
+                <strong>One provider, one window.</strong> Once sharing is enabled, a share will only be spendable on the
+                provider and window named on the request. It will stop for new calls if either member leaves the group
+                or the underlying provider connection is disconnected.
               </p>
               <p>
                 <strong>No pooling, no subscription sharing.</strong> Family Gateway does not combine provider accounts
                 or treat a consumer subscription as transferable. Every shared amount has to rest on an allowance the
                 provider actually permits.
               </p>
-              <Alert variant="warn" className="mt-6">
-                <span className="callout-title">Sharing is not switched on.</span>
+              <Alert className={WARN_ALERT_CLASS} role="status">
+                <span className="block font-semibold">Sharing is not switched on.</span>
                 No launch provider — Anthropic, OpenAI, or OpenRouter — has confirmed that transferring allowance between
                 accounts is allowed. Requests sent today are refused with the reason, both balances stay unchanged, and
                 no provider limit is raised.
@@ -167,8 +176,8 @@ export function LandingPage() {
                   <h3>Ask for a percentage</h3>
                   <p>
                     Pick a group member, a provider they have connected, and a percentage of their total allowance for
-                    the current window. Before anything is sent, you see the provider, the calculated amount, and the
-                    reset time.
+                    the current window. Before you send, the form shows the provider, recipient, percentage, and window
+                    reset. The server refuses the request with the reason while sharing is gated.
                   </p>
                 </div>
               </li>
@@ -176,8 +185,8 @@ export function LandingPage() {
                 <div>
                   <h3>The recipient decides</h3>
                   <p>
-                    Only the recipient can approve or decline. Before approving they see how much allowance they keep.
-                    Until then, neither balance changes.
+                    When sharing is enabled, only the recipient can approve or decline, and they see how much allowance
+                    they keep. Until then, neither balance changes. While sharing is gated, no request is recorded.
                   </p>
                 </div>
               </li>
@@ -220,22 +229,25 @@ export function LandingPage() {
               <article className="provider-entry" key={provider.name}>
                 <div className="provider-entry__head">
                   <h3 className="provider-entry__name">{provider.name}</h3>
-                  <Badge variant={provider.sharingVariant}>{provider.sharing}</Badge>
+                  <Badge variant={provider.sharingVariant} className={provider.sharingClass}>
+                    {provider.sharing}
+                  </Badge>
                   <Badge variant={provider.trackingVariant}>{provider.tracking}</Badge>
                 </div>
                 {provider.paragraphs.map((paragraph) => (
                   <p key={paragraph}>{paragraph}</p>
                 ))}
                 <p>
-                  <a
-                    className="link-action"
-                    href={provider.docsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`${provider.name} API documentation (opens in a new tab)`}
-                  >
-                    Read {provider.name} docs
-                  </a>
+                  <Button asChild variant="link" className="h-auto justify-start px-0">
+                    <a
+                      href={provider.docsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`${provider.name} API documentation (opens in a new tab)`}
+                    >
+                      Read {provider.name} docs
+                    </a>
+                  </Button>
                 </p>
               </article>
             ))}
@@ -257,7 +269,9 @@ export function LandingPage() {
               <div className="ledger-row" key={row.title}>
                 <div className="flex flex-wrap items-center gap-3">
                   <h3 className="ledger-row__title">{row.title}</h3>
-                  <Badge variant={row.variant}>{row.status}</Badge>
+                  <Badge variant={row.variant} className={row.className}>
+                    {row.status}
+                  </Badge>
                 </div>
                 <p className="ledger-row__body">{row.body}</p>
               </div>
@@ -282,16 +296,17 @@ export function LandingPage() {
                 the content of your work. One member never sees another member’s prompts, responses, or unrelated usage.
               </p>
               <p>
-                <strong>Decisions are recorded.</strong> Every request stores who approved, declined, or canceled it and
-                when. Pending requests expire when their usage window ends, and only current group members can read them.
+                <strong>Decisions are recorded.</strong> Every stored request records who declined or canceled it and
+                when. Pending requests expire when their usage window ends, and only current group members who sent or
+                received a request can read it.
               </p>
             </div>
             <div>
-              <div className="callout callout--accent">
-                <span className="callout-title">Start where the ground is solid.</span>
+              <Alert className={ACCENT_ALERT_CLASS} role="status">
+                <span className="block font-semibold">Start where the ground is solid.</span>
                 Sign in with Google, create a private group, invite someone you trust, and connect a provider to see what
                 usage can honestly be tracked. Sharing turns on only after a provider verifies it.
-              </div>
+              </Alert>
               <div className="btn-row mt-6">
                 {authenticated ? (
                   <Button asChild>
@@ -302,7 +317,7 @@ export function LandingPage() {
                     <Link to="/signin">Sign in</Link>
                   </Button>
                 )}
-                <Button asChild variant="secondary">
+                <Button asChild variant="outline">
                   <Link to="/#provider-status">Compare providers</Link>
                 </Button>
               </div>

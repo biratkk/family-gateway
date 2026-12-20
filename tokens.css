@@ -110,4 +110,26 @@
   --measure-narrow: 46ch;
   --container: 1120px;
   --tap: 44px;
+
+  /* shadcn/ui semantic theme mapped to the Garden Ledger palette. */
+  --background: var(--color-paper);
+  --foreground: var(--color-ink);
+  --card: var(--color-paper);
+  --card-foreground: var(--color-ink);
+  --popover: var(--color-paper);
+  --popover-foreground: var(--color-ink);
+  --primary: var(--color-accent);
+  --primary-foreground: var(--color-accent-ink);
+  --secondary: var(--color-paper-2);
+  --secondary-foreground: var(--color-ink);
+  --muted: var(--color-paper-2);
+  --muted-foreground: var(--color-ink-3);
+  --accent: var(--color-accent-soft);
+  --accent-foreground: var(--color-accent-strong);
+  --destructive: var(--color-danger);
+  --border: var(--color-rule-2);
+  --input: var(--color-rule-2);
+  --ring: var(--color-focus);
+  --warn: var(--color-warn);
+  --warn-soft: var(--color-warn-soft);
 }

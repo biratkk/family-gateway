@@ -26,11 +26,11 @@ function ProtectedLayout() {
   if (error && !session) {
     return (
       <div className="container pt-10">
-        <Alert variant="danger" role="alert">
+        <Alert variant="destructive" role="alert">
           {error}
         </Alert>
         <div className="btn-row mt-6">
-          <Button variant="secondary" onClick={() => void refresh()}>
+          <Button variant="outline" type="button" onClick={() => void refresh()}>
             Try again
           </Button>
           <Button asChild variant="ghost">

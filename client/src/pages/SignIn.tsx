@@ -2,8 +2,9 @@ import * as React from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert } from '../components/ui/alert.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field } from '../components/ui/field.tsx';
+import { Field, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
+import { WARN_ALERT_CLASS } from '../lib/ui.ts';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
 
@@ -54,7 +55,7 @@ export function SignInPage() {
             <Button asChild>
               <Link to={returnTo}>Continue</Link>
             </Button>
-            <Button asChild variant="secondary">
+            <Button asChild variant="outline">
               <Link to="/">Back to overview</Link>
             </Button>
           </div>
@@ -100,7 +101,7 @@ export function SignInPage() {
         </p>
 
         {errorCode ? (
-          <Alert variant="danger" className="mt-6" role="alert">
+          <Alert variant="destructive" className="mt-6" role="alert">
             {ERROR_COPY[errorCode] ?? ERROR_COPY.provider}
           </Alert>
         ) : null}
@@ -113,9 +114,9 @@ export function SignInPage() {
                 You’ll be sent to Google, then returned to Family Gateway
                 {returnTo === '/app' ? ' dashboard' : ' to finish what you started'}.
               </p>
-              <a className="btn btn--primary" href={`/auth/google?returnTo=${encodeURIComponent(returnTo)}`}>
-                Continue with Google
-              </a>
+              <Button asChild>
+                <a href={`/auth/google?returnTo=${encodeURIComponent(returnTo)}`}>Continue with Google</a>
+              </Button>
             </>
           ) : (
             <>
@@ -123,9 +124,9 @@ export function SignInPage() {
                 Google sign-in is not configured on this server. An operator needs to set OIDC_CLIENT_ID,
                 OIDC_CLIENT_SECRET, and OIDC_ISSUER (or OIDC_DISCOVERY_URL).
               </p>
-              <button type="button" className="btn btn--primary" disabled>
+              <Button type="button" disabled>
                 Continue with Google
-              </button>
+              </Button>
             </>
           )}
           <p className="xs muted">
@@ -138,17 +139,18 @@ export function SignInPage() {
           <>
             <div className="auth-divider">Local development only</div>
             <form className="form-panel" onSubmit={handleDevSignIn} noValidate>
-              <Alert variant="warn">
-                <span className="callout-title">Development sign-in is enabled.</span>
+              <Alert className={WARN_ALERT_CLASS}>
+                <span className="block font-semibold">Development sign-in is enabled.</span>
                 This bypasses Google and is only for local development and tests. Never enable AUTH_DEV_MODE in
                 production.
               </Alert>
               {devError ? (
-                <Alert variant="danger" role="alert">
+                <Alert variant="destructive" role="alert">
                   {devError}
                 </Alert>
               ) : null}
-              <Field label="Email address" htmlFor="dev-email">
+              <Field>
+                <FieldLabel htmlFor="dev-email">Email address</FieldLabel>
                 <Input
                   id="dev-email"
                   name="email"
@@ -159,10 +161,10 @@ export function SignInPage() {
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   required
-                  aria-describedby={devError ? undefined : 'dev-email-hint'}
                 />
               </Field>
-              <Field label="Display name (optional)" htmlFor="dev-name">
+              <Field>
+                <FieldLabel htmlFor="dev-name">Display name (optional)</FieldLabel>
                 <Input
                   id="dev-name"
                   name="name"
@@ -175,7 +177,7 @@ export function SignInPage() {
                 />
               </Field>
               <div className="form-actions">
-                <Button type="submit" variant="secondary" disabled={submitting} aria-busy={submitting}>
+                <Button type="submit" variant="outline" disabled={submitting} aria-busy={submitting}>
                   {submitting ? 'Signing in…' : 'Sign in for development'}
                 </Button>
               </div>
