@@ -173,6 +173,15 @@ function cancelPendingRequests(db: Db, groupId: string, userId: string, actorId:
   return Number(releaseMemberCommitments(db, groupId, userId, now).canceledRequests);
 }
 
+function detachGroupLinks(db: Db, groupId: string, userId?: string): void {
+  const link = `/app/groups/${groupId}`;
+  if (userId) {
+    db.prepare('UPDATE notifications SET link = NULL WHERE user_id = ? AND link = ?').run(userId, link);
+    return;
+  }
+  db.prepare('UPDATE notifications SET link = NULL WHERE link = ?').run(link);
+}
+
 export function removeMember(
   db: Db,
   groupId: string,
@@ -193,6 +202,7 @@ export function removeMember(
     const target = db.prepare('SELECT name FROM users WHERE id = ?').get(targetUserId) as { name: string };
     const revoked = releaseMemberCommitments(db, groupId, targetUserId, now);
     db.prepare('DELETE FROM memberships WHERE group_id = ? AND user_id = ?').run(groupId, targetUserId);
+    detachGroupLinks(db, groupId, targetUserId);
     recordAudit(db, {
       groupId,
       actorId,
@@ -238,11 +248,13 @@ export function leaveGroup(
         );
       }
       db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
+      detachGroupLinks(db, groupId);
       return { left: true as const, groupDeleted: true, revokedShares: 0, canceledRequests: 0 };
     }
     const revoked = releaseMemberCommitments(db, groupId, userId, now);
     cancelPendingRequests(db, groupId, userId, userId, now);
     db.prepare('DELETE FROM memberships WHERE group_id = ? AND user_id = ?').run(groupId, userId);
+    detachGroupLinks(db, groupId, userId);
     recordAudit(db, {
       groupId,
       actorId: userId,

@@ -275,9 +275,16 @@ test('owner can remove a member and the removed member immediately loses access'
   const afterRemoval = await grace.request({ method: 'GET', url: `/api/groups/${group.id}` });
   assert.equal(afterRemoval.statusCode, 404);
   const graceNotifications = (await grace.request({ method: 'GET', url: '/api/notifications' })).json() as {
-    notifications: Array<{ kind: string }>;
+    notifications: Array<{ kind: string; link: string | null }>;
   };
-  assert.ok(graceNotifications.notifications.some((n) => n.kind === 'group.removed'));
+  assert.ok(graceNotifications.notifications.some((n) => n.kind === 'group.removed' && n.link === null));
+  for (const notification of graceNotifications.notifications) {
+    assert.equal(
+      notification.link?.includes(group.id) ?? false,
+      false,
+      'removed members keep no notification links into a group they can no longer open',
+    );
+  }
 
   const graceSelfLeave = await grace.request({ method: 'POST', url: `/api/groups/${group.id}/leave`, csrf: true });
   assert.equal(graceSelfLeave.statusCode, 404);
