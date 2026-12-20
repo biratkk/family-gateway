@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
 import { startMockOidcProvider, type MockOidcProvider } from '../helpers/mock-oidc.ts';
 import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.ts';
@@ -37,14 +37,18 @@ after(async () => {
   await upstream?.close();
 });
 
-function collectPageErrors(page: Page, label: string): string[] {
+function collectPageErrors(
+  page: Page,
+  label: string,
+  options: { allowNetErrors?: () => boolean } = {},
+): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
     const text = message.text();
     if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(text)) return;
-    if (/^Failed to load resource: net::ERR_/.test(text)) return;
+    if (/^Failed to load resource: net::ERR_/.test(text) && options.allowNetErrors?.()) return;
     errors.push(`${label} console: ${text}`);
   });
   return errors;
@@ -54,6 +58,41 @@ async function newPage(width = 1280): Promise<{ context: BrowserContext; page: P
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   const page = await context.newPage();
   return { context, page };
+}
+
+interface HeldProvidersList {
+  captured: Promise<void>;
+  release(): void;
+  stop(): Promise<void>;
+}
+
+async function holdNextProvidersList(page: Page): Promise<HeldProvidersList> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let markCaptured!: () => void;
+  const captured = new Promise<void>((resolve) => {
+    markCaptured = resolve;
+  });
+  let intercepted = false;
+  const handler = async (route: Route) => {
+    if (route.request().method() !== 'GET' || intercepted) {
+      await route.continue();
+      return;
+    }
+    intercepted = true;
+    const response = await route.fetch();
+    markCaptured();
+    await gate;
+    await route.fulfill({ response });
+  };
+  await page.route('**/api/providers', handler);
+  return {
+    captured,
+    release,
+    stop: () => page.unroute('**/api/providers', handler),
+  };
 }
 
 async function waitForCondition(check: () => Promise<boolean>, message: string, timeoutMs = 10_000): Promise<void> {
@@ -865,7 +904,8 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
     body: { data: { label: 'Dash key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
   });
   const { context, page } = await newPage();
-  const errors = collectPageErrors(page, 'dashboard-refresh');
+  let allowNetErrors = false;
+  const errors = collectPageErrors(page, 'dashboard-refresh', { allowNetErrors: () => allowNetErrors });
   await devSignIn(page, { email: 'dash.providers@example.test', name: 'Dash Provider' });
   await page.goto(`${server.baseUrl}/app/providers`);
   await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
@@ -973,21 +1013,26 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
   assert.equal(refreshedMissingText.includes('$0.00 used'), false, 'refreshed unknown spend is never shown as zero');
   assert.equal(refreshedMissingText.includes('$0.00 remaining'), false);
 
+  allowNetErrors = true;
   await context.setOffline(true);
-  await dashCard.getByRole('button', { name: 'Refresh Dash key' }).click();
-  const offlineAlert = page
-    .getByRole('alert')
-    .filter({ hasText: /Could not refresh Dash key\. The last verified snapshot was kept\./ });
-  await offlineAlert.waitFor({ state: 'visible' });
-  assert.match(await offlineAlert.innerText(), /Could not reach Family Gateway/);
-  const offlineText = await dashCard.innerText();
-  assert.ok(offlineText.includes('$4.00 remaining'), 'offline refresh keeps last verified remaining balance visible');
-  assert.ok(offlineText.includes('$6.00 used of $10.00'), 'offline refresh keeps last verified spend visible');
-  await context.setOffline(false);
+  try {
+    await dashCard.getByRole('button', { name: 'Refresh Dash key' }).click();
+    const offlineAlert = page
+      .getByRole('alert')
+      .filter({ hasText: /Could not refresh Dash key\. The last verified snapshot was kept\./ });
+    await offlineAlert.waitFor({ state: 'visible' });
+    assert.match(await offlineAlert.innerText(), /Could not reach Family Gateway/);
+    const offlineText = await dashCard.innerText();
+    assert.ok(offlineText.includes('$4.00 remaining'), 'offline refresh keeps last verified remaining balance visible');
+    assert.ok(offlineText.includes('$6.00 used of $10.00'), 'offline refresh keeps last verified spend visible');
+  } finally {
+    await context.setOffline(false);
+  }
   await waitForCondition(
     async () => !(await dashCard.getByRole('button', { name: 'Refresh Dash key' }).isDisabled()),
     'offline refresh button should return to idle',
   );
+  allowNetErrors = false;
 
   let releaseDashKey!: (reply: { status: number; body: unknown }) => void;
   let releaseDashMissing!: (reply: { status: number; body: unknown }) => void;
@@ -1053,6 +1098,115 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
   assert.equal(await dashRefreshButton.isDisabled(), false);
   assert.ok((await missingCard.innerText()).includes('$22.00 remaining'), 'the first card keeps its refreshed figures');
   assert.ok((await dashCard.innerText()).includes('$10.00 used of $12.00'));
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('stale list loads do not replace newer refreshed figures on dashboard or providers', async () => {
+  const staleKey = 'sk-or-v1-stale-load-key-2468';
+  const triggerKey = 'sk-or-v1-trigger-connect-key-1357';
+  const staleReply = (remaining: number, used: number, limit: number, cadence: string) => ({
+    status: 200,
+    body: {
+      data: {
+        label: 'Stale key',
+        limit,
+        limit_remaining: remaining,
+        usage: used,
+        limit_reset: cadence,
+      },
+    },
+  });
+  upstream.openRouter = (request) => {
+    if (request.authorization?.includes('trigger-key')) {
+      return {
+        status: 200,
+        body: { data: { label: 'Trigger key', limit: 50, limit_remaining: 45, usage: 5, limit_reset: 'weekly' } },
+      };
+    }
+    return staleReply(15, 5, 20, 'weekly');
+  };
+
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'stale-load');
+  await devSignIn(page, { email: 'stale.load@example.test', name: 'Stale Load' });
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Stale key');
+  await page.locator('#connect-key').fill(staleKey);
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  const providerStaleCard = page.locator('article.ledger-row').filter({ hasText: 'Stale key' });
+  await providerStaleCard.waitFor({ state: 'visible' });
+  assert.match(await providerStaleCard.innerText(), /Remaining: \$15\.00/);
+
+  withDatabase((db) => {
+    const user = db.prepare('SELECT id FROM users WHERE email = ?').get('stale.load@example.test') as { id: string };
+    db.prepare(
+      `INSERT INTO notifications (id, user_id, kind, title, body, link, created_at)
+       VALUES ('ntf_e2e_stale_load', ?, 'test', 'Stale list load trigger', 'Mark me read.', NULL, ?)`,
+    ).run(user.id, new Date().toISOString());
+  });
+
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: /Your ledger, Stale\./ }).waitFor({ state: 'visible' });
+  const allowances = page.locator('section[aria-labelledby="allowances-title"]');
+  const dashboardCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Stale key' });
+  await dashboardCard.waitFor({ state: 'visible' });
+  assert.ok((await dashboardCard.innerText()).includes('$15.00 remaining'));
+
+  const dashboardHold = await holdNextProvidersList(page);
+  await page.getByRole('button', { name: 'Mark read' }).click();
+  await dashboardHold.captured;
+
+  upstream.openRouter = () => staleReply(4, 6, 10, 'daily');
+  await dashboardCard.getByRole('button', { name: 'Refresh Stale key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Stale key\./ }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => (await dashboardCard.innerText()).includes('$4.00 remaining'),
+    'dashboard refresh should apply before the held list load returns',
+  );
+
+  dashboardHold.release();
+  await waitForCondition(
+    async () => (await page.getByRole('button', { name: 'Mark read' }).count()) === 0,
+    'the held dashboard list load should finish',
+  );
+  await dashboardHold.stop();
+  const dashboardTextAfterLoad = await dashboardCard.innerText();
+  assert.ok(dashboardTextAfterLoad.includes('$4.00 remaining'), 'stale dashboard load keeps refreshed remaining');
+  assert.ok(dashboardTextAfterLoad.includes('$6.00 used of $10.00'), 'stale dashboard load keeps refreshed spend');
+
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  const providerCard = page.locator('article.ledger-row').filter({ hasText: 'Stale key' });
+  await providerCard.waitFor({ state: 'visible' });
+  assert.match(await providerCard.innerText(), /Remaining: \$4\.00/);
+
+  const providerHold = await holdNextProvidersList(page);
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Trigger key');
+  await page.locator('#connect-key').fill(triggerKey);
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  await providerHold.captured;
+
+  upstream.openRouter = () => staleReply(1, 7, 8, 'daily');
+  await providerCard.getByRole('button', { name: 'Refresh Stale key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Stale key\./ }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => (await providerCard.innerText()).includes('Remaining: $1.00'),
+    'provider refresh should apply before the held list load returns',
+  );
+
+  providerHold.release();
+  const triggerCard = page.locator('article.ledger-row').filter({ hasText: 'Trigger key' });
+  await triggerCard.waitFor({ state: 'visible' });
+  await providerHold.stop();
+  const providerTextAfterLoad = await providerCard.innerText();
+  assert.ok(providerTextAfterLoad.includes('Remaining: $1.00'), 'stale providers load keeps refreshed remaining');
+  assert.ok(providerTextAfterLoad.includes('Used: $7.00'), 'stale providers load keeps refreshed spend');
+  assert.ok(providerTextAfterLoad.includes('Limit: $8.00'), 'stale providers load keeps refreshed limit');
 
   assert.deepEqual(errors, []);
   await context.close();
