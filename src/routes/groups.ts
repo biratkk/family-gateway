@@ -57,7 +57,7 @@ export function registerGroupRoutes(app: FastifyInstance, ctx: AppContext): void
     return {
       group,
       invitations: group.role === 'owner' ? listInvitations(ctx.db, groupId, session.user.id, ctx.clock) : [],
-      activity: listGroupActivity(ctx.db, groupId),
+      activity: listGroupActivity(ctx.db, groupId, session.user.id),
     };
   });
 

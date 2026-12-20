@@ -49,16 +49,29 @@ interface AuditRow {
   created_at: string;
 }
 
-export function listGroupActivity(db: Db, groupId: string, limit = 100): AuditRecord[] {
+export function listGroupActivity(db: Db, groupId: string, viewerId: string, limit = 100): AuditRecord[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.action, a.actor_id, u.name AS actor_name, a.subject_type, a.subject_id, a.metadata_json, a.created_at
        FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id
        WHERE a.group_id = ? AND a.action NOT LIKE 'invitation.%'
+         AND (
+           (a.action NOT LIKE 'request.%' AND a.action NOT LIKE 'share.%')
+           OR EXISTS (
+             SELECT 1 FROM requests r
+             WHERE a.action LIKE 'request.%' AND r.id = a.subject_id
+               AND (r.requester_id = ? OR r.recipient_id = ?)
+           )
+           OR EXISTS (
+             SELECT 1 FROM shares s
+             WHERE a.action LIKE 'share.%' AND s.id = a.subject_id
+               AND (s.requester_id = ? OR s.recipient_id = ?)
+           )
+         )
        ORDER BY a.created_at DESC, a.rowid DESC
        LIMIT ?`,
     )
-    .all(groupId, limit) as unknown as AuditRow[];
+    .all(groupId, viewerId, viewerId, viewerId, viewerId, limit) as unknown as AuditRow[];
   return rows.map((row) => ({
     id: row.id,
     action: row.action,

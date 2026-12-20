@@ -3,6 +3,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.ts';
 import { createHarness, devSignIn, type BrowserSession, type TestHarness } from '../helpers/test-app.ts';
 import { getGroupForMember } from '../../src/domain/groups.ts';
+import { recordAudit } from '../../src/domain/audit.ts';
 import { calculateRequestedUnits } from '../../src/domain/requests.ts';
 import type { ConnectionView } from '../../src/domain/connections.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
@@ -307,6 +308,30 @@ test('requests are visible only to current members who are parties, including af
   try {
     const graceRequestId = seedPendingRequest('Grace asks Ada.', graceId, adaId);
     const zoeRequestId = seedPendingRequest('Zoe asks Ada.', zoeId, adaId);
+    recordAudit(harness.db, {
+      groupId,
+      actorId: graceId,
+      action: 'request.created',
+      subjectType: 'request',
+      subjectId: graceRequestId,
+      metadata: { provider: 'openrouter', percent: 50 },
+      at: harness.clock.now().toISOString(),
+    });
+    const activityFor = async (browser: BrowserSession) => {
+      const response = await browser.request({ method: 'GET', url: `/api/groups/${groupId}` });
+      assert.equal(response.statusCode, 200, response.body);
+      return response.json() as { activity: Array<{ action: string; subjectId: string | null }> };
+    };
+
+    assert.ok((await activityFor(ada)).activity.some((event) => event.subjectId === graceRequestId));
+    assert.ok((await activityFor(grace)).activity.some((event) => event.subjectId === graceRequestId));
+    const zoeActivity = await activityFor(zoe);
+    assert.equal(
+      zoeActivity.activity.some((event) => event.action.startsWith('request.')),
+      false,
+      'unrelated members do not see request activity',
+    );
+    assert.equal(JSON.stringify(zoeActivity).includes(graceRequestId), false);
 
     assert.deepEqual(await listIds(ada, `/api/groups/${groupId}/requests`), [graceRequestId, zoeRequestId].sort());
     assert.deepEqual(await listIds(ada, '/api/requests'), [graceRequestId, zoeRequestId].sort());
