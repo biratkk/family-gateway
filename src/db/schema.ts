@@ -206,4 +206,10 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE provider_connections ADD COLUMN refresh_version INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE gateway_credentials ADD COLUMN connection_id TEXT REFERENCES provider_connections(id) ON DELETE CASCADE;
+  ALTER TABLE gateway_credentials ADD COLUMN model_slug TEXT;
+  ALTER TABLE gateway_credentials ADD COLUMN tier_alias TEXT;
+  CREATE INDEX gateway_credentials_connection_idx ON gateway_credentials(connection_id);
+  `,
 ];

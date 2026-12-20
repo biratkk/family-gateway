@@ -5,6 +5,7 @@ import { registerAuthRoutes } from './auth/routes.ts';
 import { registerGroupRoutes } from './routes/groups.ts';
 import { registerProviderRoutes } from './routes/providers.ts';
 import { registerRequestRoutes } from './routes/requests.ts';
+import { registerOpenCodeRoutes } from './routes/opencode.ts';
 import { registerClientServing } from './static.ts';
 import { flushPendingWalTruncation } from './db/index.ts';
 import { AppError } from './lib/errors.ts';
@@ -81,6 +82,7 @@ export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): 
   registerGroupRoutes(app, ctx);
   registerProviderRoutes(app, ctx);
   registerRequestRoutes(app, ctx);
+  registerOpenCodeRoutes(app, ctx);
   registerClientServing(app, ctx);
 
   return app;

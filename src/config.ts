@@ -17,6 +17,14 @@ export interface UpstreamConfig {
   requestTimeoutMs: number;
 }
 
+export type OpenCodePilotTierAlias = 'quick' | 'standard' | 'deep';
+
+export interface OpenCodePilotConfig {
+  enabled: boolean;
+  tierAlias: OpenCodePilotTierAlias | null;
+  modelSlug: string | null;
+}
+
 export interface RateLimitConfig {
   authPerMinute: number;
   mutationsPerMinute: number;
@@ -37,6 +45,7 @@ export interface Config {
   oidc: OidcConfig | null;
   upstream: UpstreamConfig;
   rateLimits: RateLimitConfig;
+  opencodePilot: OpenCodePilotConfig;
   trustProxy: boolean;
   maxBodyBytes: number;
   clientDistPath: string;
@@ -79,6 +88,29 @@ function requireHttpsUrlInProduction(name: string, value: string, env: AppEnv): 
 function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: string, env: AppEnv): string {
   const value = (raw ?? fallback).replace(/\/+$/, '');
   return requireHttpsUrlInProduction(name, value, env);
+}
+
+const OPENCODE_TIER_ALIASES: readonly OpenCodePilotTierAlias[] = ['quick', 'standard', 'deep'];
+const OPENCODE_MODEL_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+function parseOpenCodePilotConfig(env: NodeJS.ProcessEnv): OpenCodePilotConfig {
+  const enabled = parseBool(env.OPENCODE_PILOT_ENABLED, false);
+  if (!enabled) return { enabled: false, tierAlias: null, modelSlug: null };
+  const tierAlias = (env.OPENCODE_PILOT_TIER_ALIAS ?? '').trim().toLowerCase() as OpenCodePilotTierAlias;
+  if (!OPENCODE_TIER_ALIASES.includes(tierAlias)) {
+    throw new ConfigError('OPENCODE_PILOT_TIER_ALIAS must be quick, standard, or deep when OPENCODE_PILOT_ENABLED=true.');
+  }
+  const modelSlug = (env.OPENCODE_PILOT_MODEL_SLUG ?? '').trim();
+  if (
+    !modelSlug ||
+    !OPENCODE_MODEL_SLUG_PATTERN.test(modelSlug) ||
+    modelSlug.toLowerCase() === 'openrouter/auto'
+  ) {
+    throw new ConfigError(
+      'OPENCODE_PILOT_MODEL_SLUG must be one fixed OpenRouter model slug (vendor/model) that you have verified against the provider and model terms. Routing aliases such as openrouter/auto are not allowed.',
+    );
+  }
+  return { enabled: true, tierAlias, modelSlug };
 }
 
 function parseEncryptionKey(raw: string | undefined): Buffer {
@@ -175,6 +207,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       aiCallsPerMinute: parsePositiveInt('RATE_LIMIT_AI_CALLS_PER_MINUTE', env.RATE_LIMIT_AI_CALLS_PER_MINUTE, 60),
       aiTokensPerMinute: parsePositiveInt('RATE_LIMIT_AI_TOKENS_PER_MINUTE', env.RATE_LIMIT_AI_TOKENS_PER_MINUTE, 500_000),
     },
+    opencodePilot: parseOpenCodePilotConfig(env),
     trustProxy: parseBool(env.TRUST_PROXY, false),
     maxBodyBytes,
     clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',

@@ -1,0 +1,258 @@
+import { Readable, Transform } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { AppContext } from '../context.ts';
+import type { OpenCodeCaller } from '../domain/opencode-credentials.ts';
+import { recordUsageEvent } from '../domain/usage.ts';
+import { AppError } from '../lib/errors.ts';
+import type { SanitizedChatRequest } from './chat-request.ts';
+
+interface ProviderUsage {
+  promptTokens: number | null;
+  completionTokens: number | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function tokenCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function extractUsage(value: unknown): ProviderUsage | null {
+  if (!isRecord(value) || !isRecord(value.usage)) return null;
+  const promptTokens = tokenCount(value.usage.prompt_tokens);
+  const completionTokens = tokenCount(value.usage.completion_tokens);
+  if (promptTokens === null && completionTokens === null) return null;
+  return { promptTokens, completionTokens };
+}
+
+function mergeUsage(current: ProviderUsage, next: ProviderUsage): ProviderUsage {
+  return {
+    promptTokens: next.promptTokens ?? current.promptTokens,
+    completionTokens: next.completionTokens ?? current.completionTokens,
+  };
+}
+
+function parseJsonUsage(text: string): ProviderUsage {
+  try {
+    return extractUsage(JSON.parse(text)) ?? { promptTokens: null, completionTokens: null };
+  } catch {
+    return { promptTokens: null, completionTokens: null };
+  }
+}
+
+class SseUsageCollector {
+  private readonly decoder = new StringDecoder('utf8');
+  private buffer = '';
+  private usage: ProviderUsage = { promptTokens: null, completionTokens: null };
+
+  push(chunk: Buffer): void {
+    this.buffer += this.decoder.write(chunk);
+    if (this.buffer.length > 1_000_000) this.buffer = '';
+    this.drainLines();
+  }
+
+  end(): ProviderUsage {
+    this.buffer += this.decoder.end();
+    if (this.buffer.length <= 1_000_000) this.handleLine(this.buffer);
+    this.buffer = '';
+    return this.usage;
+  }
+
+  private drainLines(): void {
+    let newline = this.buffer.indexOf('\n');
+    while (newline >= 0) {
+      this.handleLine(this.buffer.slice(0, newline));
+      this.buffer = this.buffer.slice(newline + 1);
+      newline = this.buffer.indexOf('\n');
+    }
+  }
+
+  private handleLine(line: string): void {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const data = trimmed.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    try {
+      const extracted = extractUsage(JSON.parse(data));
+      if (extracted) this.usage = mergeUsage(this.usage, extracted);
+    } catch {
+      return;
+    }
+  }
+}
+
+function upstreamErrorFor(status: number, retryAfterHeader: string | null): AppError {
+  if (status === 429) {
+    const parsed = retryAfterHeader ? Number(retryAfterHeader) : NaN;
+    const retryAfterSeconds =
+      Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+    return new AppError(
+      429,
+      'provider_rate_limited',
+      'OpenRouter rate-limited this call. Wait a moment and try again. No fallback was attempted.',
+      retryAfterSeconds !== undefined ? { retryAfterSeconds } : undefined,
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new AppError(
+      502,
+      'provider_error',
+      `OpenRouter rejected the connected API key for this call (HTTP ${status}). Check your OpenRouter connection and try again. No fallback was attempted.`,
+    );
+  }
+  return new AppError(
+    502,
+    'provider_error',
+    `OpenRouter returned an error (HTTP ${status}). No fallback was attempted.`,
+  );
+}
+
+function recordCompleted(
+  ctx: AppContext,
+  caller: OpenCodeCaller,
+  usage: ProviderUsage,
+  startedAt: number,
+): void {
+  recordUsageEvent(ctx.db, {
+    userId: caller.userId,
+    credentialId: caller.credentialId,
+    provider: 'openrouter',
+    model: caller.modelSlug,
+    tier: caller.tierAlias,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    status: 'completed',
+    errorCode: null,
+    latencyMs: Date.now() - startedAt,
+    at: ctx.clock.now().toISOString(),
+  });
+}
+
+function recordFailed(
+  ctx: AppContext,
+  caller: OpenCodeCaller,
+  errorCode: string,
+  startedAt: number,
+): void {
+  recordUsageEvent(ctx.db, {
+    userId: caller.userId,
+    credentialId: caller.credentialId,
+    provider: 'openrouter',
+    model: caller.modelSlug,
+    tier: caller.tierAlias,
+    promptTokens: null,
+    completionTokens: null,
+    status: 'failed',
+    errorCode,
+    latencyMs: Date.now() - startedAt,
+    at: ctx.clock.now().toISOString(),
+  });
+}
+
+export async function proxyOpenCodeChatCompletion(
+  ctx: AppContext,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  caller: OpenCodeCaller,
+  sanitized: SanitizedChatRequest,
+): Promise<void> {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timeout = setTimeout(abort, ctx.config.upstream.requestTimeoutMs);
+  timeout.unref?.();
+  request.raw.once('aborted', abort);
+
+  let upstream: Response;
+  try {
+    upstream = await ctx.fetchImpl(`${ctx.config.upstream.openrouterBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${caller.providerApiKey}`,
+        'content-type': 'application/json',
+        accept: sanitized.stream ? 'text/event-stream' : 'application/json',
+      },
+      body: JSON.stringify(sanitized.upstreamBody),
+      signal: controller.signal,
+    });
+  } catch {
+    clearTimeout(timeout);
+    request.raw.off('aborted', abort);
+    recordFailed(ctx, caller, 'provider_unreachable', startedAt);
+    throw new AppError(
+      502,
+      'provider_unreachable',
+      'Could not reach OpenRouter for this call. Check your connection and try again. No fallback was attempted.',
+    );
+  }
+
+  if (!upstream.ok) {
+    await upstream.body?.cancel().catch(() => undefined);
+    clearTimeout(timeout);
+    request.raw.off('aborted', abort);
+    const error = upstreamErrorFor(upstream.status, upstream.headers.get('retry-after'));
+    recordFailed(ctx, caller, error.code, startedAt);
+    throw error;
+  }
+
+  if (!sanitized.stream) {
+    let text: string;
+    try {
+      text = await upstream.text();
+    } catch {
+      clearTimeout(timeout);
+      request.raw.off('aborted', abort);
+      recordFailed(ctx, caller, 'provider_unreachable', startedAt);
+      throw new AppError(502, 'provider_unreachable', 'OpenRouter interrupted the response. Try again.');
+    }
+    clearTimeout(timeout);
+    request.raw.off('aborted', abort);
+    recordCompleted(ctx, caller, parseJsonUsage(text), startedAt);
+    reply.header('Cache-Control', 'no-store');
+    reply.type('application/json; charset=utf-8');
+    return reply.send(text);
+  }
+
+  if (!upstream.body) {
+    clearTimeout(timeout);
+    request.raw.off('aborted', abort);
+    recordFailed(ctx, caller, 'provider_empty_response', startedAt);
+    throw new AppError(502, 'provider_error', 'OpenRouter returned an empty stream. Try again.');
+  }
+
+  const collector = new SseUsageCollector();
+  let settled = false;
+  const finish = (failed: boolean, errorCode: string | null) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timeout);
+    request.raw.off('aborted', abort);
+    if (failed) recordFailed(ctx, caller, errorCode ?? 'provider_stream_error', startedAt);
+    else recordCompleted(ctx, caller, collector.end(), startedAt);
+  };
+  const transform = new Transform({
+    transform(chunk: Buffer | string, _encoding, callback) {
+      collector.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      callback(null, chunk);
+    },
+    flush(callback) {
+      finish(false, null);
+      callback();
+    },
+    destroy(error, callback) {
+      if (error) finish(true, 'provider_stream_error');
+      callback(error);
+    },
+  });
+  const source = Readable.fromWeb(upstream.body as never);
+  source.on('error', () => transform.destroy(new Error('Upstream stream failed.')));
+  transform.once('close', () => finish(true, 'stream_closed'));
+
+  reply.header('Content-Type', 'text/event-stream; charset=utf-8');
+  reply.header('Cache-Control', 'no-cache, no-store');
+  reply.header('X-Accel-Buffering', 'no');
+  return reply.send(source.pipe(transform));
+}

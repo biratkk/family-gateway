@@ -343,6 +343,9 @@ export function disconnectProvider(
          WHERE id = ?`,
       )
       .run(now, row.id);
+    ctx.db
+      .prepare('UPDATE gateway_credentials SET revoked_at = ? WHERE connection_id = ? AND revoked_at IS NULL')
+      .run(now, row.id);
 
     const activeShares = ctx.db
       .prepare("SELECT id, requester_id FROM shares WHERE recipient_connection_id = ? AND status = 'active'")
