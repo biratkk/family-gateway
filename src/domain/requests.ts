@@ -155,7 +155,7 @@ function sharingUnsupportedError(provider: ProviderId): AppError {
   return new AppError(
     409,
     'sharing_unsupported',
-    `${info.name} has not been verified as supporting allowance sharing between Family Gateway members. ` +
+    `Family Gateway has no verified member-to-member allowance-sharing mechanism for ${info.name}. ` +
       `${info.sharing.reason} Nothing was sent, and no balance changed.`,
   );
 }

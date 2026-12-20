@@ -472,9 +472,9 @@ export function DashboardPage() {
 
       <Alert className={WARN_ALERT_CLASS} role="status">
         <span className="block font-semibold">Sharing is off for now.</span>
-        No launch provider has verified that allowance sharing between accounts is allowed. There is no request form
-        while sharing is gated; open a group to see why each provider is unavailable. No balances change, and Family
-        Gateway never falls back to spending a provider key without consent.{' '}
+        Family Gateway has no verified provider-supported member-sharing mechanism for any launch provider. There is no
+        request form while sharing is gated; open a group to see why each provider is unavailable. No balances change,
+        and Family Gateway never falls back to spending a provider key without consent.{' '}
         <Link to="/app/providers">See what each connection supports</Link>.
       </Alert>
 
@@ -611,8 +611,8 @@ export function DashboardPage() {
                     </p>
                     <p className="ledger-row__body">
                       You would keep {formatUsd(request.totalAllowanceUnits - request.requestedUnits)} of that provider
-                      allowance. Approving stays unavailable until a provider is verified for sharing; you can decline
-                      the request now.
+                      allowance. Approving stays unavailable until Family Gateway verifies a provider-supported
+                      member-sharing mechanism; you can decline the request now.
                     </p>
                   </div>
                   <div className="btn-row">
@@ -667,7 +667,10 @@ export function DashboardPage() {
         ) : null}
 
         {data.requests.length === 0 ? (
-          <p className="empty-note">No requests involving you yet.</p>
+          <p className="empty-note">
+            No requests involving you yet. Open a group to see why sharing is unavailable for each provider. Requests
+            can be sent only after Family Gateway verifies a provider-supported member-sharing mechanism.
+          </p>
         ) : (
           <div className="ledger">
             {[...incomingPending, ...outgoingPending, ...history].map((request) => (

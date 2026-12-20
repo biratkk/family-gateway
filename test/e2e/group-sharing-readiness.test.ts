@@ -67,9 +67,9 @@ function snapshotBalances(databasePath: string): BalanceSnapshot {
 }
 
 const EXPECTED_REASONS: Record<string, string> = {
-  'readiness-anthropic-title': 'Claude Pro and Max subscriptions cannot be shared between accounts',
-  'readiness-openai-title': 'ChatGPT subscriptions cannot be shared between accounts',
-  'readiness-openrouter-title': 'OpenRouter has not been verified as supporting allowance sharing',
+  'readiness-anthropic-title': 'Family Gateway does not support allowance sharing for Anthropic',
+  'readiness-openai-title': 'Family Gateway does not support allowance sharing for OpenAI',
+  'readiness-openrouter-title': 'Family Gateway has no verified provider-supported member-to-member allowance-sharing mechanism for OpenRouter',
 };
 
 test('group sharing readiness explains every provider, is keyboard readable, and changes no request or balance', async () => {
@@ -139,15 +139,16 @@ test('group sharing readiness explains every provider, is keyboard readable, and
       'Read-only; nothing here creates a request or changes a balance.',
       'No request can be sent from this group yet.',
       'Approval, reservation, and balance changes remain gated',
+      'until Family Gateway verifies a provider-supported member-sharing mechanism.',
       'Anthropic',
       'Sharing not supported',
-      'Claude Pro and Max subscriptions cannot be shared between accounts',
+      'Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins.',
       'Usage tracking not available yet',
       'OpenAI',
-      'ChatGPT subscriptions cannot be shared between accounts',
+      'Family Gateway does not support allowance sharing for OpenAI and never pools subscription logins.',
       'OpenRouter',
       'Sharing not verified',
-      'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',
+      'Family Gateway has no verified provider-supported member-to-member allowance-sharing mechanism for OpenRouter',
       'Usage tracking only',
       'Track OpenRouter usage',
       'usage tracking does not enable sharing',

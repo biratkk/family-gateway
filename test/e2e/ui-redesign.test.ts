@@ -204,7 +204,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -294,6 +294,11 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
 
   const gatingText = await page.locator('.alert--warn').first().innerText();
   assert.match(gatingText, /Sharing is off for now\./);
+  assert.match(gatingText, /Family Gateway has no verified provider-supported member-sharing mechanism for any launch provider/);
+  assert.equal(
+    gatingText.includes('No launch provider has verified that allowance sharing between accounts is allowed'),
+    false,
+  );
   assert.match(gatingText, /No balances change/);
 
   upstream.openRouter = () => ({

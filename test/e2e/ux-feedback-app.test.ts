@@ -909,7 +909,7 @@ test('member roster row keeps clear hierarchy, responsive wrapping, named focusa
   const acceptanceText = (await member.locator('.auth-panel .form-panel').innerText()).replace(/\s+/g, ' ');
   assert.ok(
     acceptanceText.includes(
-      'Accepting adds you to Roster House; members can see each other’s names, requests are visible only to the current members who sent or received them, and allowance sharing stays off until a provider is verified for sharing.',
+      'Accepting adds you to Roster House. Group members can see each other’s names and group activity. Requests are visible only to the current members who sent or received them. Allowance sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
     ),
     `invite acceptance copy must limit request visibility to sender and recipient: ${acceptanceText}`,
   );

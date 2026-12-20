@@ -9,6 +9,7 @@ const APP_LINKS = [
   { to: '/app', label: 'Ledger', end: true },
   { to: '/app/providers', label: 'Providers', end: false },
   { to: '/app/tools', label: 'Coding tools', end: false },
+  { to: '/docs', label: 'Docs', end: false },
 ];
 
 function focusHashTarget(target: HTMLElement): void {
@@ -198,6 +199,11 @@ export function SiteHeader() {
     closeMenu(false);
   }, [location.pathname, location.hash, closeMenu]);
 
+  function closeMobileMenu(): void {
+    closeMenu(false);
+    focusMainContent();
+  }
+
   return (
     <header className="site-nav">
       <div className="container site-nav__inner">
@@ -209,6 +215,9 @@ export function SiteHeader() {
           <Link className="nav-link" to="/#provider-status">
             Provider status
           </Link>
+          <NavLink className="nav-link" to="/docs">
+            Docs
+          </NavLink>
         </nav>
         <div className="nav-actions">
           {authenticated ? (
@@ -231,12 +240,15 @@ export function SiteHeader() {
       {menuOpen ? (
         <div className="nav-sheet" id="site-menu">
           <nav className="container nav-sheet__inner" aria-label="Main menu">
-            <Link className="nav-link" to="/#how-it-works" onClick={() => closeMenu(false)}>
+            <Link className="nav-link" to="/#how-it-works" onClick={closeMobileMenu}>
               How it works
             </Link>
-            <Link className="nav-link" to="/#provider-status" onClick={() => closeMenu(false)}>
+            <Link className="nav-link" to="/#provider-status" onClick={closeMobileMenu}>
               Provider status
             </Link>
+            <NavLink className="nav-link" to="/docs" onClick={closeMobileMenu}>
+              Docs
+            </NavLink>
           </nav>
         </div>
       ) : null}
@@ -265,8 +277,8 @@ export function SiteFooter() {
           <div>
             <Brand to="/" label="Family Gateway home" />
             <p className="footer-note">
-              A private ledger for sharing AI usage allowances inside a group. Sharing stays off until a provider
-              confirms it is allowed.
+              A private ledger for sharing AI usage allowances inside a group. Sharing stays off in Family Gateway until
+              a verified provider-supported member-sharing mechanism exists.
             </p>
           </div>
           <div>
@@ -274,6 +286,9 @@ export function SiteFooter() {
             <ul className="footer-links">
               <li>
                 <Link to="/">Overview</Link>
+              </li>
+              <li>
+                <Link to="/docs">Docs</Link>
               </li>
               <li>
                 <Link to="/signin">Sign in</Link>

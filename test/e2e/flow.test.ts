@@ -242,17 +242,17 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
   const text = await page.locator('body').innerText();
   for (const expected of [
     'Sharing is gated',
-    'No launch provider has verified allowance sharing between accounts yet.',
+    'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
     'A quiet ledger for the AI allowance your household or group can honestly share.',
     'A request is a promise, not a transfer',
     'Sharing is not switched on.',
-    'What each provider allows today',
+    'What each provider supports in Family Gateway',
     'Sharing not supported',
     'Sharing not verified',
     'Usage tracking only',
     'Usage tracking not available yet',
     'What works today, plainly',
-    'Here is what runs today, and what stays off until a provider says yes.',
+    'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
     'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
     'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
     'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
@@ -262,7 +262,7 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
     'Every request you decline or cancel records who decided and when.',
     'Family Gateway never pools subscription logins.',
-    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off until verified.',
+    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
     'House rules',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
@@ -443,6 +443,14 @@ test('private group invites work once, revoked and mismatched invites fail, and 
   await grace.getByRole('button', { name: 'Sign in for development' }).click();
   await grace.waitForURL(new RegExp(`/invite/`));
   await grace.getByRole('heading', { name: 'Join Lovelace House' }).waitFor({ state: 'visible' });
+  const readyInviteText = await grace.locator('.form-panel').innerText();
+  assert.ok(readyInviteText.includes('Group members can see each other’s names and group activity.'));
+  assert.ok(readyInviteText.includes('Requests are visible only to the current members who sent or received them.'));
+  assert.ok(
+    readyInviteText.includes(
+      'Allowance sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
+    ),
+  );
   await grace.getByRole('button', { name: 'Join Lovelace House', exact: true }).click();
   await grace.waitForURL(new RegExp(`/app/groups/${groupId}$`));
   await grace.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
@@ -596,7 +604,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     'Estimated reset',
     'Reported by OpenRouter, not set by Family Gateway.',
     'The reset time is estimated from the key’s weekly reset cadence',
-    'Sharing: OpenRouter has not been verified as supporting allowance sharing',
+    'Sharing: Family Gateway has no verified provider-supported member-to-member allowance-sharing mechanism for OpenRouter',
   ]) {
     assert.ok(householdText.includes(expected), `OpenRouter card should include: ${expected} (got: ${householdText})`);
   }
@@ -707,7 +715,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     'Key sk-a…9999',
     'Limit unknown',
     'No balance is shown for this provider.',
-    'Sharing: Claude Pro and Max subscriptions cannot be shared',
+    'Sharing: Family Gateway does not support allowance sharing for Anthropic',
   ]) {
     assert.ok(claudeText.includes(expected), `Anthropic card should include: ${expected}`);
   }
@@ -1330,14 +1338,16 @@ test('allowance requests are refused with an honest reason, change nothing, and 
     'No request can be sent from this group yet.',
     'Approval, reservation, and balance changes remain gated',
     'Read-only; nothing here creates a request or changes a balance.',
+    'until Family Gateway verifies a provider-supported member-sharing mechanism.',
+    'Nothing on this page creates a request or changes a balance.',
     'Anthropic',
     'Sharing not supported',
-    'Claude Pro and Max subscriptions cannot be shared between accounts',
+    'Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins.',
     'OpenAI',
-    'ChatGPT subscriptions cannot be shared between accounts',
+    'Family Gateway does not support allowance sharing for OpenAI and never pools subscription logins.',
     'OpenRouter',
     'Sharing not verified',
-    'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',
+    'Family Gateway has no verified provider-supported member-to-member allowance-sharing mechanism for OpenRouter',
     'Usage tracking only',
     'Track OpenRouter usage',
     'usage tracking does not enable sharing',
@@ -1379,7 +1389,10 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   }, { groupId });
   assert.equal(refusals.openrouter.status, 409);
   assert.equal(refusals.openrouter.body.error.code, 'sharing_unsupported');
-  assert.match(refusals.openrouter.body.error.message, /OpenRouter has not been verified as supporting allowance sharing/);
+  assert.match(
+    refusals.openrouter.body.error.message,
+    /Family Gateway has no verified member-to-member allowance-sharing mechanism for OpenRouter/,
+  );
   assert.match(refusals.openrouter.body.error.message, /Nothing was sent, and no balance changed\./);
   assert.ok(
     refusals.openrouter.body.error.message.includes(
@@ -1388,7 +1401,10 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   );
   assert.equal(refusals.anthropic.status, 409);
   assert.equal(refusals.anthropic.body.error.code, 'sharing_unsupported');
-  assert.match(refusals.anthropic.body.error.message, /Anthropic has not been verified as supporting allowance sharing/);
+  assert.match(
+    refusals.anthropic.body.error.message,
+    /Family Gateway has no verified member-to-member allowance-sharing mechanism for Anthropic/,
+  );
   assert.match(refusals.anthropic.body.error.message, /Nothing was sent, and no balance changed\./);
   assert.equal(
     refusals.anthropic.body.error.message.includes('has not connected an active'),

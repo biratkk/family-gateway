@@ -284,7 +284,7 @@ test('landing follows the asymmetric split editorial format without copying the 
     assert.equal(card.extraSentences.filter((text) => text && !text.startsWith('Read ')).length, 0, `${card.name} card carries no extra explanatory copy`);
   }
   const openRouterLead = providerCardSentences.find((card) => card.name === 'OpenRouter')?.lead ?? '';
-  for (const caveat of ['estimated resets', 'calculated remaining amounts', 'missing spend unknown instead of zero', 'keeps sharing off until verified']) {
+  for (const caveat of ['estimated resets', 'calculated remaining amounts', 'missing spend unknown instead of zero', 'keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified']) {
     assert.ok(openRouterLead.includes(caveat), `OpenRouter card condenses caveat: ${caveat}`);
   }
   assert.equal(openRouterLead.includes('SQLite'), false, 'OpenRouter card makes no SQLite-only claim');
@@ -345,12 +345,12 @@ test('landing follows the asymmetric split editorial format without copying the 
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
     'Sharing is gated',
-    'No launch provider has verified allowance sharing between accounts yet.',
+    'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
     'A quiet ledger for the AI allowance your household or group can honestly share.',
     'Sharing is not switched on.',
-    'What each provider allows today',
+    'What each provider supports in Family Gateway',
     'Family Gateway never pools subscription logins.',
-    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off until verified.',
+    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
     'What works today, plainly',
     'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
     'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
@@ -410,7 +410,7 @@ test('landing follows the asymmetric split editorial format without copying the 
 
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('.landing-provider a').first().getAttribute('target'), '_blank');
 
   await page.getByRole('link', { name: 'Sign in to start a group' }).click();

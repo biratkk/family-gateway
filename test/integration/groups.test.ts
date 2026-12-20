@@ -136,11 +136,20 @@ test('owner invites a person, invitee accepts, and the invitation cannot be reus
   assert.equal(ownerDetail.invitations.find((i) => i.id === created.id)?.status, 'accepted');
 
   const notifications = (await ada.request({ method: 'GET', url: '/api/notifications' })).json() as {
-    notifications: Array<{ title: string; kind: string; readAt: string | null }>;
+    notifications: Array<{ title: string; body: string; kind: string; readAt: string | null }>;
     unreadCount: number;
   };
   assert.ok(notifications.notifications.some((n) => n.kind === 'group.member_joined' && n.title.includes('Grace')));
   assert.ok(notifications.unreadCount >= 1);
+  const graceNotifications = (await grace.request({ method: 'GET', url: '/api/notifications' })).json() as {
+    notifications: Array<{ title: string; body: string; kind: string }>;
+  };
+  const joinedNotice = graceNotifications.notifications.find((n) => n.kind === 'group.joined');
+  assert.ok(joinedNotice);
+  assert.equal(
+    joinedNotice.body,
+    'Your group is ready. Allowance sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
+  );
 });
 
 test('non-owners cannot invite, revoke, or remove members', async () => {

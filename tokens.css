@@ -131,6 +131,8 @@
   --measure-narrow: 48ch;
   --container: 1240px;
   --frame: 1480px;
+  --docs-nav: 236px;
+  --docs-content: 880px;
   --tap: 44px;
 
   /* shadcn/ui semantic theme mapped to the Ledger Console palette. */

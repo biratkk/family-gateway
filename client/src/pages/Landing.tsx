@@ -47,7 +47,7 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
     sharingClass: WARN_BADGE_CLASS,
     tracking: 'Usage tracking only',
     trackingVariant: 'default',
-    summary: 'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off until verified.',
+    summary: 'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
   },
 ];
@@ -105,7 +105,7 @@ const FLOW_STEPS = [
   },
   {
     title: 'Reserve once, atomically',
-    body: 'Once a provider is verified, approval reserves the share once and a retry can never apply it twice.',
+    body: 'Once Family Gateway verifies a provider-supported member-sharing mechanism, approval reserves the share once and a retry can never apply it twice.',
   },
   {
     title: 'Stop when the ground shifts',
@@ -226,12 +226,11 @@ export function LandingPage() {
                     <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
                   </a>
                 </Button>
-              </div>
               <div className="hero-foot">
                 <Badge variant="outline" className={WARN_BADGE_CLASS}>
                   Sharing is gated
                 </Badge>
-                <span>No launch provider has verified allowance sharing between accounts yet.</span>
+                <span>Family Gateway has no verified provider-supported member-sharing mechanism yet.</span>
               </div>
             </div>
             <ReadinessPreview />
@@ -263,8 +262,8 @@ export function LandingPage() {
                   </p>
                   <Alert className={WARN_ALERT_CLASS} role="status">
                     <span className="block font-semibold">Sharing is not switched on.</span>
-                    No launch provider — Anthropic, OpenAI, or OpenRouter — has confirmed that allowance can move between
-                    accounts, so there is no request form and no balance changes.
+                    Family Gateway has no verified provider-supported member-sharing mechanism for Anthropic, OpenAI, or
+                    OpenRouter, so there is no request form and no balance changes.
                   </Alert>
                 </div>
                 <ol className="steps">
@@ -287,7 +286,7 @@ export function LandingPage() {
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="provider-title">
-              What each provider allows today
+              What each provider supports in Family Gateway
             </h2>
             <p className="doc-lede">Every connection carries its own honest label, never a hopeful guess.</p>
           </header>
@@ -330,7 +329,7 @@ export function LandingPage() {
             <h2 className="doc-title" id="today-title">
               What works today, plainly
             </h2>
-            <p className="doc-lede">Here is what runs today, and what stays off until a provider says yes.</p>
+            <p className="doc-lede">Here is what runs today, and what stays off until Family Gateway verifies member sharing.</p>
           </header>
           <div className="stage stage--today">
             <div className="today-grid">
@@ -372,7 +371,7 @@ export function LandingPage() {
                 <Alert className={ACCENT_ALERT_CLASS} role="status">
                   <span className="block font-semibold">Start where the ground is solid.</span>
                   Sign in, start a private group, and connect a provider to see what usage can honestly be tracked —
-                  sharing turns on only after a provider verifies it.
+                  sharing turns on only after Family Gateway verifies a provider-supported member-sharing mechanism.
                 </Alert>
                 <div className="btn-row">
                   {authenticated ? (
