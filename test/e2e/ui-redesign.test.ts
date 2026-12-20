@@ -10,7 +10,7 @@ let upstream: MockUpstream;
 let inviteUrlForSecondRun = '';
 
 const MOBILE_WIDTHS = [320, 375, 414, 768];
-const ALL_WIDTHS = [...MOBILE_WIDTHS, 1280];
+const ALL_WIDTHS = [...MOBILE_WIDTHS, 900, 1024, 1280];
 
 before(async () => {
   upstream = await startMockUpstream();

@@ -344,6 +344,12 @@
   border-radius: var(--radius-xl);
 }
 
+@media (min-width: 900px) and (max-width: 1024px) {
+  .landing-page .landing-provider {
+    padding: var(--space-4);
+  }
+}
+
 .landing-page .landing-provider__head {
   display: flex;
   flex-direction: column;
@@ -367,10 +373,16 @@
 }
 
 .landing-page .landing-provider__badges [data-slot='badge'] {
-  height: 20px;
+  max-width: 100%;
+  height: auto;
+  min-height: 20px;
   padding-inline: 6px;
+  padding-block: 2px;
   gap: 4px;
   font-size: 0.6875rem;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .landing-page .landing-provider__badges [data-slot='badge']::before {

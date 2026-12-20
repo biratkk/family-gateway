@@ -19,6 +19,7 @@ modern-minimal (ledger console)
 - `--color-ink-2` `oklch(41% 0.014 262)`
 - `--color-ink-3` `oklch(52% 0.013 260)`
 - `--color-rule` `oklch(91.2% 0.006 260)`
+- `--color-control-border` `oklch(62% 0.012 260)` — outline button boundary with at least 3:1 contrast against card and paper surfaces
 - `--color-accent` `oklch(49% 0.19 260)` — signal blue from the logo
 - `--color-accent-strong` `oklch(28% 0.13 264)` — logo navy
 - `--color-accent-soft` `oklch(96% 0.024 258)`

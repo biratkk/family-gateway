@@ -171,6 +171,10 @@ async function assertLandingProviderCards(page: Page, label: string): Promise<vo
       const badgesRow = card.querySelector('.landing-provider__badges') as HTMLElement;
       const badgesRect = badgesRow.getBoundingClientRect();
       const cardStyle = getComputedStyle(card);
+      const contentLeft =
+        cardRect.left + parseFloat(cardStyle.borderLeftWidth) + parseFloat(cardStyle.paddingLeft);
+      const contentRight =
+        cardRect.right - parseFloat(cardStyle.borderRightWidth) - parseFloat(cardStyle.paddingRight);
       const badges = Array.from(badgesRow.querySelectorAll('[data-slot="badge"]')) as HTMLElement[];
       return {
         name: title.innerText.trim(),
@@ -178,8 +182,8 @@ async function assertLandingProviderCards(page: Page, label: string): Promise<vo
         titleLeft: titleRect.left,
         badgesTop: badgesRect.top,
         badgesLeft: badgesRect.left,
-        cardLeft: cardRect.left,
-        cardRight: cardRect.right,
+        contentLeft,
+        contentRight,
         cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
         cardBorderStyle: cardStyle.borderTopStyle,
         cardBorderColor: cardStyle.borderTopColor,
@@ -213,9 +217,16 @@ async function assertLandingProviderCards(page: Page, label: string): Promise<vo
     assert.equal(card.badges.length, 2, `${label}: ${card.name} keeps both status badges`);
     for (const badge of card.badges) {
       assert.ok(badge.height <= 20, `${label}: ${card.name} badge height is compact (${badge.height}px)`);
-      assert.ok(badge.fontSize <= 11, `${label}: ${card.name} badge font is compact (${badge.fontSize}px)`);
+      assert.equal(badge.fontSize, 11, `${label}: ${card.name} badge keeps readable compact 11px text`);
       assert.equal(badge.radius, 4, `${label}: ${card.name} badge uses 4px radius`);
-      assert.ok(badge.left >= card.cardLeft - 1 && badge.right <= card.cardRight + 1, `${label}: ${card.name} badge fits in card`);
+      assert.ok(
+        badge.left >= card.contentLeft - 0.5,
+        `${label}: ${card.name} badge starts inside the card content box (${badge.left} < ${card.contentLeft})`,
+      );
+      assert.ok(
+        badge.right <= card.contentRight + 0.5,
+        `${label}: ${card.name} badge "${badge.text}" fits the card content without spilling into padding (${badge.right} > ${card.contentRight})`,
+      );
     }
   }
 }
@@ -301,9 +312,33 @@ async function assertHeroOutlineAction(page: Page): Promise<void> {
       const channel = (value: number) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
       return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
     };
-    const foreground = luminance(toRgb(style.color));
-    const background = luminance(toRgb(style.backgroundColor));
-    const contrastRatio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    const contrastRatioBetween = (a: [number, number, number], b: [number, number, number]): number => {
+      const la = luminance(a);
+      const lb = luminance(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    const ownBackground = toRgb(style.backgroundColor);
+    const border = toRgb(style.borderTopColor);
+    let surroundingBackground = toRgb(style.backgroundColor);
+    let surrounding: Element | null = element.parentElement;
+    while (surrounding) {
+      const surroundingValue = getComputedStyle(surrounding).backgroundColor;
+      const rgba = (() => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = '#000000';
+        context.fillStyle = surroundingValue;
+        context.fillRect(0, 0, 1, 1);
+        return Array.from(context.getImageData(0, 0, 1, 1).data);
+      })();
+      if ((rgba[3] ?? 0) > 0) {
+        surroundingBackground = toRgb(surroundingValue);
+        break;
+      }
+      surrounding = surrounding.parentElement;
+    }
+    const contrastRatio = contrastRatioBetween(toRgb(style.color), ownBackground);
+    const borderContrastOwn = contrastRatioBetween(border, ownBackground);
+    const borderContrastSurrounding = contrastRatioBetween(border, surroundingBackground);
     return {
       tag: element.tagName,
       slot: element.getAttribute('data-slot'),
@@ -319,6 +354,8 @@ async function assertHeroOutlineAction(page: Page): Promise<void> {
       borderColor: style.borderTopColor,
       background: style.backgroundColor,
       contrastRatio,
+      borderContrastOwn,
+      borderContrastSurrounding,
     };
   });
   assert.equal(details.tag, 'A');
@@ -335,6 +372,28 @@ async function assertHeroOutlineAction(page: Page): Promise<void> {
   assert.notEqual(details.borderColor, 'rgba(0, 0, 0, 0)');
   assert.notEqual(details.background, 'rgba(0, 0, 0, 0)');
   assert.ok(details.contrastRatio >= 4.5, `hero outline action text contrast is ${details.contrastRatio.toFixed(2)}:1`);
+  assert.ok(
+    details.borderContrastOwn >= 3,
+    `hero outline action border contrast against its own background is ${details.borderContrastOwn.toFixed(2)}:1, expected at least 3:1`,
+  );
+  assert.ok(
+    details.borderContrastSurrounding >= 3,
+    `hero outline action border contrast against the surrounding surface is ${details.borderContrastSurrounding.toFixed(2)}:1, expected at least 3:1`,
+  );
+
+  const outlineBorderColors = await page.locator('[data-slot="button"][data-variant="outline"]').evaluateAll((buttons) =>
+    buttons
+      .filter((button) => {
+        const style = getComputedStyle(button);
+        const rect = button.getBoundingClientRect();
+        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+      })
+      .map((button) => getComputedStyle(button).borderTopColor),
+  );
+  assert.ok(outlineBorderColors.length >= 2, 'landing renders shared outline buttons with a consistent border token');
+  for (const color of outlineBorderColors) {
+    assert.equal(color, details.borderColor, 'all shared outline buttons use the same control border colour');
+  }
 
   let focused = false;
   for (let attempt = 0; attempt < 24 && !focused; attempt += 1) {
@@ -391,7 +450,7 @@ test('landing provider badges sit below titles, card-group frames are quiet, and
     'landing desktop',
   );
 
-  for (const width of [320, 375, 768, 1280]) {
+  for (const width of [320, 375, 768, 900, 1024, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
     const label = `landing ${width}px`;
