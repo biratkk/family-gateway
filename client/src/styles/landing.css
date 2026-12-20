@@ -1,0 +1,558 @@
+/* Landing page only. Scoped under .landing-page so dashboard and provider screens keep the app system.
+ * Format adapts the Fonting reference (centered short hero, specimen strip, hairline sections, quiet stages with product UI)
+ * using Family Gateway tokens, type, logo, colour and real product status. */
+
+.landing-page .hero {
+  padding-block: clamp(var(--space-10), 6vw, var(--space-16)) clamp(var(--space-10), 5vw, var(--space-12));
+}
+
+.landing-page .landing-hero {
+  max-width: 820px;
+  margin-inline: auto;
+  text-align: center;
+}
+
+.landing-page .hero-eyebrow {
+  display: block;
+  margin-bottom: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+}
+
+.landing-page .hero-eyebrow::before {
+  display: none;
+}
+
+.landing-page .hero-title {
+  max-width: 18ch;
+  margin-inline: auto;
+  font-family: var(--font-display);
+  font-size: clamp(2.55rem, 6vw, 4.75rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.landing-page .hero-lede {
+  max-width: 44ch;
+  margin: var(--space-5) auto 0;
+  font-size: var(--text-lg);
+  line-height: 1.6;
+  color: var(--color-ink-2);
+  text-wrap: balance;
+}
+
+.landing-page .hero-actions {
+  margin-top: var(--space-7);
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.landing-page .hero-actions [data-slot='button'] {
+  min-height: 48px;
+  padding-inline: var(--space-6);
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+
+.landing-page .hero-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.landing-page .hero-link:hover {
+  color: var(--color-accent-strong);
+}
+
+.landing-page .hero-link svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.landing-page .hero-link:hover svg {
+  transform: translateY(2px);
+}
+
+.landing-page .hero-foot {
+  margin-top: var(--space-5);
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2) 10px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+}
+
+.landing-page .hero-foot span {
+  text-wrap: balance;
+}
+
+/* Hero specimen strip: six truthful tiles instead of decorative specimen cards. */
+
+.landing-page .preview-panel {
+  display: block;
+  max-width: var(--container);
+  margin: clamp(var(--space-8), 5vw, var(--space-14)) auto 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-align: left;
+}
+
+.landing-page .specimen-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.landing-page .specimen-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 156px;
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-xl);
+}
+
+.landing-page .specimen-tile--accent {
+  background: var(--color-accent-soft);
+  border-color: color-mix(in oklch, var(--color-accent), transparent 78%);
+}
+
+.landing-page .specimen-tile__kicker {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  color: var(--color-ink-3);
+}
+
+.landing-page .specimen-tile__title {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+
+.landing-page .specimen-tile__meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: auto;
+  min-width: 0;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.landing-page .specimen-tile__meta .status-dot {
+  margin-top: 5px;
+}
+
+.landing-page .specimen-tile__detail {
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--color-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.landing-page .status-dot--danger {
+  background: var(--color-danger);
+}
+
+@media (max-width: 1024px) {
+  .landing-page .specimen-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .landing-page .specimen-tile {
+    min-height: 132px;
+  }
+}
+
+@media (max-width: 560px) {
+  .landing-page .specimen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .landing-page .specimen-tile {
+    min-height: 124px;
+    padding: var(--space-3);
+    border-radius: var(--radius-lg);
+  }
+
+  .landing-page .specimen-tile__title {
+    font-size: 1rem;
+  }
+}
+
+/* Editorial sections separated by centered hairlines. */
+
+.landing-page .doc-section {
+  position: relative;
+  margin-top: 0;
+  padding-block: clamp(var(--space-12), 7vw, var(--space-24));
+}
+
+.landing-page .doc-section::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: min(calc(100% - 32px), calc(var(--container) - 80px));
+  height: var(--rule-hair);
+  transform: translateX(-50%);
+  background: var(--color-rule);
+}
+
+.landing-page .landing-section__head {
+  max-width: 720px;
+  margin-inline: auto;
+  text-align: center;
+}
+
+.landing-page .doc-title {
+  max-width: 22ch;
+  margin-inline: auto;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3.3vw, 2.625rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+
+.landing-page .doc-lede {
+  max-width: 52ch;
+  margin: var(--space-3) auto 0;
+  font-size: var(--text-lg);
+  line-height: 1.6;
+  color: var(--color-ink-2);
+  text-wrap: balance;
+}
+
+/* Quiet grey stage holding a product-led white panel. */
+
+.landing-page .stage {
+  margin-top: clamp(var(--space-7), 4vw, var(--space-12));
+  padding: clamp(var(--space-3), 2.5vw, var(--space-7));
+  background: var(--color-paper-2);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-3xl);
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .landing-page .stage {
+    padding: 10px;
+    border-radius: var(--radius-2xl);
+  }
+}
+
+.landing-page .stage-panel {
+  padding: clamp(var(--space-5), 3vw, var(--space-8));
+  background: var(--color-card);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-2xl);
+  min-width: 0;
+}
+
+.landing-page .stage-panel__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-5);
+  margin-bottom: var(--space-6);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+}
+
+.landing-page .stage-panel__kicker {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-ink-3);
+}
+
+.landing-page .stage-panel__title {
+  margin-top: var(--space-1);
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+}
+
+.landing-page .doc-grid {
+  margin-top: 0;
+}
+
+.landing-page .landing-work-grid {
+  gap: var(--space-7);
+}
+
+@media (min-width: 900px) {
+  .landing-page .landing-work-grid {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: var(--space-10);
+  }
+}
+
+.landing-page .landing-summary {
+  font-family: var(--font-display);
+  font-size: clamp(1.125rem, 1.8vw, 1.375rem);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+  text-wrap: pretty;
+}
+
+.landing-page .steps {
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-paper-2);
+  border-color: var(--color-rule);
+}
+
+.landing-page .steps li {
+  padding-block: var(--space-4);
+}
+
+.landing-page .steps h3 {
+  margin-bottom: 2px;
+}
+
+/* Provider ledger cards on the grey stage. */
+
+.landing-page .stage--providers {
+  padding: clamp(var(--space-3), 2vw, var(--space-5));
+}
+
+.landing-page .landing-provider-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (min-width: 900px) {
+  .landing-page .landing-provider-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.landing-page .landing-provider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--color-card);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-xl);
+}
+
+.landing-page .landing-provider__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.landing-page .landing-provider__name {
+  font-family: var(--font-display);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+.landing-page .landing-provider p {
+  font-size: var(--text-sm);
+  line-height: 1.62;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.landing-page .landing-provider__notes {
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  display: grid;
+  gap: 6px;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+
+.landing-page .landing-provider__notes li {
+  overflow-wrap: anywhere;
+}
+
+.landing-page .landing-provider__docs {
+  margin-top: auto;
+  padding-top: var(--space-1);
+}
+
+/* Today capability cards on the grey stage. */
+
+.landing-page .stage--today {
+  padding: clamp(var(--space-3), 2vw, var(--space-5));
+}
+
+.landing-page .today-grid {
+  margin-top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (min-width: 760px) {
+  .landing-page .today-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.landing-page .today-card {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--color-card);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-xl);
+}
+
+@media (min-width: 640px) {
+  .landing-page .today-card {
+    padding: var(--space-6);
+  }
+}
+
+.landing-page .today-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.landing-page .today-card__title {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
+.landing-page .today-card__body {
+  font-size: var(--text-sm);
+  line-height: 1.62;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* House rules and closing action. */
+
+.landing-page .landing-rules {
+  margin-top: clamp(var(--space-7), 4vw, var(--space-10));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .landing-page .landing-rules {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-12);
+  }
+}
+
+.landing-page .landing-rules__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.landing-page .landing-rule {
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--color-card);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-xl);
+}
+
+.landing-page .landing-rule__title {
+  margin-bottom: 6px;
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.landing-page .landing-rule p {
+  font-size: var(--text-sm);
+  line-height: 1.62;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.landing-page .landing-rules__stage {
+  margin-top: 0;
+}
+
+.landing-page .landing-closing {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.landing-page .landing-closing .btn-row [data-slot='button'] {
+  border-radius: var(--radius-pill);
+  padding-inline: var(--space-6);
+}
+
+.landing-page .landing-closing .btn-row {
+  gap: var(--space-3);
+}
+
+@media (max-width: 899px) {
+  .landing-page .landing-closing .btn-row [data-slot='button'] {
+    flex: 1 1 180px;
+  }
+}

@@ -1,9 +1,11 @@
+import { ArrowDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { useSession } from '../lib/session.tsx';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import '../styles/landing.css';
 
 type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 
@@ -14,7 +16,8 @@ interface ProviderLedgerRow {
   sharingClass?: string;
   tracking: string;
   trackingVariant: BadgeVariant;
-  paragraphs: string[];
+  summary: string;
+  notes?: string[];
   docsUrl: string;
 }
 
@@ -25,10 +28,7 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
     sharingVariant: 'destructive',
     tracking: 'Usage tracking not available yet',
     trackingVariant: 'secondary',
-    paragraphs: [
-      'Claude Pro and Max subscriptions cannot be shared between accounts, and Anthropic does not offer delegated usage from one account to another. Family Gateway never pools subscription logins.',
-      'You can verify an Anthropic API key and keep it encrypted at rest. Family Gateway does not read Anthropic usage or limits yet, so nothing is presented as a balance.',
-    ],
+    summary: 'Anthropic subscriptions stay with their owner — Family Gateway never pools subscription logins.',
     docsUrl: 'https://docs.anthropic.com/en/api/getting-started',
   },
   {
@@ -37,10 +37,7 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
     sharingVariant: 'destructive',
     tracking: 'Usage tracking not available yet',
     trackingVariant: 'secondary',
-    paragraphs: [
-      'ChatGPT subscriptions cannot be shared between accounts, and OpenAI does not offer delegated usage between accounts. Family Gateway never pools subscription logins.',
-      'You can verify an OpenAI API key and keep it encrypted at rest. Family Gateway does not read OpenAI usage or limits yet, so nothing is presented as a balance.',
-    ],
+    summary: 'OpenAI subscriptions stay with their owner — Family Gateway never pools subscription logins.',
     docsUrl: 'https://platform.openai.com/docs/api-reference',
   },
   {
@@ -50,9 +47,11 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
     sharingClass: WARN_BADGE_CLASS,
     tracking: 'Usage tracking only',
     trackingVariant: 'default',
-    paragraphs: [
-      'OpenRouter has not been verified as allowing one member’s allowance to be transferred to another member, so sharing stays off. Family Gateway will not spend from a connected key on anyone else’s behalf.',
-      'Family Gateway reads spend and any key limit from OpenRouter’s own key endpoint. When OpenRouter reports a key limit, it is shown with a reset time estimated from the key’s reset cadence and labelled as an estimate. If OpenRouter omits the remaining balance, any remaining amount is calculated from the reported limit minus reported spend and labelled as calculated. Missing spend stays unknown instead of becoming zero, and when OpenRouter reports no limit, the remaining balance stays unknown.',
+    summary: 'OpenRouter tracks spend and key limits, but sharing stays off until it is verified.',
+    notes: [
+      'A reset time estimated from the key’s reset cadence and labelled as an estimate is shown when a limit is reported.',
+      'Any remaining amount calculated from the reported limit minus reported spend is labelled as calculated.',
+      'Missing spend stays unknown instead of becoming zero, and a key with no reported limit keeps its remaining balance unknown.',
     ],
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
   },
@@ -63,89 +62,140 @@ const TODAY_ROWS: Array<{ title: string; status: string; variant: BadgeVariant; 
     title: 'Sign in with Google',
     status: 'Available',
     variant: 'default',
-    body: 'OpenID Connect with only the openid, email, and profile scopes. First sign-in creates an account; later sign-ins with the same Google account return to it. Signing out ends only the Family Gateway session.',
+    body: 'Sign in once with Google and return to the same private account every time.',
   },
   {
     title: 'Private groups and invitations',
     status: 'Available',
     variant: 'default',
-    body: 'Create a private group, invite people by email, revoke unused invitations, remove members, and leave a group. Non-members cannot see a group or its requests, and removed members lose access immediately. Only current members who sent or received a request can see it.',
+    body: 'Invite by email, revoke unused links, and remove members at once. Only current members who sent or received a request can see it.',
   },
   {
     title: 'Provider connections',
     status: 'Partial',
     variant: 'outline',
     className: WARN_BADGE_CLASS,
-    body: 'Anthropic, OpenAI, and OpenRouter API keys are verified against the provider, encrypted at rest, and can be disconnected at any time. Disconnecting clears the live stored credential and attempts SQLite WAL cleanup, retried later or after restart if blocked; backups or snapshots may retain older copies until they expire. OpenRouter connections can be refreshed to update their usage snapshot.',
+    body: 'Disconnecting clears the live stored credential and attempts SQLite WAL cleanup, retried later or after restart if blocked, while backups or snapshots may retain older copies until they expire.',
   },
   {
     title: 'Usage tracking',
     status: 'OpenRouter only',
     variant: 'outline',
     className: WARN_BADGE_CLASS,
-    body: 'OpenRouter spend and limits are read from the provider when reported. Missing spend or limits stay unknown, estimated reset times are labelled as estimates, and Anthropic and OpenAI show neither a limit nor a balance yet.',
+    body: 'Missing spend stays unknown instead of becoming zero, and only OpenRouter spend and limits are read today.',
   },
   {
     title: 'Allowance requests and sharing',
     status: 'Gated',
     variant: 'destructive',
-    body: 'Requesting or approving another member’s allowance is blocked. No launch provider has verified that sharing allowance between accounts is allowed, so the server refuses requests with an explanation and changes no balances.',
+    body: 'Requesting or approving another member’s allowance is blocked.',
   },
   {
     title: 'Coding tool connections',
     status: 'Not yet',
     variant: 'secondary',
-    body: 'Gateway credentials for T3Code, OpenCode, and Pi depend on routed calls. They stay off until a provider is verified for sharing, so no setup steps are offered that would not work.',
+    body: 'Gateway credentials for T3Code, OpenCode, and Pi depend on routed calls.',
   },
 ];
 
-const PREVIEW_STEPS = ['Request a percentage of the current window', 'Recipient approves and sees what they keep', 'Reserve once, atomically'];
+const FLOW_STEPS = [
+  {
+    title: 'Check sharing readiness',
+    body: 'See why each provider is blocked, with no request recorded while sharing stays off.',
+  },
+  {
+    title: 'The recipient decides',
+    body: 'When sharing is on, only the recipient can approve or decline — and they see how much they keep.',
+  },
+  {
+    title: 'Reserve once, atomically',
+    body: 'Once a provider is verified, approval reserves the share once and a retry can never apply it twice.',
+  },
+  {
+    title: 'Stop when the ground shifts',
+    body: 'Leaving the group or disconnecting the provider stops new calls against the share.',
+  },
+];
+
+const HOUSE_RULES = [
+  {
+    title: 'Credentials stay private.',
+    body: 'Provider keys are encrypted at rest and never returned to the browser or shown to other members.',
+  },
+  {
+    title: 'Prompts and responses stay out of the ledger.',
+    body: 'Family Gateway records usage amounts, not the content of your work.',
+  },
+  {
+    title: 'Decisions are recorded.',
+    body: 'Every pending request expires when its window ends, and only current group members who sent or received a request can read it.',
+  },
+];
+
+const PREVIEW_TILES = [
+  {
+    kicker: 'Provider',
+    title: 'Anthropic',
+    meta: 'Sharing not supported',
+    detail: 'Usage tracking not available yet',
+    dot: 'status-dot--danger',
+    tone: 'plain' as const,
+  },
+  {
+    kicker: 'Provider',
+    title: 'OpenAI',
+    meta: 'Sharing not supported',
+    detail: 'Usage tracking not available yet',
+    dot: 'status-dot--danger',
+    tone: 'plain' as const,
+  },
+  {
+    kicker: 'Provider',
+    title: 'OpenRouter',
+    meta: 'Sharing not verified',
+    detail: 'Usage tracking only',
+    dot: 'status-dot--warn',
+    tone: 'accent' as const,
+  },
+  {
+    kicker: 'Step 01',
+    title: 'Request',
+    meta: 'Ask for a percentage of the current weekly window',
+    tone: 'plain' as const,
+  },
+  {
+    kicker: 'Step 02',
+    title: 'Recipient approves',
+    meta: 'They approve with a clear view of what they keep',
+    tone: 'plain' as const,
+  },
+  {
+    kicker: 'Step 03',
+    title: 'Reserve once',
+    meta: 'Approval reserves the share once, so retries never double it',
+    tone: 'plain' as const,
+  },
+];
 
 function ReadinessPreview() {
   return (
     <aside className="preview-panel" aria-label="Sharing readiness preview">
-      <div className="preview-head">
-        <div>
-          <p className="preview-kicker">Sharing readiness</p>
-          <p className="preview-title">A private group, checked provider by provider</p>
-        </div>
-        <span className="preview-chip">Read-only</span>
-      </div>
-      <ul className="preview-list">
-        {PROVIDER_LEDGER.map((provider) => {
-          const active = provider.name === 'OpenRouter';
-          return (
-            <li className={`preview-row${active ? ' preview-row--focus' : ''}`} key={provider.name}>
-              <div className="preview-row__head">
-                <span className="preview-provider">{provider.name}</span>
-                <span className="preview-status">
-                  <span
-                    className={`status-dot ${active ? 'status-dot--warn' : 'status-dot--quiet'}`}
-                    aria-hidden="true"
-                  />
-                  {provider.sharing}
-                </span>
-              </div>
-              <span className="preview-row__meta">
-                {active ? 'Usage tracking only · spend and limits read when reported' : 'Usage tracking not available yet'}
-              </span>
-            </li>
-          );
-        })}
+      <ul className="specimen-grid">
+        {PREVIEW_TILES.map((tile) => (
+          <li
+            className={`specimen-tile${tile.tone === 'accent' ? ' specimen-tile--accent' : ''}`}
+            key={tile.kicker + tile.title}
+          >
+            <span className="specimen-tile__kicker">{tile.kicker}</span>
+            <span className="specimen-tile__title">{tile.title}</span>
+            <span className="specimen-tile__meta">
+              {tile.dot ? <span className={`status-dot ${tile.dot}`} aria-hidden="true" /> : null}
+              {tile.meta}
+            </span>
+            {tile.detail ? <span className="specimen-tile__detail">{tile.detail}</span> : null}
+          </li>
+        ))}
       </ul>
-      <div className="preview-flow">
-        <p className="preview-kicker">Once a provider verifies sharing</p>
-        <ol className="preview-steps">
-          {PREVIEW_STEPS.map((step, index) => (
-            <li key={step}>
-              <span className="preview-step-num" aria-hidden="true">
-                {index + 1}
-              </span>
-              {step}
-            </li>
-          ))}
-        </ol>
-      </div>
     </aside>
   );
 }
@@ -155,17 +205,13 @@ export function LandingPage() {
   const authenticated = Boolean(session?.authenticated);
 
   return (
-    <>
+    <div className="landing-page">
       <section className="hero">
-        <div className="container hero__grid">
-          <div className="hero-copy">
+        <div className="container">
+          <div className="landing-hero">
             <p className="hero-eyebrow">Private AI allowance ledger</p>
             <h1 className="hero-title">Share the AI usage you don’t need.</h1>
-            <p className="hero-lede">
-              Family Gateway is a private ledger for your household or group. Create a private group, see which provider
-              limits are real, and check why allowance requests stay blocked until a provider allows sharing. Nothing
-              moves until both sides agree — and nothing moves at all unless the provider allows it.
-            </p>
+            <p className="hero-lede">A quiet ledger for the AI allowance your household or group can honestly share.</p>
             <div className="hero-actions">
               {authenticated ? (
                 <Button asChild size="lg">
@@ -176,9 +222,10 @@ export function LandingPage() {
                   <Link to="/signin">Sign in to start a group</Link>
                 </Button>
               )}
-              <Button asChild variant="outline" size="lg">
-                <a href="#provider-status">Read the provider ledger</a>
-              </Button>
+              <a className="hero-link" href="#provider-status">
+                Read the provider ledger
+                <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+              </a>
             </div>
             <div className="hero-foot">
               <Badge variant="outline" className={WARN_BADGE_CLASS}>
@@ -187,118 +234,82 @@ export function LandingPage() {
               <span>No launch provider has verified allowance sharing between accounts yet.</span>
             </div>
           </div>
-          <div className="hero-visual">
-            <ReadinessPreview />
-          </div>
+          <ReadinessPreview />
         </div>
       </section>
 
-      <section className="doc-section" id="how-it-works" aria-labelledby="how-title">
+      <section className="doc-section landing-section" id="how-it-works" aria-labelledby="how-title">
         <div className="container">
-          <div className="doc-panel">
+          <header className="landing-section__head">
             <h2 className="doc-title" id="how-title">
               A request is a promise, not a transfer.
             </h2>
-            <p className="doc-lede">
-              An approved request would reserve part of one member’s allowance for another member of the same private
-              group. A percentage always applies to the recipient’s total allowance for the current usage window — never
-              to whatever happens to be left.
-            </p>
-            <div className="doc-grid doc-grid--asym">
-              <div className="prose">
-                <p>
-                  Usage moves in weekly windows, Monday 00:00 UTC to the next Monday 00:00 UTC. Unused shared allowance
-                  never carries into a new window. If the recipient’s provider resets sooner than the window ends, that
-                  provider limit will still apply to the share.
-                </p>
-                <p>
-                  <strong>One provider, one window.</strong> Once sharing is enabled, a share will only be spendable on
-                  the provider and window named on the request. It will stop for new calls if either member leaves the
-                  group or the underlying provider connection is disconnected.
-                </p>
-                <p>
-                  <strong>No pooling, no subscription sharing.</strong> Family Gateway does not combine provider accounts
-                  or treat a consumer subscription as transferable. Every shared amount has to rest on an allowance the
-                  provider actually permits.
-                </p>
-                <Alert className={WARN_ALERT_CLASS} role="status">
-                  <span className="block font-semibold">Sharing is not switched on.</span>
-                  No launch provider — Anthropic, OpenAI, or OpenRouter — has confirmed that transferring allowance
-                  between accounts is allowed. There is no request form while sharing is gated; the group page shows the
-                  reason for each provider, both balances stay unchanged, and no provider limit is raised.
-                </Alert>
+          </header>
+          <div className="stage">
+            <div className="stage-panel">
+              <div className="stage-panel__bar">
+                <div>
+                  <p className="stage-panel__kicker">Request flow</p>
+                  <p className="stage-panel__title">How a request would work</p>
+                </div>
+                <span className="preview-chip">Read-only</span>
               </div>
-              <ol className="steps">
-                <li>
-                  <div>
-                    <h3>Check sharing readiness</h3>
-                    <p>
-                      Open a group to see why each provider cannot be shared yet and where a real next step exists.
-                      There is no request form while sharing is gated, so no request is recorded and no balance changes.
-                      Once a provider supports sharing, the form will show the provider, recipient, percentage, and
-                      window reset before anything is sent.
-                    </p>
-                  </div>
-                </li>
-                <li>
-                  <div>
-                    <h3>The recipient decides</h3>
-                    <p>
-                      When sharing is enabled, only the recipient can approve or decline, and they see how much allowance
-                      they keep. Until then, neither balance changes. While sharing is gated, no request is recorded.
-                    </p>
-                  </div>
-                </li>
-                <li>
-                  <div>
-                    <h3>Reserve once, atomically</h3>
-                    <p>
-                      Once a provider is verified, approving will check that the recipient still has enough unused,
-                      eligible allowance, then reserve the shared amount for the requester and remove it from the
-                      recipient’s available balance in one operation. Retrying will never apply it twice.
-                    </p>
-                  </div>
-                </li>
-                <li>
-                  <div>
-                    <h3>Stop when the ground shifts</h3>
-                    <p>
-                      When calls are routed, leaving the group or disconnecting the provider will stop new calls against
-                      the share. If the gateway cannot tell whether an allowance covers a call, it will not spend from
-                      that allowance.
-                    </p>
-                  </div>
-                </li>
-              </ol>
+              <div className="doc-grid doc-grid--asym landing-work-grid">
+                <div className="prose">
+                  <p className="landing-summary">
+                    One request, one provider, one week — and nothing moves unless the recipient says yes and the
+                    provider allows it.
+                  </p>
+                  <Alert className={WARN_ALERT_CLASS} role="status">
+                    <span className="block font-semibold">Sharing is not switched on.</span>
+                    No launch provider — Anthropic, OpenAI, or OpenRouter — has confirmed that allowance can move between
+                    accounts, so there is no request form and no balance changes.
+                  </Alert>
+                </div>
+                <ol className="steps">
+                  {FLOW_STEPS.map((step) => (
+                    <li key={step.title}>
+                      <div>
+                        <h3>{step.title}</h3>
+                        <p>{step.body}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      <section className="doc-section" id="provider-status" aria-labelledby="provider-title">
+      <section className="doc-section landing-section" id="provider-status" aria-labelledby="provider-title">
         <div className="container">
-          <div className="doc-panel">
+          <header className="landing-section__head">
             <h2 className="doc-title" id="provider-title">
               What each provider allows today.
             </h2>
-            <p className="doc-lede">
-              Capabilities are recorded per connection. A connection is either sharing supported, usage tracking only,
-              or neither — never assumed.
-            </p>
-            <div className="provider-grid">
+            <p className="doc-lede">Every connection carries its own honest label, never a hopeful guess.</p>
+          </header>
+          <div className="stage stage--providers">
+            <div className="landing-provider-grid">
               {PROVIDER_LEDGER.map((provider) => (
-                <article className="provider-entry" key={provider.name}>
-                  <div className="provider-entry__head">
-                    <h3 className="provider-entry__name">{provider.name}</h3>
+                <article className="landing-provider" key={provider.name}>
+                  <div className="landing-provider__head">
+                    <h3 className="landing-provider__name">{provider.name}</h3>
                     <Badge variant={provider.sharingVariant} className={provider.sharingClass}>
                       {provider.sharing}
                     </Badge>
                     <Badge variant={provider.trackingVariant}>{provider.tracking}</Badge>
                   </div>
-                  {provider.paragraphs.map((paragraph) => (
-                    <p key={paragraph}>{paragraph}</p>
-                  ))}
-                  <p>
+                  <p>{provider.summary}</p>
+                  {provider.notes ? (
+                    <ul className="landing-provider__notes">
+                      {provider.notes.map((note) => (
+                        <li key={note}>{note}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <p className="landing-provider__docs">
                     <Button asChild variant="link" className="h-auto justify-start px-0">
                       <a
                         href={provider.docsUrl}
@@ -317,16 +328,15 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="doc-section" aria-labelledby="today-title">
+      <section className="doc-section landing-section" aria-labelledby="today-title">
         <div className="container">
-          <div className="doc-panel">
+          <header className="landing-section__head">
             <h2 className="doc-title" id="today-title">
               What works today, plainly.
             </h2>
-            <p className="doc-lede">
-              Everything listed here is implemented and covered by automated tests. Anything gated is refused by the
-              server, not hidden behind a disabled button.
-            </p>
+            <p className="doc-lede">Here is what runs today, and what stays off until a provider says yes.</p>
+          </header>
+          <div className="stage stage--today">
             <div className="today-grid">
               {TODAY_ROWS.map((row) => (
                 <article className="today-card" key={row.title}>
@@ -344,46 +354,41 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="doc-section" aria-labelledby="rules-title">
+      <section className="doc-section landing-section" aria-labelledby="rules-title">
         <div className="container">
-          <div className="doc-panel">
+          <header className="landing-section__head">
             <h2 className="doc-title" id="rules-title">
               House rules
             </h2>
-            <div className="doc-grid doc-grid--asym">
-              <div className="prose">
-                <p>
-                  <strong>Credentials stay private.</strong> Provider keys are encrypted at rest and never returned to the
-                  browser, logged, or shown to other members. You can disconnect a provider at any time.
-                </p>
-                <p>
-                  <strong>Prompts and responses stay out of the ledger.</strong> Family Gateway records usage amounts,
-                  not the content of your work. One member never sees another member’s prompts, responses, or unrelated
-                  usage.
-                </p>
-                <p>
-                  <strong>Decisions are recorded.</strong> Every stored request records who declined or canceled it and
-                  when. Pending requests expire when their usage window ends, and only current group members who sent or
-                  received a request can read it.
-                </p>
-              </div>
-              <div className="cta-card">
+            <p className="doc-lede">A few plain promises keep every member’s keys and work private.</p>
+          </header>
+          <div className="landing-rules">
+            <ul className="landing-rules__list">
+              {HOUSE_RULES.map((rule) => (
+                <li className="landing-rule" key={rule.title}>
+                  <h3 className="landing-rule__title">{rule.title}</h3>
+                  <p>{rule.body}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="stage landing-rules__stage">
+              <div className="stage-panel landing-closing">
                 <Alert className={ACCENT_ALERT_CLASS} role="status">
                   <span className="block font-semibold">Start where the ground is solid.</span>
-                  Sign in with Google, create a private group, invite someone you trust, and connect a provider to see
-                  what usage can honestly be tracked. Sharing turns on only after a provider verifies it.
+                  Sign in, start a private group, and connect a provider to see what usage can honestly be tracked —
+                  sharing turns on only after a provider verifies it.
                 </Alert>
                 <div className="btn-row">
                   {authenticated ? (
-                    <Button asChild>
+                    <Button asChild size="lg">
                       <Link to="/app">Open your ledger</Link>
                     </Button>
                   ) : (
-                    <Button asChild>
+                    <Button asChild size="lg">
                       <Link to="/signin">Sign in</Link>
                     </Button>
                   )}
-                  <Button asChild variant="outline">
+                  <Button asChild variant="outline" size="lg">
                     <Link to="/#provider-status">Compare providers</Link>
                   </Button>
                 </div>
@@ -392,6 +397,6 @@ export function LandingPage() {
           </div>
         </div>
       </section>
-    </>
+    </div>
   );
 }
