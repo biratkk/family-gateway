@@ -1,8 +1,13 @@
-import { Link } from 'react-router-dom';
+import * as React from 'react';
+import { Link, useOutletContext } from 'react-router-dom';
+import type { AppOutletContext } from '../components/layout.tsx';
+import { OpenCodePilotPanel } from '../components/opencode-pilot-panel.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
+import { apiRequest } from '../lib/api.ts';
 import { WARN_ALERT_CLASS } from '../lib/ui.ts';
+import type { OpenCodePilotResponse } from '../lib/types.ts';
 
 const TOOLS: Array<{ name: string; body: string }> = [
   {
@@ -41,6 +46,27 @@ const TIERS: Array<{ name: string; speed: string; reasoning: string; capabilitie
 ];
 
 export function ToolsPage() {
+  const { session } = useOutletContext<AppOutletContext>();
+  const [pilotData, setPilotData] = React.useState<OpenCodePilotResponse | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    apiRequest<OpenCodePilotResponse>('/api/tools/opencode')
+      .then((result) => {
+        if (!cancelled) setPilotData(result);
+      })
+      .catch(() => {
+        if (!cancelled) setPilotData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (pilotData?.pilot.enabled) {
+    return <OpenCodePilotPanel session={session} initial={pilotData} />;
+  }
+
   return (
     <>
       <header className="page-head">
