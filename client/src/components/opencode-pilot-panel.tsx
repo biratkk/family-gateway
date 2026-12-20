@@ -152,6 +152,11 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
           The opt-in OpenCode pilot routes only your own active OpenRouter API connection through Family Gateway. Each
           OpenCode connection gets a narrow, revocable gateway credential instead of your provider key.
         </p>
+        <p className="mt-3">
+          <Button asChild variant="link" className="provider-doc-link h-auto justify-start px-0">
+            <Link to="/docs/coding-tools">Read the coding tools guide</Link>
+          </Button>
+        </p>
       </header>
 
       <Alert className={WARN_ALERT_CLASS}>

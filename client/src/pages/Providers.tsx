@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
@@ -269,6 +269,11 @@ export function ProvidersPage() {
         <p className="page-lede">
           Each connection records what the provider actually allows: sharing supported, usage tracking only, or neither.
           Credentials are encrypted at rest, never returned to the browser, and never logged. Disconnect at any time.
+        </p>
+        <p className="mt-3">
+          <Button asChild variant="link" className="provider-doc-link h-auto justify-start px-0">
+            <Link to="/docs/providers">Read the provider and tracking guide</Link>
+          </Button>
         </p>
       </header>
 

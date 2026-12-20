@@ -66,6 +66,11 @@ export function ToolsPage() {
         <p className="page-lede">
           Only OpenCode has a path today, and only when a self-hosting operator opts in to the experimental pilot.
         </p>
+        <p className="mt-3">
+          <Button asChild variant="link" className="provider-doc-link h-auto justify-start px-0">
+            <Link to="/docs/coding-tools">Read the coding tools guide</Link>
+          </Button>
+        </p>
       </header>
 
       <Alert className={WARN_ALERT_CLASS}>
