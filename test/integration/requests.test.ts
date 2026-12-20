@@ -122,8 +122,10 @@ test('requests stay blocked with the same provider-wide refusal whether a recipi
     const connectedError = (connected.json() as { error: { code: string; message: string } }).error;
     const notConnectedError = (notConnected.json() as { error: { code: string; message: string } }).error;
     assert.deepEqual(notConnectedError, connectedError, `${provider} refusal must not reveal connection state`);
-    assert.match(notConnectedError.message, /has not been verified as supporting allowance sharing/);
+    assert.match(notConnectedError.message, /Family Gateway has no verified member-to-member allowance-sharing mechanism/);
     assert.match(notConnectedError.message, /no balance changed/);
+    assert.equal(/has not been verified as supporting allowance sharing/.test(notConnectedError.message), false);
+    assert.equal(/cannot be shared between accounts|does not offer delegated usage/.test(notConnectedError.message), false);
     assert.equal(/has not connected an active/.test(notConnectedError.message), false);
   }
 

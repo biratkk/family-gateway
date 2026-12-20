@@ -288,7 +288,7 @@ export async function acceptInvitation(
       userId: user.id,
       kind: 'group.joined',
       title: `You joined ${row.group_name}`,
-      body: 'Your group is ready. Provider sharing stays off until a provider supports it.',
+      body: 'Your group is ready. Allowance sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
       link: `/app/groups/${row.group_id}`,
       at: nowIso,
     });

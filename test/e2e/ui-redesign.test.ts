@@ -204,7 +204,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();

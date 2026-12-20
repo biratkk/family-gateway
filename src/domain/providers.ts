@@ -91,7 +91,7 @@ export const PROVIDER_CATALOG: Record<ProviderId, ProviderInfo> = {
       capability: 'unsupported',
       summary: 'Sharing not verified',
       reason:
-        'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members, so sharing stays off. Family Gateway will not spend from a connected key on anyone else’s behalf.',
+        'Family Gateway has no verified provider-supported member-to-member allowance-sharing mechanism for OpenRouter, so sharing stays off. Family Gateway will not spend from a connected key on anyone else’s behalf.',
     },
     tracking: {
       capability: 'supported',
