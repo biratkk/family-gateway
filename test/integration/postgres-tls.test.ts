@@ -25,10 +25,18 @@ const wrongHostConnection: TestDatabaseConnection | null = wrongHostDatabaseUrl
   ? parseLoopbackTestDatabaseUrl(wrongHostDatabaseUrl)
   : null;
 
-function createTlsAdminClient(connection: TestDatabaseConnection, ca: string): pg.Client {
+function createTlsAdminClient(
+  connection: TestDatabaseConnection,
+  ca: string,
+  options: { allowHostnameMismatch?: boolean } = {},
+): pg.Client {
   return new pg.Client({
     ...testDatabaseClientConfig(connection),
-    ssl: { rejectUnauthorized: true, ca },
+    ssl: {
+      rejectUnauthorized: true,
+      ca,
+      ...(options.allowHostnameMismatch ? { checkServerIdentity: () => undefined } : {}),
+    },
   });
 }
 
@@ -39,15 +47,23 @@ test('PostgreSQL verify-full succeeds over TLS with the configured CA and matchi
   const ca = readFileSync(caPath, 'utf8');
   const wrongCa = readFileSync(wrongCaPath, 'utf8');
   const schema = `fg_tls_ca_${randomBytes(5).toString('hex')}`;
+  const wrongHostSchema = `fg_tls_host_${randomBytes(5).toString('hex')}`;
   const admin = createTlsAdminClient(tlsConnection, ca);
+  const wrongHostAdmin = createTlsAdminClient(wrongHostConnection, ca, { allowHostnameMismatch: true });
   await admin.connect();
+  await wrongHostAdmin.connect();
+  let db: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
+  let wrongHostDb: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
   try {
     const sslRow = await admin.query<{ ssl: boolean }>(
       'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()',
     );
     assert.equal(sslRow.rows[0]?.ssl, true, 'admin setup connection must use TLS');
+    const wrongHostSslRow = await wrongHostAdmin.query<{ ssl: boolean }>(
+      'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()',
+    );
+    assert.equal(wrongHostSslRow.rows[0]?.ssl, true, 'wrong-host cleanup admin connection must use TLS');
     await admin.query(`CREATE SCHEMA "${schema}"`);
-    let db: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
     try {
       const baseEnv = {
         DATABASE_URL: tlsDatabaseUrl,
@@ -75,7 +91,6 @@ test('PostgreSQL verify-full succeeds over TLS with the configured CA and matchi
         'verify-full must reject a server certificate signed by a different CA',
       );
 
-      const wrongHostSchema = `fg_tls_host_${randomBytes(5).toString('hex')}`;
       const wrongHostConfig = makeTestConfig({
         DATABASE_URL: wrongHostDatabaseUrl,
         DATABASE_SSL_MODE: 'verify-full',
@@ -88,14 +103,24 @@ test('PostgreSQL verify-full succeeds over TLS with the configured CA and matchi
         'verify-full must reject a trusted certificate for the wrong hostname',
       );
       await assert.rejects(
-        openAppDatabase(wrongHostConfig.database, { schema: wrongHostSchema }),
+        async () => {
+          wrongHostDb = await openAppDatabase(wrongHostConfig.database, { schema: wrongHostSchema });
+        },
         /Hostname\/IP address does not match certificate's altnames|altnames|does not match/i,
         'runtime verify-full must reject a trusted certificate for the wrong hostname',
       );
+      const absent = await wrongHostAdmin.query<{ n: number }>(
+        'SELECT COUNT(*)::int AS n FROM pg_namespace WHERE nspname = $1',
+        [wrongHostSchema],
+      );
+      assert.equal(absent.rows[0]?.n, 0, 'wrong-hostname rejection must not create schema objects');
     } finally {
       await db?.close();
     }
   } finally {
+    await wrongHostDb?.close().catch(() => undefined);
+    await wrongHostAdmin.query(`DROP SCHEMA IF EXISTS "${wrongHostSchema}" CASCADE`).catch(() => undefined);
+    await wrongHostAdmin.end();
     await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
     await admin.end();
   }
@@ -108,7 +133,12 @@ test(
   const mainUrl = process.env.TEST_DATABASE_URL?.trim();
   if (!tlsDatabaseUrl || !caPath || !tlsConnection) throw new Error('TLS test environment missing');
   if (!mainUrl) throw new Error('TEST_DATABASE_URL is required');
-  parseLoopbackTestDatabaseUrl(mainUrl);
+  const mainConnection = parseLoopbackTestDatabaseUrl(mainUrl);
+  assert.equal(
+    tlsConnection.database,
+    mainConnection.database,
+    'TEST_DATABASE_URL and TEST_TLS_DATABASE_URL must use the same database name for the cross-cluster identity test',
+  );
   const runtimeUrl = new URL(tlsDatabaseUrl);
   runtimeUrl.searchParams.set('sslmode', 'verify-full');
   const migrationUrl = new URL(mainUrl);
@@ -127,7 +157,6 @@ test(
     /same PostgreSQL cluster and database/,
     'different clusters with the same database name must fail closed before migration',
   );
-  const mainConnection = parseLoopbackTestDatabaseUrl(mainUrl);
   const mainAdmin = new pg.Client(testDatabaseClientConfig(mainConnection));
   await mainAdmin.connect();
   const tlsAdmin = createTlsAdminClient(tlsConnection, readFileSync(caPath, 'utf8'));
