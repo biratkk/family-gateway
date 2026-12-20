@@ -1296,51 +1296,79 @@ test('allowance requests are refused with an honest reason, change nothing, and 
 
   await rita.goto(`${server.baseUrl}/app/groups/${groupId}`);
   await rita.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
-  await waitForCondition(
-    async () => (await rita.locator('#request-recipient').innerText()).includes('Sam Studious'),
-    'request form should default to the other member once they join',
-  );
-  await rita.locator('#request-percent').fill('25');
-  await rita.locator('#request-message').fill('Pairing on the API today.');
-  const summaryText = await rita
-    .locator('section[aria-labelledby="requests-title"]')
-    .getByRole('status')
-    .filter({ hasText: 'Before you send' })
-    .innerText();
+  const readiness = rita.getByTestId('sharing-readiness');
+  await readiness.waitFor({ state: 'visible' });
+  const readinessText = await readiness.innerText();
   for (const expected of [
-    'Provider: OpenRouter',
-    'Recipient: Sam Studious',
-    'Amount: 25%',
-    'of their total OpenRouter allowance for this window',
-    'calculated from their total allowance, not what is left',
-    'Window resets:',
-    'Unused shared allowance never carries into the next window',
-    'the server will refuse this request with an explanation and change no balances',
+    'Sharing readiness',
+    'No request can be sent from this group yet.',
+    'Approval, reservation, and balance changes remain gated',
+    'Nothing on this page creates a request or changes a balance.',
+    'Anthropic',
+    'Sharing not supported',
+    'Claude Pro and Max subscriptions cannot be shared between accounts',
+    'OpenAI',
+    'ChatGPT subscriptions cannot be shared between accounts',
+    'OpenRouter',
+    'Sharing not verified',
+    'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',
+    'Usage tracking only',
+    'Track OpenRouter usage',
+    'Usage tracking does not enable sharing.',
   ]) {
-    assert.ok(summaryText.includes(expected), `pre-send summary should include: ${expected} (got: ${summaryText})`);
+    assert.ok(readinessText.includes(expected), `sharing readiness should include: ${expected} (got: ${readinessText})`);
   }
+  assert.equal(await readiness.getByRole('link').count(), 1, 'only OpenRouter has a real next step');
+  assert.equal(await readiness.getByRole('link', { name: 'Track OpenRouter usage' }).count(), 1);
+  const requestSection = rita.locator('section[aria-labelledby="requests-title"]');
+  assert.equal(await requestSection.locator('input, textarea, select').count(), 0, 'no request form fields remain');
+  assert.equal(await requestSection.getByRole('button', { name: /Send request|Approve|Reserve/ }).count(), 0);
+  assert.equal(await rita.locator('#request-recipient').count(), 0);
 
-  await rita.getByRole('button', { name: 'Send request' }).click();
-  await rita
-    .getByRole('alert')
-    .filter({ hasText: /OpenRouter has not been verified as supporting allowance sharing/ })
-    .waitFor({ state: 'visible' });
-  const refusal = await rita.getByRole('alert').innerText();
-  assert.match(refusal, /Nothing was sent, and no balance changed\./);
-  assert.ok(refusal.includes('Family Gateway will not spend from a connected key on anyone else’s behalf.'));
+  const refusals = await rita.evaluate(async (target) => {
+    const [groupResponse, sessionResponse] = await Promise.all([
+      fetch(`/api/groups/${target.groupId}`),
+      fetch('/api/session'),
+    ]);
+    const groupBody = (await groupResponse.json()) as {
+      group: { members: Array<{ userId: string; email: string }> };
+    };
+    const sessionBody = (await sessionResponse.json()) as { csrfToken: string };
+    const sam = groupBody.group.members.find((member) => member.email === 'sam.studious@example.test');
+    if (!sam) throw new Error('Sam is missing from the group.');
+    const post = async (provider: string) => {
+      const response = await fetch(`/api/groups/${target.groupId}/requests`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': sessionBody.csrfToken },
+        body: JSON.stringify({
+          recipientId: sam.userId,
+          provider,
+          percent: 25,
+          message: 'Pairing on the API today.',
+        }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    return { openrouter: await post('openrouter'), anthropic: await post('anthropic') };
+  }, { groupId });
+  assert.equal(refusals.openrouter.status, 409);
+  assert.equal(refusals.openrouter.body.error.code, 'sharing_unsupported');
+  assert.match(refusals.openrouter.body.error.message, /OpenRouter has not been verified as supporting allowance sharing/);
+  assert.match(refusals.openrouter.body.error.message, /Nothing was sent, and no balance changed\./);
+  assert.ok(
+    refusals.openrouter.body.error.message.includes(
+      'Family Gateway will not spend from a connected key on anyone else’s behalf.',
+    ),
+  );
+  assert.equal(refusals.anthropic.status, 409);
+  assert.equal(refusals.anthropic.body.error.code, 'no_eligible_connection');
+  assert.match(refusals.anthropic.body.error.message, /Sam Studious has not connected an active Anthropic key/);
+  assert.match(refusals.anthropic.body.error.message, /Nothing was sent\./);
   const requestsAfterOpenRouter = await evaluateJson<{ body: { requests: unknown[] } }>(
     rita,
     `/api/groups/${groupId}/requests`,
   );
   assert.deepEqual(requestsAfterOpenRouter.body.requests, []);
-
-  await chooseOption(rita, '#request-provider', 'Anthropic');
-  await rita.getByRole('button', { name: 'Send request' }).click();
-  await rita
-    .getByRole('alert')
-    .filter({ hasText: /Sam Studious has not connected an active Anthropic key to Family Gateway/ })
-    .waitFor({ state: 'visible' });
-  assert.match(await rita.getByRole('alert').innerText(), /Nothing was sent\./);
 
   await sam.reload();
   await sam.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
