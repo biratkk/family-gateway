@@ -7,6 +7,7 @@ data/
 *.sqlite-wal
 test-results/
 dist/
+.vercel/
 playwright-report/
 .DS_Store
 coverage/
