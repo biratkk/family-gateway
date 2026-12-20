@@ -10,18 +10,23 @@ import {
 } from '../lib/docs.ts';
 import '../styles/docs.css';
 
+function focusMainContent(): void {
+  document.getElementById('main')?.focus({ preventScroll: true });
+}
+
 function DocsSearch({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
-  const previousPathname = React.useRef(location.pathname);
+  const previousLocation = React.useRef(`${location.key}:${location.pathname}`);
   const [query, setQuery] = React.useState('');
   const results = React.useMemo(() => searchDocs(query), [query]);
   const trimmed = query.trim();
 
   React.useEffect(() => {
-    if (previousPathname.current === location.pathname) return;
-    previousPathname.current = location.pathname;
+    const nextLocation = `${location.key}:${location.pathname}`;
+    if (previousLocation.current === nextLocation) return;
+    previousLocation.current = nextLocation;
     setQuery('');
-  }, [location.pathname]);
+  }, [location.key, location.pathname]);
   const statusText = trimmed
     ? results.length === 0
       ? `No page matches “${trimmed}”.`
@@ -71,6 +76,7 @@ function DocsSearch({ onNavigate }: { onNavigate?: () => void }) {
                   onClick={() => {
                     setQuery('');
                     onNavigate?.();
+                    focusMainContent();
                   }}
                 >
                   <span className="docs-search__result-title">{page.title}</span>
@@ -119,16 +125,17 @@ export function DocsLayout() {
   const location = useLocation();
   const [navOpen, setNavOpen] = React.useState(false);
   const toggleRef = React.useRef<HTMLButtonElement | null>(null);
-  const previousPathname = React.useRef(location.pathname);
+  const previousLocation = React.useRef(`${location.key}:${location.pathname}`);
   const page = getDocPage(location.pathname);
 
   React.useEffect(() => {
-    if (previousPathname.current === location.pathname) return;
-    previousPathname.current = location.pathname;
+    const nextLocation = `${location.key}:${location.pathname}`;
+    if (previousLocation.current === nextLocation) return;
+    previousLocation.current = nextLocation;
     setNavOpen(false);
     if (location.hash) return;
-    document.getElementById('main')?.focus({ preventScroll: true });
-  }, [location.pathname, location.hash]);
+    focusMainContent();
+  }, [location.key, location.pathname, location.hash]);
 
   React.useEffect(() => {
     if (!navOpen) return;
@@ -181,7 +188,15 @@ export function DocsLayout() {
             <DocsSearch onNavigate={() => setNavOpen(false)} />
             <nav className="docs-nav" aria-label="Documentation">
               <div className="docs-nav__group">
-                <NavLink className="docs-nav__link" to="/docs" end onClick={() => setNavOpen(false)}>
+                <NavLink
+                  className="docs-nav__link"
+                  to="/docs"
+                  end
+                  onClick={() => {
+                    setNavOpen(false);
+                    focusMainContent();
+                  }}
+                >
                   Overview
                 </NavLink>
               </div>
@@ -193,7 +208,10 @@ export function DocsLayout() {
                       className="docs-nav__link"
                       key={item.path}
                       to={item.path}
-                      onClick={() => setNavOpen(false)}
+                      onClick={() => {
+                        setNavOpen(false);
+                        focusMainContent();
+                      }}
                     >
                       {item.navLabel}
                     </NavLink>

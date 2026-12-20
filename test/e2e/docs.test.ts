@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
-import { DOC_PAGES, searchDocs } from '../../client/src/lib/docs.ts';
+import { DOC_PAGES } from '../../client/src/lib/docs.ts';
 import { DOC_SEARCH_TEXT } from '../../client/src/lib/docs-search-text.ts';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
 
@@ -220,15 +221,15 @@ test('docs deep links serve the SPA and every guide keeps the current limits hon
       );
     }
     const sectionsText = await page.locator('.docs-sections').innerText();
-    assert.ok((DOC_SEARCH_TEXT[route.path] ?? []).length > 0, `${route.path} has a generated body search index`);
-    const bodyTokens = new Set(sectionsText.toLowerCase().match(/[a-z0-9][a-z0-9_.:/@+-]*/g) ?? []);
-    for (const token of bodyTokens) {
-      if (token.length < 2) continue;
-      assert.ok(
-        searchDocs(token).some((docPage) => docPage.path === route.path),
-        `${route.path} body token "${token}" is searchable`,
-      );
-    }
+    const renderedLines = sectionsText
+      .split(/\n+/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    assert.deepEqual(
+      DOC_SEARCH_TEXT[route.path],
+      renderedLines,
+      `${route.path} generated body search text exactly matches the rendered page body`,
+    );
     const sidebarActive = page.locator('.docs-nav__link[aria-current="page"]');
     assert.equal(await sidebarActive.count(), 1, `${route.path} marks exactly one sidebar link active`);
     const topDocs = page.locator('.site-nav .nav-links').getByRole('link', { name: 'Docs', exact: true });
@@ -381,6 +382,14 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   await page.waitForURL(/\/docs\/troubleshooting$/);
   await page.getByRole('heading', { level: 1, name: 'Troubleshooting', exact: true }).waitFor({ state: 'visible' });
 
+  await search.fill('where to get help');
+  await results.waitFor({ state: 'visible' });
+  await results.getByRole('link', { name: /Troubleshooting/ }).click();
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#docs-search')?.value === '');
+  assert.match(page.url(), /\/docs\/troubleshooting$/);
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'main', 'current-page search result focuses main');
+
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -440,6 +449,18 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
 
   await page.getByRole('button', { name: 'Open docs menu' }).click();
   await page.locator('#docs-nav').waitFor({ state: 'visible' });
+  await page.locator('#docs-nav').getByRole('link', { name: 'Groups and invites', exact: true }).click();
+  await page.locator('#docs-nav').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.match(page.url(), /\/docs\/groups-and-invites$/);
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    'main',
+    'same-route docs navigation moves focus to main instead of body',
+  );
+
+  await page.getByRole('button', { name: 'Open docs menu' }).click();
+  await page.locator('#docs-nav').waitFor({ state: 'visible' });
   await page.locator('#docs-search').fill('OpenRouter');
   const mobileResult = page.locator('.docs-search__results').getByRole('link', { name: /Provider connections/ }).first();
   await mobileResult.waitFor({ state: 'visible' });
@@ -449,6 +470,24 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   assert.equal(await page.locator('#docs-nav').isVisible(), false, 'docs menu closes after following a mobile search result');
   await page.waitForFunction(() => document.activeElement?.id === 'main');
 
+  await page.getByRole('button', { name: 'Open docs menu' }).click();
+  await page.locator('#docs-nav').waitFor({ state: 'visible' });
+  await page.locator('#docs-search').fill('card');
+  const currentPageResult = page
+    .locator('.docs-search__results')
+    .getByRole('link', { name: /Provider connections/ })
+    .first();
+  await currentPageResult.waitFor({ state: 'visible' });
+  await currentPageResult.click();
+  await page.locator('#docs-nav').waitFor({ state: 'hidden' });
+  assert.match(page.url(), /\/docs\/providers$/);
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    'main',
+    'searching the current docs page focuses main instead of body',
+  );
+
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('button', { name: 'Open menu' }).click();
   const siteMenu = page.locator('#site-menu');
@@ -457,6 +496,12 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   await page.waitForURL(/\/docs$/);
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#site-menu').count(), 0, 'site mobile menu closes after navigating to docs');
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    'main',
+    'site mobile Docs navigation focuses main instead of body',
+  );
 
   await page.getByRole('button', { name: 'Open menu' }).click();
   const sameRouteMenu = page.locator('#site-menu');
@@ -465,6 +510,12 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   await page.waitForFunction(() => document.getElementById('site-menu') === null);
   assert.match(page.url(), /\/docs$/, 'clicking Docs for the current route keeps the same URL');
   assert.equal(await page.locator('#site-menu').count(), 0, 'site mobile menu closes when clicking the current-route Docs link');
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    'main',
+    'current-route site mobile Docs link focuses main instead of body',
+  );
 
   for (const route of DOC_ROUTES) {
     for (const width of ALL_WIDTHS) {
@@ -515,6 +566,16 @@ test('docs hash deep links scroll section anchors into the viewport', async () =
 
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('docs search index check mode matches rendered current source pages', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['--experimental-strip-types', 'scripts/generate-docs-search-index.ts', '--check'],
+    { cwd: process.cwd(), encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, `check mode failed: ${result.stderr || result.stdout}`);
+  assert.match(result.stdout, /Docs search index matches 9 rendered docs pages\./);
 });
 
 test('product pages keep their disclosures and link to docs, and signed-in nav fits tablet width', async () => {

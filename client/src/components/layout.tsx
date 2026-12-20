@@ -78,6 +78,11 @@ export function SiteHeader() {
     setMenuOpen(false);
   }, [location.pathname, location.hash]);
 
+  function closeMobileMenu(): void {
+    setMenuOpen(false);
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }
+
   return (
     <header className="site-nav">
       <div className="container site-nav__inner">
@@ -109,13 +114,13 @@ export function SiteHeader() {
       {menuOpen ? (
         <div className="nav-sheet" id="site-menu">
           <nav className="container nav-sheet__inner" aria-label="Main menu">
-            <Link className="nav-link" to="/#how-it-works" onClick={() => setMenuOpen(false)}>
+            <Link className="nav-link" to="/#how-it-works" onClick={closeMobileMenu}>
               How it works
             </Link>
-            <Link className="nav-link" to="/#provider-status" onClick={() => setMenuOpen(false)}>
+            <Link className="nav-link" to="/#provider-status" onClick={closeMobileMenu}>
               Provider status
             </Link>
-            <NavLink className="nav-link" to="/docs" onClick={() => setMenuOpen(false)}>
+            <NavLink className="nav-link" to="/docs" onClick={closeMobileMenu}>
               Docs
             </NavLink>
           </nav>
@@ -148,8 +153,8 @@ export function SiteFooter() {
           <div>
             <Brand to="/" label="Family Gateway home" />
             <p className="footer-note">
-              A private ledger for sharing AI usage allowances inside a group. Sharing stays off until a provider
-              confirms it is allowed.
+              A private ledger for sharing AI usage allowances inside a group. Sharing stays off in Family Gateway until
+              a verified provider-supported member-sharing mechanism exists.
             </p>
           </div>
           <div>
