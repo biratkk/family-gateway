@@ -390,7 +390,7 @@ export function DashboardPage() {
   return (
     <>
       <header className="page-head">
-        <h1 className="page-title">Your ledger, {session.user.name.split(' ')[0]}.</h1>
+        <h1 className="page-title">Your ledger</h1>
         <p className="page-lede">
           Your groups, provider connections, requests, and notifications in one place. The current usage window resets{' '}
           {windowResetLabel()}.

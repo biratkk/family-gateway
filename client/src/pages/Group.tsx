@@ -241,7 +241,7 @@ export function GroupPage() {
         <p className="page-lede">
           Private group · {memberCount} {memberCount === 1 ? 'member' : 'members'} · Created {formatDate(group.createdAt)}.
           Only current members can see this group and its activity. Requests are visible only to current members who
-          sent or received them.
+          sent or received them. One member never sees another member’s prompts, responses, or unrelated usage.
         </p>
       </header>
 

@@ -102,7 +102,7 @@ export function InvitePage() {
   return (
     <div className="container auth-wrap">
       <div className="auth-panel">
-        <h1 className="page-title">Join {invitation.groupName}.</h1>
+        <h1 className="page-title">Join {invitation.groupName}</h1>
         <p className="page-lede">
           {invitation.inviterName} invited <strong>{invitation.email}</strong> to a private group on Family Gateway.
         </p>

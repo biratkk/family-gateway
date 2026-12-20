@@ -93,7 +93,7 @@ export function SignInPage() {
   return (
     <div className="container auth-wrap">
       <div className="auth-panel">
-        <h1 className="page-title">Sign in to Family Gateway.</h1>
+        <h1 className="page-title">Sign in to Family Gateway</h1>
         <p className="page-lede">
           Google sign-in uses OpenID Connect with only the permissions needed to sign you in: your name, email address,
           and basic profile. Signing out of Family Gateway does not sign you out of Google. Your Google account stays

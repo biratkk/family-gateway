@@ -265,7 +265,7 @@ export function ProvidersPage() {
   return (
     <>
       <header className="page-head">
-        <h1 className="page-title">Provider connections.</h1>
+        <h1 className="page-title">Provider connections</h1>
         <p className="page-lede">
           Each connection records what the provider actually allows: sharing supported, usage tracking only, or neither.
           Credentials are encrypted at rest, never returned to the browser, and never logged. Disconnect at any time.
@@ -321,7 +321,7 @@ export function ProvidersPage() {
               </p>
               <p>
                 {info.note}{' '}
-                <Button asChild variant="link" className="h-auto justify-start px-0">
+                <Button asChild variant="link" className="provider-doc-link h-auto justify-start px-0">
                   <a href={info.docsUrl} target="_blank" rel="noreferrer" aria-label={`${info.name} API docs (opens in a new tab)`}>
                     {info.name} API docs
                   </a>
@@ -329,6 +329,27 @@ export function ProvidersPage() {
               </p>
             </article>
           ))}
+        </div>
+        <div className="provider-disclosure">
+          <h3 className="provider-disclosure__title">Key and disconnect notes</h3>
+          <ul className="disclosure-list">
+            <li>
+              <strong>Keys stay secret.</strong> Provider keys are verified before saving, encrypted at rest, and never
+              returned by the API or written to logs.
+            </li>
+            <li>
+              <strong>Disconnect is not physical erasure.</strong> Disconnecting clears the live stored credential and
+              stops active shares and pending requests, but cleanup is best effort and not a guarantee of physical
+              erasure: database logs, old row versions, replicas, backups, and filesystem snapshots may retain older
+              copies until they expire.
+            </li>
+            <li>
+              <strong>OpenRouter labels are literal.</strong> Reset times estimated from the key’s reset cadence are
+              labelled as estimates; remaining amounts calculated from the reported limit minus reported spend are
+              labelled as calculated; missing spend stays unknown instead of becoming zero, and no reported limit leaves
+              the balance unknown.
+            </li>
+          </ul>
         </div>
       </section>
 
@@ -475,9 +496,9 @@ export function ProvidersPage() {
                   ) : (
                     <p className="ledger-row__body mt-2">
                       This connection was disconnected. Its live stored credential was cleared, and any shares or
-                      pending requests tied to it were stopped. SQLite WAL cleanup is retried on later requests or after
-                      restart if a reader blocks it; this is best-effort cleanup, not guaranteed physical erasure, and
-                      backups or snapshots may retain older copies until they expire.
+                      pending requests tied to it were stopped. Cleanup is best effort and not a guarantee of physical
+                      erasure: database logs, old row versions, replicas, backups, and filesystem snapshots may retain
+                      older copies until they expire.
                     </p>
                   )}
                 </article>
