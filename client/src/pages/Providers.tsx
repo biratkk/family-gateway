@@ -151,13 +151,13 @@ export function ProvidersPage() {
   const [provider, setProvider] = React.useState<ProviderId>('openrouter');
   const [apiKey, setApiKey] = React.useState('');
   const [label, setLabel] = React.useState('');
-  const [connectError, setConnectError] = React.useState<string | null>(null);
-  const [connectKeyInvalid, setConnectKeyInvalid] = React.useState(false);
+  const [connectKeyError, setConnectKeyError] = React.useState<string | null>(null);
+  const [connectFormError, setConnectFormError] = React.useState<string | null>(null);
   const connectKeyRef = React.useRef<HTMLInputElement>(null);
 
-  function clearConnectError() {
-    setConnectError(null);
-    setConnectKeyInvalid(false);
+  function clearConnectErrors() {
+    setConnectKeyError(null);
+    setConnectFormError(null);
   }
 
   const load = React.useCallback(async () => {
@@ -186,11 +186,10 @@ export function ProvidersPage() {
     event.preventDefault();
     setActionError(null);
     setActionNote(null);
-    clearConnectError();
+    clearConnectErrors();
     const key = apiKey.trim();
     if (!key) {
-      setConnectError('Paste the provider API key to verify it. Nothing was saved.');
-      setConnectKeyInvalid(true);
+      setConnectKeyError('Paste the provider API key to verify it. Nothing was saved.');
       connectKeyRef.current?.focus();
       return;
     }
@@ -208,10 +207,13 @@ export function ProvidersPage() {
       );
       await load();
     } catch (error) {
-      const keyRejected = isKeyRejectionError(error);
-      setConnectError(errorMessage(error));
-      setConnectKeyInvalid(keyRejected);
-      if (keyRejected) connectKeyRef.current?.focus();
+      const message = errorMessage(error);
+      if (isKeyRejectionError(error)) {
+        setConnectKeyError(message);
+        connectKeyRef.current?.focus();
+      } else {
+        setConnectFormError(message);
+      }
     } finally {
       setBusy(null);
     }
@@ -386,6 +388,11 @@ export function ProvidersPage() {
           save nothing. Signing in to Family Gateway stays separate from provider connections.
         </p>
         <form className="form-panel" onSubmit={connect} noValidate autoComplete="off">
+          {connectFormError ? (
+            <Alert id="connect-form-error" variant="destructive" role="alert">
+              {connectFormError}
+            </Alert>
+          ) : null}
           <div className="form-grid form-grid--2">
             <Field>
               <FieldLabel htmlFor="connect-provider">Provider</FieldLabel>
@@ -393,7 +400,7 @@ export function ProvidersPage() {
                 value={provider}
                 onValueChange={(value) => {
                   setProvider(value as ProviderId);
-                  clearConnectError();
+                  clearConnectErrors();
                 }}
               >
                 <SelectTrigger id="connect-provider" className="w-full">
@@ -435,16 +442,16 @@ export function ProvidersPage() {
               value={apiKey}
               onChange={(event) => {
                 setApiKey(event.target.value);
-                if (connectError) clearConnectError();
+                if (connectKeyError || connectFormError) clearConnectErrors();
               }}
               required
-              aria-invalid={connectKeyInvalid ? true : undefined}
-              aria-describedby={connectKeyInvalid ? 'connect-key-hint connect-key-error' : 'connect-key-hint'}
+              aria-invalid={connectKeyError ? true : undefined}
+              aria-describedby={connectKeyError ? 'connect-key-hint connect-key-error' : 'connect-key-hint'}
             />
             <FieldDescription id="connect-key-hint">
               Pasted keys are sent only to Family Gateway over this connection and never shown again after saving.
             </FieldDescription>
-            {connectError ? <FieldError id="connect-key-error">{connectError}</FieldError> : null}
+            {connectKeyError ? <FieldError id="connect-key-error">{connectKeyError}</FieldError> : null}
           </Field>
           {selectedInfo ? (
             <p className="small muted">

@@ -752,6 +752,7 @@ test('provider key errors mark and focus the key only for key rejections, clear 
   const select = page.locator('#connect-provider');
   const keyInput = page.locator('#connect-key');
   const keyError = page.locator('#connect-key-error');
+  const formError = page.locator('#connect-form-error');
   const submit = page.getByRole('button', { name: 'Verify and connect' });
 
   upstream.openRouter = () => ({ status: 401, body: { error: { message: 'Invalid API key' } } });
@@ -763,6 +764,8 @@ test('provider key errors mark and focus the key only for key rejections, clear 
   assert.equal(await keyInput.getAttribute('aria-invalid'), 'true');
   assert.match((await keyInput.getAttribute('aria-describedby')) ?? '', /connect-key-error/);
   assert.match(await keyError.innerText(), /OpenRouter rejected that API key\./);
+  assert.equal(await keyError.evaluate((element) => Boolean(element.closest('[data-slot="field"]'))), true);
+  assert.equal(await formError.count(), 0);
 
   await select.click();
   await page.getByRole('option', { name: 'Anthropic', exact: true }).click();
@@ -777,9 +780,15 @@ test('provider key errors mark and focus the key only for key rejections, clear 
   await page.locator('#connect-label').fill('Outage key');
   await keyInput.fill('sk-or-v1-outage-key-12345678');
   await submit.click();
-  await page.getByRole('alert').filter({ hasText: /OpenRouter returned an error \(HTTP 500\) while verifying the key\./ }).waitFor({
-    state: 'visible',
-  });
+  await formError.waitFor({ state: 'visible' });
+  assert.match(await formError.innerText(), /OpenRouter returned an error \(HTTP 500\) while verifying the key\./);
+  assert.equal(await formError.getAttribute('role'), 'alert');
+  assert.equal(
+    await formError.evaluate((element) => element.closest('[data-slot="field"]') === null),
+    true,
+    'an outage alert should be form-level, not attached to the key field',
+  );
+  assert.equal(await page.locator('#connect-key-error').count(), 0);
   const outageFocus = await page.evaluate(() => ({ id: document.activeElement?.id, tag: document.activeElement?.tagName }));
   assert.notEqual(outageFocus.id, 'connect-key', 'an outage does not move focus to the key field');
   assert.notEqual(outageFocus.tag, 'INPUT');
@@ -789,7 +798,8 @@ test('provider key errors mark and focus the key only for key rejections, clear 
 
   await select.click();
   await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
-  await page.locator('#connect-key-error').waitFor({ state: 'detached' });
+  await formError.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#connect-key-error').count(), 0);
   assert.equal(await keyInput.getAttribute('aria-invalid'), null, 'changing provider clears the stale outage error');
   assert.equal(await keyInput.getAttribute('aria-describedby'), 'connect-key-hint');
 
@@ -799,7 +809,15 @@ test('provider key errors mark and focus the key only for key rejections, clear 
   await page.locator('#connect-label').fill('Expired session key');
   await keyInput.fill('sk-or-v1-expired-session-key-12345678');
   await submit.click();
-  await page.getByRole('alert').filter({ hasText: /Sign in to continue\./ }).waitFor({ state: 'visible' });
+  await formError.waitFor({ state: 'visible' });
+  assert.match(await formError.innerText(), /Sign in to continue\./);
+  assert.equal(await formError.getAttribute('role'), 'alert');
+  assert.equal(
+    await formError.evaluate((element) => element.closest('[data-slot="field"]') === null),
+    true,
+    'an expired-session alert should be form-level, not attached to the key field',
+  );
+  assert.equal(await page.locator('#connect-key-error').count(), 0);
   const sessionFocus = await page.evaluate(() => ({ id: document.activeElement?.id, tag: document.activeElement?.tagName }));
   assert.notEqual(sessionFocus.id, 'connect-key', 'an expired session does not move focus to the key field');
   assert.notEqual(sessionFocus.tag, 'INPUT');
