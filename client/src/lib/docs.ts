@@ -1,3 +1,5 @@
+import { DOC_SEARCH_TEXT } from './docs-search-text.ts';
+
 export type DocsNavGroup = 'Start' | 'Connections' | 'Help';
 
 export interface DocPageMeta {
@@ -122,7 +124,7 @@ export const DOC_PAGES: DocPageMeta[] = [
     path: '/docs/sharing',
     title: 'Sharing availability',
     navLabel: 'Sharing availability',
-    summary: 'Allowance sharing is not available today. No launch provider has verified it, and no balance changes.',
+    summary: 'Allowance sharing is not available today. Family Gateway has no verified provider-supported member-sharing mechanism, and no balance changes.',
     group: 'Connections',
     headings: ['Current status', 'What stays blocked', 'What happens on the group page'],
     keywords: [
@@ -215,6 +217,7 @@ function searchableText(page: DocPageMeta): string {
     page.summary,
     page.headings.join(' '),
     page.keywords.join(' '),
+    (DOC_SEARCH_TEXT[page.path] ?? []).join(' '),
   ].join(' ').toLowerCase();
 }
 
