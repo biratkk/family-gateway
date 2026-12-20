@@ -48,7 +48,16 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
 
     await page.goto(`${server.baseUrl}/app/tools`);
     await page.getByRole('heading', { name: 'Coding tools.' }).waitFor({ state: 'visible' });
-    await page.getByText('Experimental self-hosted OpenCode pilot.').waitFor({ state: 'visible' });
+    await page.getByText(/Experimental self-hosted OpenCode pilot/).first().waitFor({ state: 'visible' });
+    const toolsText = await page.locator('body').innerText();
+    assert.match(toolsText, /your account can incur charges/i);
+    assert.match(toolsText, /not a spending limit or bill guarantee/i);
+    assert.match(toolsText, /already incurred cannot be undone/i);
+    assert.match(toolsText, /confirm the provider and model terms/i);
+    assert.ok(!toolsText.includes('image input'), 'pilot UI must not claim image-input support');
+    assert.ok(!toolsText.includes('Fastest responses'), 'pilot UI must not claim unverified speed');
+    assert.ok(!toolsText.includes('Balanced pace'), 'pilot UI must not claim unverified speed');
+    assert.ok(!toolsText.includes('Slowest, deliberate'), 'pilot UI must not claim unverified speed');
     await page.locator('#opencode-credential-name').waitFor({ state: 'visible' });
     await page.locator('#opencode-credential-name').fill('E2E Laptop');
     await page.getByRole('button', { name: 'Issue OpenCode credential' }).click();

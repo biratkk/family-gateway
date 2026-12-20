@@ -24,26 +24,7 @@ const TOOLS: Array<{ name: string; body: string }> = [
   },
 ];
 
-const TIERS: Array<{ name: string; speed: string; reasoning: string; capabilities: string }> = [
-  {
-    name: 'Quick',
-    speed: 'Fastest responses',
-    reasoning: 'Light reasoning for short edits, lookups, and quick questions',
-    capabilities: 'Text and tool use',
-  },
-  {
-    name: 'Standard',
-    speed: 'Balanced pace',
-    reasoning: 'Everyday reasoning for multi-step coding tasks',
-    capabilities: 'Text, tool use, and image input',
-  },
-  {
-    name: 'Deep',
-    speed: 'Slowest, deliberate',
-    reasoning: 'Deepest reasoning for hard debugging and design work',
-    capabilities: 'Text, tool use, and image input',
-  },
-];
+const TIERS: Array<{ name: string }> = [{ name: 'Quick' }, { name: 'Standard' }, { name: 'Deep' }];
 
 export function ToolsPage() {
   const { session } = useOutletContext<AppOutletContext>();
@@ -116,6 +97,8 @@ export function ToolsPage() {
           When routing opens, the default picker will use these plain tier names in both the dashboard and coding
           tools, never provider model names. A call will route only to a model that meets the tier and the call’s
           required capabilities; if none qualifies, Family Gateway will explain why instead of silently changing tiers.
+          Speed, reasoning depth, and image capabilities are not promised until a model is explicitly verified and
+          configured.
         </p>
         <div className="ledger">
           {TIERS.map((tier) => (
@@ -124,20 +107,10 @@ export function ToolsPage() {
                 <h3 className="ledger-row__title">{tier.name}</h3>
                 <Badge variant="secondary">Not offered yet</Badge>
               </div>
-              <dl className="form-grid form-grid--3 mt-2 small">
-                <div>
-                  <dt className="text-sm font-medium">Speed</dt>
-                  <dd className="m-0 muted">{tier.speed}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm font-medium">Reasoning depth</dt>
-                  <dd className="m-0 muted">{tier.reasoning}</dd>
-                </div>
-                <div>
-                  <dt className="text-sm font-medium">Capabilities</dt>
-                  <dd className="m-0 muted">{tier.capabilities}</dd>
-                </div>
-              </dl>
+              <p className="ledger-row__body mt-2">
+                Tier capabilities and model eligibility are not verified yet, so no speed, reasoning, or image-input
+                claims are made.
+              </p>
             </div>
           ))}
         </div>

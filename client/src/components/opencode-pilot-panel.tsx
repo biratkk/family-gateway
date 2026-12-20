@@ -30,27 +30,6 @@ const TIER_NAMES: Record<OpenCodePilotTierAlias, string> = {
   deep: 'Deep',
 };
 
-const TIERS: Array<{ id: OpenCodePilotTierAlias; speed: string; reasoning: string; capabilities: string }> = [
-  {
-    id: 'quick',
-    speed: 'Fastest responses',
-    reasoning: 'Light reasoning for short edits, lookups, and quick questions',
-    capabilities: 'Text and tool use',
-  },
-  {
-    id: 'standard',
-    speed: 'Balanced pace',
-    reasoning: 'Everyday reasoning for multi-step coding tasks',
-    capabilities: 'Text, tool use, and image input',
-  },
-  {
-    id: 'deep',
-    speed: 'Slowest, deliberate',
-    reasoning: 'Deepest reasoning for hard debugging and design work',
-    capabilities: 'Text, tool use, and image input',
-  },
-];
-
 interface OpenCodePilotPanelProps {
   session: AppOutletContext['session'];
   initial: OpenCodePilotResponse;
@@ -174,8 +153,10 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
       </header>
 
       <Alert className={WARN_ALERT_CLASS}>
-        <span className="block font-semibold">Experimental self-hosted OpenCode pilot.</span>
+        <span className="block font-semibold">Experimental self-hosted OpenCode pilot — your account can incur charges.</span>
         <span className="block">{pilot.warning}</span>
+        <span className="block mt-2">{pilot.billingNotice}</span>
+        <span className="block mt-2">{pilot.cancellationNotice}</span>
       </Alert>
 
       {error ? (
@@ -217,7 +198,8 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
         </h2>
         <p className="section-lede">
           A credential is bound to one owned, active OpenRouter connection and to the pilot’s single configured tier.
-          Revoke it at any time; disconnecting the provider connection also revokes it.
+          Revoke it at any time; disconnecting the provider connection also revokes it. Calls use your own OpenRouter
+          account and can incur charges; confirm the provider and model terms before enabling the pilot.
         </p>
         <div className="ledger mt-4">
           <div className="ledger-row ledger-row--split">
@@ -229,6 +211,18 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
             </div>
             <Badge variant="outline" className={WARN_BADGE_CLASS}>
               Experimental · {tierName}
+            </Badge>
+          </div>
+          <div className="ledger-row ledger-row--split">
+            <div>
+              <h3 className="ledger-row__title">Upstream output cap</h3>
+              <p className="ledger-row__body mt-1">
+                {pilot.maxOutputTokens.toLocaleString()} tokens per call requested from OpenRouter. This is a bounded
+                request parameter, not a spending limit or bill guarantee.
+              </p>
+            </div>
+            <Badge variant="outline" className={WARN_BADGE_CLASS}>
+              Not a spend cap
             </Badge>
           </div>
         </div>
@@ -366,8 +360,9 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
                 </Badge>
               </div>
               <p className="ledger-row__body mt-1">
-                OpenAI-compatible Chat Completions through the gateway, with streaming and tool round-trips. Uses only
-                your own active OpenRouter connection.
+                OpenAI-compatible Chat Completions through the gateway, with streaming and function tool round-trips.
+                Uses only your own active OpenRouter connection. Only text content and function tools are accepted;
+                images, audio, and files are refused.
               </p>
             </div>
             <span className="xs muted">Self-hosted opt-in</span>
@@ -398,40 +393,26 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
 
       <section className="dash-section" aria-labelledby="tiers-title">
         <h2 className="section-title" id="tiers-title">
-          Model tiers
+          Model tier
         </h2>
         <p className="section-lede">
-          OpenCode uses tier aliases instead of provider model names. This pilot offers only the single configured tier
-          and refuses other models instead of silently falling back.
+          OpenCode uses the configured tier alias instead of a provider model name. This pilot offers only {tierName}
+          and refuses other model names instead of silently falling back. Family Gateway has not verified speed,
+          reasoning depth, or multimodal capabilities for the configured model; the pilot only accepts text content and
+          function tools.
         </p>
         <div className="ledger">
-          {TIERS.map((tier) => {
-            const current = tier.id === tierAlias;
-            return (
-              <div className="ledger-row" key={tier.id}>
-                <div className="flex flex-wrap items-center gap-3">
-                  <h3 className="ledger-row__title">{TIER_NAMES[tier.id]}</h3>
-                  <Badge variant={current ? 'default' : 'secondary'}>
-                    {current ? 'Pilot tier' : 'Not offered yet'}
-                  </Badge>
-                </div>
-                <dl className="form-grid form-grid--3 mt-2 small">
-                  <div>
-                    <dt className="text-sm font-medium">Speed</dt>
-                    <dd className="m-0 muted">{tier.speed}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium">Reasoning depth</dt>
-                    <dd className="m-0 muted">{tier.reasoning}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-sm font-medium">Capabilities</dt>
-                    <dd className="m-0 muted">{tier.capabilities}</dd>
-                  </div>
-                </dl>
-              </div>
-            );
-          })}
+          <div className="ledger-row">
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="ledger-row__title">{tierName}</h3>
+              <Badge variant="default">Pilot tier</Badge>
+            </div>
+            <p className="ledger-row__body mt-2">
+              The operator configured this tier alias for the single OpenRouter model slug allowed by the server.
+              Capabilities, quality, speed, and billing are determined by the configured model and provider terms, not
+              guaranteed by Family Gateway.
+            </p>
+          </div>
         </div>
       </section>
     </>
