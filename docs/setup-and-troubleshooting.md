@@ -4,7 +4,7 @@ This guide covers sign-in setup, deployment topology, standalone platform checkl
 
 ## Deployment topology
 
-**Target architecture: Vercel frontend/proxy + Railway Fastify backend/PostgreSQL.** The split configuration is present in this repository: `api/[...path].ts` and `vercel.json` provide the Vercel single-origin frontend and proxy, while `railway.json` and the server build configure the Railway Fastify backend against PostgreSQL. Follow the [deployment guide](./deployment.md) for the exact environment variables, header/no-store behavior, TLS setup, migration order, and pre-live checklist. Local tests simulate the proxy and HTTPS edge; live Vercel routing/header application, platform-generated error headers, live Railway TLS termination, Google sign-in, provider endpoints, and DNS are not verified by those tests. This guide does not perform or guarantee a live deployment.
+**Target architecture: Vercel frontend/proxy + Railway Fastify backend/PostgreSQL.** The split configuration is present in this repository: `api/gateway.ts` and `vercel.json` provide the Vercel single-origin frontend and proxy, while `railway.json` and the server build configure the Railway Fastify backend against PostgreSQL. Follow the [deployment guide](./deployment.md) for the exact environment variables, header/no-store behavior, TLS setup, migration order, and pre-live checklist. Local tests simulate the proxy and HTTPS edge; live Vercel routing/header application, platform-generated error headers, live Railway TLS termination, Google sign-in, provider endpoints, and DNS are not verified by those tests. This guide does not perform or guarantee a live deployment.
 
 In the target split:
 

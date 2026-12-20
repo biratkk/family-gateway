@@ -175,7 +175,7 @@ test('Vercel gateway proxy configuration fails closed and the entry handler retu
       delete process.env.GATEWAY_PROXY_SECRET;
       if (env.GATEWAY_BACKEND_ORIGIN) process.env.GATEWAY_BACKEND_ORIGIN = env.GATEWAY_BACKEND_ORIGIN;
       if (env.GATEWAY_PROXY_SECRET) process.env.GATEWAY_PROXY_SECRET = env.GATEWAY_PROXY_SECRET;
-      const entryUrl = pathToFileURL(join(import.meta.dirname, '../../api/[...path].ts'));
+      const entryUrl = pathToFileURL(join(import.meta.dirname, '../../api/gateway.ts'));
       entryUrl.searchParams.set('fail-closed-case', String(index));
       const entry = (await import(entryUrl.href)) as {
         default: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
