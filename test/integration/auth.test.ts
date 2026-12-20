@@ -244,6 +244,19 @@ test('Google authorization start and callback routes are rate limited per client
   }
 });
 
+test('blank optional OIDC settings fall back to the defaults', () => {
+  const config = makeTestConfig({
+    OIDC_CLIENT_ID: 'client-id',
+    OIDC_CLIENT_SECRET: 'client-secret',
+    OIDC_ISSUER: '',
+    OIDC_REDIRECT_URI: '',
+    OIDC_DISCOVERY_URL: '',
+  });
+  assert.equal(config.oidc?.issuer, 'https://accounts.google.com');
+  assert.equal(config.oidc?.redirectUri, `${config.appBaseUrl}/auth/callback`);
+  assert.equal(config.oidc?.discoveryUrl, undefined);
+});
+
 test('production requires valid https provider base URLs', () => {
   const base = { NODE_ENV: 'production', APP_BASE_URL: 'https://gateway.example' };
   const targets = [

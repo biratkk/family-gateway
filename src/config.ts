@@ -91,7 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new ConfigError(`NODE_ENV must be development, test, or production (got "${appEnv}").`);
   }
   const port = parsePositiveInt('PORT', env.PORT, 3000);
-  const appBaseUrl = (env.APP_BASE_URL ?? `http://localhost:${port}`).replace(/\/+$/, '');
+  const appBaseUrl = (env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
   const authDevMode = parseBool(env.AUTH_DEV_MODE, false);
   if (authDevMode && appEnv === 'production') {
     throw new ConfigError('AUTH_DEV_MODE cannot be enabled when NODE_ENV=production.');
@@ -113,10 +113,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   let oidc: OidcConfig | null = null;
   if (env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET) {
     oidc = {
-      issuer: env.OIDC_ISSUER ?? 'https://accounts.google.com',
+      issuer: env.OIDC_ISSUER || 'https://accounts.google.com',
       clientId: env.OIDC_CLIENT_ID,
       clientSecret: env.OIDC_CLIENT_SECRET,
-      redirectUri: env.OIDC_REDIRECT_URI ?? `${appBaseUrl}/auth/callback`,
+      redirectUri: env.OIDC_REDIRECT_URI || `${appBaseUrl}/auth/callback`,
       discoveryUrl: env.OIDC_DISCOVERY_URL || undefined,
       // Only the scopes needed to sign the user in. No AI-provider scopes are ever requested.
       scopes: 'openid email profile',
