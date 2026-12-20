@@ -1,6 +1,7 @@
 # Provider sharing research
 
-**Research date:** 2026-12-20  
+**Research date:** 2026-12-20
+
 **Scope:** Anthropic, OpenAI, and OpenRouter official documentation and terms, as linked below. This is a documentation review, not legal advice. No provider account, support channel, or paid API was used, and no live provider calls were made. Whether a future feature fits these terms requires provider confirmation and legal review.
 
 ## Bottom line
@@ -79,10 +80,10 @@ This review separates two things that are easy to confuse:
 - The [OpenRouter Terms of Service](https://openrouter.ai/terms) (page date: **Last Updated August 31, 2026**) applies to the Service. Relevant sections:
   - Section 3.1 recognizes two account types, organizational and individual. An organizational account has an Admin User who can invite Authorized Users, and Authorized Users may use the Service as configured by the Admin User.
   - Section 3.2 makes the account holder responsible for API Credentials and activity and charges under them.
-  - Section 4.1 describes prepaid Credits. Section 4.3 says Promo Credits are personal to the account and non-transferable. Section 4.4 says Credits have no property right, are non-transferable including between accounts, and may be used only with the Service (subject to the refund/termination exceptions in the Terms).
+  - Section 4.1 requires users to purchase prepaid Credits to make API calls and access the Service (subject to its refund terms). Section 4.3 says Promo Credits are personal to the account and non-transferable. Section 4.4 says Credits have no property right, are non-transferable including between accounts, and may be used only with the Service (subject to the refund/termination exceptions in the Terms).
   - Section 5.1 requires users and Authorized Users to comply with the applicable Model Terms and says the user is responsible for determining whether those terms allow the intended use. Section 5.2 requires the account holder to flow down the Terms to Authorized Users and customers.
   - Section 7(4) prohibits accessing the Service to resell API access to Models or develop a competing service. Section 7(14) prohibits selling or otherwise transferring access granted under the Terms or any right or ability to view, access, or use Materials.
-- [OpenRouter pricing](https://openrouter.ai/pricing) (undated; accessed 2026-12-20) says "Pay as you go, no subscriptions" and lists Free, Standard, Business, and Enterprise tiers with different support, budget, SSO, and rate-limit features.
+- [OpenRouter pricing](https://openrouter.ai/pricing) (undated; accessed 2026-12-20) lists Free, Standard (Pay-as-you-go), Business (Pay-as-you-go), and Enterprise plans with different fees, support, budget, SSO, and rate-limit features. Its billing FAQ says Standard and Business customers buy credits, manually or with auto top-up, and each request deducts cost from the balance; the [Terms of Service](https://openrouter.ai/terms) §4.1 requires prepaid Credits for API calls.
 
 ### Organization and workspace mechanisms documented
 
@@ -90,7 +91,7 @@ This review separates two things that are easy to confuse:
 - [Workspaces](https://openrouter.ai/docs/guides/features/workspaces) (undated; accessed 2026-12-20) says every API key lives in a workspace, members can belong to multiple workspaces, admins can create workspace-owned system keys, and organization admins manage billing, credits, organization membership, and management keys.
 - [Limits](https://openrouter.ai/docs/api_reference/limits) (undated; accessed 2026-12-20) distinguishes:
   - `GET /api/v1/key` returns key-scoped spend (`usage`, daily/weekly/monthly usage), the per-key `limit` and `limit_remaining`, and enforced `budgets`/`effective_budget`. It does **not** return total account credit balance.
-  - `GET /api/v1/credits` returns account-wide purchased credits and usage, requires a Management API key or an org-admin/owner-created personal key, and returns 403 for non-admin inference keys.
+  - `GET /api/v1/credits` returns account-wide purchased credits and usage. It requires an account-level Management API key or an organization-admin/owner-created personal key; workspace-scoped management keys and non-admin inference keys return 403.
   - Per-key `limit`/`limit_remaining` describe only the key's own cap for its `limit_reset` window, not total account credit balance. When `limit_reset` is set, `limit_remaining` is window-based, so all-time `usage` plus `limit_remaining` does not equal `limit`.
   - Budget limits include guardrail budgets, workspace budgets, and the key's own limit. `effective_budget` is the budget that blocks requests first.
 - [Authentication](https://openrouter.ai/docs/api_reference/authentication) (undated; accessed 2026-12-20) describes API keys with optional credit limits and reset cadence, and recommends setting a credit limit on every key. [Capping Shared Agent Keys](https://openrouter.ai/docs/guides/best-practices/capping-shared-agent-keys) (undated; accessed 2026-12-20) describes workspace-owned agent keys, workspace budgets, and per-key limits inside an organization.
