@@ -4,7 +4,7 @@
 
 /* Landing page only. Scoped under .landing-page so dashboard and provider screens keep the app system.
  * Asymmetric split hero on a full-bleed light ledger canvas, using Family Gateway tokens,
- * Inter/Georgia type, logo, emerald accent and real product status rather than decorative imagery. */
+ * Inter headings, family logo, emerald accent and real product status rather than decorative imagery. */
 
 .landing-page .container {
   padding-inline: var(--landing-gutter);
@@ -62,9 +62,9 @@
 .landing-page .hero-title {
   max-width: 12ch;
   margin-inline: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: clamp(2.9rem, 5.8vw, 5.4rem);
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
   text-align: left;
@@ -245,10 +245,10 @@
 .landing-page .doc-title {
   max-width: 22ch;
   margin-inline: auto;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: clamp(1.85rem, 3.3vw, 2.75rem);
-  font-weight: 400;
-  line-height: 1.12;
+  font-weight: 600;
+  line-height: 1.15;
   letter-spacing: 0;
   text-wrap: balance;
 }

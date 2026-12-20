@@ -13,7 +13,7 @@ const buttonVariants = cva(
         outline:
           "border-[var(--color-control-border)] bg-[var(--color-card)] text-[var(--color-ink)] hover:border-[var(--color-ink-3)] hover:bg-[var(--color-paper-2)]",
         secondary:
-          "bg-[var(--color-paper-2)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)]",
+          "border-[color-mix(in_oklch,var(--color-secondary-ink),var(--color-secondary-fill)_65%)] bg-[var(--color-secondary-fill)] text-[var(--color-secondary-ink)] hover:bg-[var(--color-secondary-fill-hover)]",
         ghost:
           "text-[var(--color-ink-2)] hover:bg-[var(--color-paper-2)] hover:text-[var(--color-ink)]",
         destructive:

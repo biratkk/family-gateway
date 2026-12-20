@@ -220,7 +220,7 @@ export function LandingPage() {
                     <Link to="/signin">Sign in to start a group</Link>
                   </Button>
                 )}
-                <Button asChild variant="outline" size="lg">
+                <Button asChild variant="secondary" size="lg">
                   <a href="#provider-status">
                     Read the provider ledger
                     <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -384,7 +384,7 @@ export function LandingPage() {
                       <Link to="/signin">Sign in</Link>
                     </Button>
                   )}
-                  <Button asChild variant="outline" size="lg">
+                  <Button asChild variant="secondary" size="lg">
                     <Link to="/#provider-status">Compare providers</Link>
                   </Button>
                 </div>

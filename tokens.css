@@ -1,6 +1,7 @@
-/* Hallmark · theme: Exploremiam (adapted) · paper-band: light/dark · display-style: editorial-serif + grotesk-sans · accent-hue: chromatic-other (emerald)
+/* Hallmark · theme: Exploremiam (adapted) · paper-band: light/dark · display-style: grotesk-sans (Inter 600 headings) · accent-hue: chromatic-other (emerald)
  * Source direction: shadcnblocks Exploremiam theme tokens (cream canvas, navy ink, emerald primary; deep-navy dark canvas, lifted emerald).
  * Full-bleed canvas in both themes: the page background matches the paper canvas, with no contrasting outer frame.
+ * Verified reference direction: solid emerald default badges, dark-slate filled secondary controls with near-white text, Inter 600 headings.
  * The product keeps its locked 4px corner radius and Family Gateway mark. All colour, type, spacing, motion, rule and radius values live here.
  */
 
@@ -39,7 +40,7 @@
 :root {
   color-scheme: light;
 
-  /* Light: full-bleed cream canvas, navy ink, emerald primary and slate secondary from Exploremiam. */
+  /* Light: full-bleed cream canvas, navy ink, emerald primary, dark-slate filled secondary and near-white secondary text from Exploremiam. */
   --color-page: var(--color-paper);
   --color-paper: oklch(98.58% 0.0045 78.2984);
   --color-paper-2: oklch(96.83% 0.0069 247.8956);
@@ -58,6 +59,9 @@
   --color-accent-strong: oklch(40% 0.10 163);
   --color-accent-soft: oklch(95.6% 0.032 163);
   --color-accent-ink: oklch(100% 0 0);
+  --color-secondary-fill: oklch(30% 0.04 259);
+  --color-secondary-fill-hover: oklch(24% 0.038 259);
+  --color-secondary-ink: oklch(98% 0.006 248);
   --color-chart-track: oklch(92% 0.008 260);
 
   --color-warn: oklch(46% 0.10 70);
@@ -71,7 +75,6 @@
   --font-brand: 'Manrope', 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
   --font-body: 'Inter', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
-  --font-serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
   --text-xs: 0.75rem;
@@ -146,8 +149,8 @@
   --popover-foreground: var(--color-ink);
   --primary: var(--color-accent);
   --primary-foreground: var(--color-accent-ink);
-  --secondary: var(--color-paper-2);
-  --secondary-foreground: var(--color-ink);
+  --secondary: var(--color-secondary-fill);
+  --secondary-foreground: var(--color-secondary-ink);
   --muted: var(--color-paper-2);
   --muted-foreground: var(--color-ink-3);
   --accent: var(--color-accent-soft);
@@ -163,7 +166,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* Dark: full-bleed deep navy canvas, lifted emerald primary and slate secondary from Exploremiam. */
+  /* Dark: full-bleed deep navy canvas, lifted emerald primary and dark-slate filled secondary from Exploremiam. */
   --color-page: var(--color-paper);
   --color-paper: oklch(16.63% 0.0262 269.3709);
   --color-paper-2: oklch(23.5% 0.033 263);
@@ -181,6 +184,9 @@
   --color-accent-strong: oklch(82% 0.115 162);
   --color-accent-soft: oklch(25.5% 0.045 163);
   --color-accent-ink: oklch(16.63% 0.0262 269.3709);
+  --color-secondary-fill: oklch(34% 0.038 260);
+  --color-secondary-fill-hover: oklch(41% 0.04 260);
+  --color-secondary-ink: oklch(97.5% 0.008 248);
   --color-chart-track: oklch(28% 0.03 262);
 
   --color-warn: oklch(80% 0.12 78);

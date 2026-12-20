@@ -145,8 +145,8 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   });
   assert.equal(design.bodyBackground, design.frameBackground, 'the full-bleed canvas shares one page background with no contrasting outer frame');
   assert.equal(design.frameRadius, 0, 'the full-bleed canvas has no outer frame radius');
-  assert.match(design.titleFont, /Georgia/, 'the Exploremiam editorial serif is used for the landing display moment');
-  assert.equal(Number(design.titleWeight), 400, 'landing display headings use the roman serif weight');
+  assert.match(design.titleFont, /Inter/, 'Inter 600 headings match the Exploremiam reference direction');
+  assert.equal(Number(design.titleWeight), 600, 'landing display headings use Inter weight 600');
   assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');
   assert.equal(design.navCtaShadow.includes('inset'), false, 'primary nav CTA has no decorative inset shadow');
   assert.equal(design.primaryShadow.includes('inset'), false, 'primary buttons have no decorative inset shadow');

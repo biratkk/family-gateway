@@ -290,7 +290,7 @@ async function assertLandingWrapperStyles(page: Page, label: string): Promise<vo
   }
 }
 
-async function assertHeroOutlineAction(page: Page): Promise<void> {
+async function assertHeroSecondaryAction(page: Page): Promise<void> {
   const link = page.getByRole('link', { name: 'Read the provider ledger', exact: true });
   await link.waitFor({ state: 'visible' });
   const details = await link.evaluate((element) => {
@@ -360,39 +360,30 @@ async function assertHeroOutlineAction(page: Page): Promise<void> {
   });
   assert.equal(details.tag, 'A');
   assert.equal(details.slot, 'button', 'hero secondary action is a shadcn Button');
-  assert.equal(details.variant, 'outline', 'hero secondary action uses the existing outline variant');
+  assert.equal(details.variant, 'secondary', 'hero secondary action uses the dark-slate filled secondary variant');
   assert.equal(details.href, '#provider-status');
   assert.equal(details.text, 'Read the provider ledger');
-  assert.equal(details.hasArrow, true, 'hero outline action keeps its down arrow');
-  assert.equal(details.radius, 4, 'hero outline action uses the 4px radius');
-  assert.ok(details.height >= 44, `hero outline action is at least 44px tall (${details.height}px)`);
-  assert.ok(details.width >= 44, `hero outline action is at least 44px wide (${details.width}px)`);
-  assert.equal(details.borderWidth, 1, 'hero outline action keeps a 1px outline border');
-  assert.equal(details.borderStyle, 'solid');
-  assert.notEqual(details.borderColor, 'rgba(0, 0, 0, 0)');
+  assert.equal(details.hasArrow, true, 'hero secondary action keeps its down arrow');
+  assert.equal(details.radius, 4, 'hero secondary action uses the 4px radius');
+  assert.ok(details.height >= 44, `hero secondary action is at least 44px tall (${details.height}px)`);
+  assert.ok(details.width >= 44, `hero secondary action is at least 44px wide (${details.width}px)`);
   assert.notEqual(details.background, 'rgba(0, 0, 0, 0)');
-  assert.ok(details.contrastRatio >= 4.5, `hero outline action text contrast is ${details.contrastRatio.toFixed(2)}:1`);
-  assert.ok(
-    details.borderContrastOwn >= 3,
-    `hero outline action border contrast against its own background is ${details.borderContrastOwn.toFixed(2)}:1, expected at least 3:1`,
-  );
-  assert.ok(
-    details.borderContrastSurrounding >= 3,
-    `hero outline action border contrast against the surrounding surface is ${details.borderContrastSurrounding.toFixed(2)}:1, expected at least 3:1`,
-  );
+  assert.ok(details.contrastRatio >= 4.5, `hero secondary action text contrast is ${details.contrastRatio.toFixed(2)}:1`);
 
-  const outlineBorderColors = await page.locator('[data-slot="button"][data-variant="outline"]').evaluateAll((buttons) =>
-    buttons
-      .filter((button) => {
-        const style = getComputedStyle(button);
-        const rect = button.getBoundingClientRect();
-        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-      })
-      .map((button) => getComputedStyle(button).borderTopColor),
-  );
-  assert.ok(outlineBorderColors.length >= 2, 'landing renders shared outline buttons with a consistent border token');
-  for (const color of outlineBorderColors) {
-    assert.equal(color, details.borderColor, 'all shared outline buttons use the same control border colour');
+  const secondaryButtonBackgrounds = await page
+    .locator('[data-slot="button"][data-variant="secondary"]')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => {
+          const style = getComputedStyle(button);
+          const rect = button.getBoundingClientRect();
+          return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        })
+        .map((button) => getComputedStyle(button).backgroundColor),
+    );
+  assert.ok(secondaryButtonBackgrounds.length >= 2, 'landing renders shared dark-slate secondary buttons');
+  for (const color of secondaryButtonBackgrounds) {
+    assert.equal(color, details.background, 'all shared secondary buttons use the same dark-slate fill');
   }
 
   let focused = false;
@@ -403,12 +394,12 @@ async function assertHeroOutlineAction(page: Page): Promise<void> {
       return Boolean(
         active &&
           active.getAttribute('data-slot') === 'button' &&
-          active.getAttribute('data-variant') === 'outline' &&
+          active.getAttribute('data-variant') === 'secondary' &&
           active.getAttribute('href') === '#provider-status',
       );
     });
   }
-  assert.ok(focused, 'hero outline action is reachable by keyboard');
+  assert.ok(focused, 'hero secondary action is reachable by keyboard');
   const focus = await page.evaluate(() => {
     const active = document.activeElement as HTMLElement;
     const style = getComputedStyle(active);
@@ -418,26 +409,26 @@ async function assertHeroOutlineAction(page: Page): Promise<void> {
       outlineColor: style.outlineColor,
     };
   });
-  assert.notEqual(focus.outlineStyle, 'none', 'hero outline action shows a keyboard focus outline');
-  assert.ok(focus.outlineWidth >= 2, `hero outline action focus outline is visible (${focus.outlineWidth}px)`);
+  assert.notEqual(focus.outlineStyle, 'none', 'hero secondary action shows a keyboard focus outline');
+  assert.ok(focus.outlineWidth >= 2, `hero secondary action focus outline is visible (${focus.outlineWidth}px)`);
   assert.notEqual(focus.outlineColor, 'rgba(0, 0, 0, 0)');
 }
 
-test('landing provider badges sit below titles, card-group frames are quiet, and the hero secondary action is an outline button', async () => {
+test('landing provider badges sit below titles, card-group frames are quiet, and the hero secondary action is dark slate', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-ux');
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
 
-  await assertHeroOutlineAction(page);
+  await assertHeroSecondaryAction(page);
   await assertCircularStatusDots(page, 'landing desktop');
   await auditFourPxRadii(page, 'landing desktop');
   await assertElementRadii(
     page,
     [
       { selector: '.hero-actions [data-slot="button"]' },
-      { selector: '.hero-actions a[data-variant="outline"]' },
+      { selector: '.hero-actions a[data-variant="secondary"]' },
       { selector: '.specimen-tile' },
       { selector: '.preview-chip' },
       { selector: '.stage-panel' },

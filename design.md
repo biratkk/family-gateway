@@ -3,10 +3,10 @@
 A locked design system for this app. Every page reads this file before changing UI. Extend it when the system needs to grow; do not restyle one page differently.
 
 ## Genre
-modern-minimal (ledger console) with an editorial travel-ledger palette adapted from the shadcnblocks Exploremiam theme direction: warm cream full-bleed canvas, navy ink, emerald primary, slate secondary, and a deep-navy full-bleed dark canvas with no contrasting outer frame.
+modern-minimal (ledger console) with an editorial travel-ledger palette adapted from the shadcnblocks Exploremiam theme direction: warm cream full-bleed canvas, navy ink, emerald primary and solid emerald default badges, dark-slate filled secondary controls with near-white text, Inter 600 headings, and a deep-navy full-bleed dark canvas with no contrasting outer frame.
 
 ## Macrostructure family
-- Marketing landing: asymmetric split editorial format on a full-bleed cream ledger canvas with no outer desk or frame. The hero and each of the four distinct landing sections use full-viewport `min-height: 100svh` (with `100vh` fallback) so each reads as one composed scene; content grows naturally and is never clipped by a fixed height. Oversized left-aligned Georgia display title, quiet descriptor, one-sentence lede, 4px primary CTA, outline secondary button with arrow, gating note on the left, and a six-tile product specimen board of real provider and flow statuses in two columns on the right; then four sections separated by centered 1px hairlines, each with a centered heading and product UI sitting directly on the canvas (request flow panel, bordered provider ledger cards with smaller badges below each title, bordered capability cards, bordered house rules + closing panel) without redundant grey outer frames.
+- Marketing landing: asymmetric split editorial format on a full-bleed cream ledger canvas with no outer desk or frame. The hero and each of the four distinct landing sections use full-viewport `min-height: 100svh` (with `100vh` fallback) so each reads as one composed scene; content grows naturally and is never clipped by a fixed height. Oversized left-aligned Inter 600 display title, quiet descriptor, one-sentence lede, 4px emerald primary CTA, dark-slate filled secondary button with near-white text and arrow, gating note on the left, and a six-tile product specimen board of real provider and flow statuses in two columns on the right; then four sections separated by centered 1px hairlines, each with a centered heading and product UI sitting directly on the canvas (request flow panel, bordered provider ledger cards with smaller badges below each title, bordered capability cards, bordered house rules + closing panel) without redundant grey outer frames.
 - App pages: Workbench — short page title on the canvas, then stacked white panels; the dashboard opens with a weighted allowance overview next to quiet grey stat cards.
 - Docs pages: Long Document — persistent left sidebar (search plus grouped navigation) and a reading column capped at `--docs-content`; overview carries a status ledger and link-card grid, guide pages use stepped blocks, callouts and a previous/next pager. Below 1024px the sidebar collapses behind one docs menu button.
 - Auth pages: single centred panel on the shared canvas with header and footer.
@@ -24,6 +24,7 @@ Light mode:
 - `--color-accent` `oklch(53% 0.127 163.2)` — deeper emerald so white button text clears 4.5:1; `--color-accent-bright` keeps the reference `oklch(59.6% 0.1274 163.2254)` signal emerald for graphic marks
 - `--color-accent-strong` `oklch(40% 0.10 163)` — emerald ink for links and accent-soft chips
 - `--color-accent-soft` `oklch(95.6% 0.032 163)`
+- `--color-secondary-fill` `oklch(30% 0.04 259)` with hover `oklch(24% 0.038 259)` and `--color-secondary-ink` `oklch(98% 0.006 248)` — dark-slate filled secondary buttons/badges with near-white text
 - `--color-warn` / `--color-warn-soft`, `--color-danger` / `--color-danger-soft`, and `--color-positive` / `--color-positive-soft` are toned semantic pairs that clear 4.5:1 for text.
 - `--color-focus` `oklch(50% 0.125 163)`
 
@@ -33,9 +34,12 @@ Dark mode (`:root[data-theme='dark']`, also `.dark` on `<html>`):
 - `--color-ink` `oklch(96.83% 0.0069 247.8956)`, `--color-ink-2` `oklch(84% 0.018 252)`, `--color-ink-3` `oklch(71% 0.03 256)`
 - `--color-rule` `oklch(29.5% 0.035 262)` and `--color-control-border` `oklch(58% 0.04 258)` for quiet 1px hairlines and 3:1+ control boundaries
 - `--color-accent` `oklch(69.59% 0.1491 162.4796)` — Exploremiam lifted emerald (`#10b981`) with deep-navy `--color-accent-ink` `oklch(16.63% 0.0262 269.3709)`, plus lifted `--color-accent-bright`, `--color-accent-strong`, and `--color-accent-soft`
+- `--color-secondary-fill` `oklch(34% 0.038 260)` with hover `oklch(41% 0.04 260)` and `--color-secondary-ink` `oklch(97.5% 0.008 248)` — dark-slate filled secondary controls with near-white text on the deep-navy canvas
 - Semantic warn/danger/positive surfaces are lifted for dark navy with text pairs above 4.5:1; `--color-focus` `oklch(78% 0.145 162)`.
 
 The reference's 8px radius is not imported: Family Gateway keeps its locked 4px corner radius on every UI surface and control to preserve the product's established system. The Family Gateway mark is never redrawn or recoloured.
+- Default badges and default primary actions use the emerald accent. Default badges are solid emerald with accent ink for semantically default, available, supported or positive states; gated, partial, warning, unavailable and destructive states keep their amber, outline, secondary or destructive treatments and are never recoloured emerald.
+- Secondary buttons and secondary badges use the dark-slate fill (`--color-secondary-fill`) with near-white text (`--color-secondary-ink`). Outline buttons remain outlined with the 3:1 control border where an outline treatment is contextually clearer.
 
 ## Theme switching
 - Preferences are `light`, `dark`, or `system`; the default is `system`, which resolves from `prefers-color-scheme` and reacts live to browser/OS scheme changes.
@@ -46,8 +50,7 @@ The reference's 8px radius is not imported: Family Gateway keeps its locked 4px 
 - Light, dark, and system mode all meet WCAG contrast targets for representative text, buttons, alerts, badges, links, and control borders on public and signed-in screens.
 
 ## Typography
-- Display and body: Inter, roman, weights 400–600. Page titles, section headings, forms, docs, and app UI use Inter.
-- Editorial display moments: Georgia (roman, weight 400) for the landing hero title and landing section titles only. Georgia is a system serif fallback stack; no italics or italic emphasis headers.
+- Display and body: Inter, roman, weights 400–600. Page titles, landing hero and section headings, forms, docs, and app UI use Inter; the landing hero and section headings use Inter weight 600 to match the verified Exploremiam reference direction.
 - Brand: the Manrope wordmark beside the real Family Gateway mark stays as-is via `--font-brand`.
 - Mono: JetBrains Mono for meta, labels, scale marks, and code.
 - Tracking: `-0.02em` only on the large landing hero title (40px and above). Every other heading, label and body style uses zero or positive tracking; no small text gets negative tracking.
@@ -95,4 +98,4 @@ The reference's 8px radius is not imported: Family Gateway keeps its locked 4px 
 - Every panel and primary action fits 320, 375, 414, 768 and desktop without horizontal scroll, in both light and dark themes.
 - Keyboard focus stays visible on every control, link and focusable readiness card; the theme menu and mobile theme options are fully keyboard operable.
 - Mobile navigation collapses into one menu button below 900px; `Sign in` stays visible in the top bar on marketing pages and Sign out stays visible for signed-in users. Docs navigation collapses into one docs menu button below 1024px, with search inside the opened panel.
-- Theme direction reference: the live `https://www.shadcnblocks.com/theme/exploremiam` page was blocked by a 429 challenge during implementation; the palette and type direction were taken from the published Exploremiam registry tokens and theme summary, not claimed as a pixel match. Supply a screenshot if an exact visual match is required.
+- Theme direction reference: during this integration the live `https://www.shadcnblocks.com/theme/exploremiam` page was opened in Chrome (HTTP 200) and visually checked from screenshot evidence: warm cream background, navy text, emerald primary, dark-slate filled secondary controls with near-white text, solid emerald default badges, Inter 600 headings, and a deep-navy dark theme with bright emerald. The palette, typography and control treatments were adapted from that visual check plus the published Exploremiam registry tokens, but are not claimed as a pixel match; Family Gateway keeps its locked 4px radius, own mark, semantic warning/danger colours, contrast rules and full-bleed canvas. Supply a screenshot if an exact visual match is required.
