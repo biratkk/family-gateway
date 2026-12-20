@@ -3,7 +3,7 @@
  * using Family Gateway tokens, type, logo, colour and real product status. */
 
 /* Landing page only. Scoped under .landing-page so dashboard and provider screens keep the app system.
- * Asymmetric split hero on a light ledger sheet framed by a deep-navy desk, using Family Gateway tokens,
+ * Asymmetric split hero on a full-bleed light ledger canvas, using Family Gateway tokens,
  * Manrope/IBM Plex type, logo, signal blue and real product status rather than decorative imagery. */
 
 .landing-page .hero {
