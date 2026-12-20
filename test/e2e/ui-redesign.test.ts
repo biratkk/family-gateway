@@ -102,6 +102,9 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
       frameRadius: parseFloat(frameStyle.borderTopLeftRadius),
       titleFont: titleStyle.fontFamily,
       titleWeight: titleStyle.fontWeight,
+      docTitleWeight: getComputedStyle(document.querySelector('.doc-title') as HTMLElement).fontWeight,
+      navCtaShadow: getComputedStyle(document.querySelector('.nav-cta') as HTMLElement).boxShadow,
+      primaryShadow: getComputedStyle(document.querySelector('.hero-actions [data-slot="button"]') as HTMLElement).boxShadow,
       logoSource: logo.getAttribute('src'),
       logoLoaded: logo.complete && logo.naturalWidth > 0,
     };
@@ -109,16 +112,22 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.notEqual(design.bodyBackground, design.frameBackground, 'the canvas sits on a distinct light grey outer background');
   assert.ok(design.frameRadius >= 20, 'the dashboard canvas has clearly rounded corners');
   assert.match(design.titleFont, /Manrope/, 'the display sans is used for headings');
-  assert.ok(Number(design.titleWeight) >= 700, 'headings carry strong display weight');
+  assert.ok(Number(design.titleWeight) >= 600 && Number(design.titleWeight) <= 700, 'display headings stay bold without over-heavy weights');
+  assert.ok(Number(design.docTitleWeight) <= 700, 'document headings stay at 700 or below');
+  assert.equal(design.navCtaShadow.includes('inset'), false, 'primary nav CTA has no decorative inset shadow');
+  assert.equal(design.primaryShadow.includes('inset'), false, 'primary buttons have no decorative inset shadow');
   assert.equal(design.logoSource, '/brand/family-gateway-mark.png');
   assert.equal(design.logoLoaded, true, 'the supplied Family Gateway mark loads');
 
-  const preview = page.getByLabel('Sharing readiness preview');
+  const preview = page.getByRole('complementary', { name: 'Sharing readiness preview' });
   await preview.waitFor({ state: 'visible' });
+  assert.equal(await preview.evaluate((element) => element.tagName), 'ASIDE', 'hero preview is a meaningful complementary region');
   for (const text of ['Anthropic', 'OpenAI', 'OpenRouter', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
     assert.ok((await preview.innerText()).includes(text), `hero preview keeps real provider status: ${text}`);
   }
   assert.ok((await page.locator('body').innerText()).includes('Sharing is gated'));
+  assert.equal(await page.getByRole('heading', { name: 'House rules', exact: true }).isVisible(), true);
+  assert.equal(await page.getByRole('heading', { name: 'House rules.', exact: true }).count(), 0, 'short section heading has no trailing period');
 
   await page.keyboard.press('Tab');
   const focused = await page.evaluate(() => {
@@ -136,9 +145,17 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero CTA fits at ${width}px`);
     assert.ok(box && box.height >= 44, `hero CTA is at least 44px tall at ${width}px`);
     assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
+    if (width < 900) {
+      const signInBox = await page.locator('.site-nav .nav-cta').boundingBox();
+      const menuBox = await page.locator('.site-nav .menu-toggle').boundingBox();
+      assert.ok(signInBox && signInBox.width >= 44 && signInBox.height >= 44, `Sign in control is at least 44px at ${width}px`);
+      assert.ok(menuBox && menuBox.width >= 44 && menuBox.height >= 44, `menu control is at least 44px at ${width}px`);
+    }
   }
 
   await page.setViewportSize({ width: 375, height: 900 });
+  const landingMenuBox = await page.locator('.site-nav .menu-toggle').boundingBox();
+  assert.ok(landingMenuBox && landingMenuBox.width >= 44 && landingMenuBox.height >= 44);
   await page.getByRole('button', { name: 'Open menu' }).click();
   const sheet = page.locator('#site-menu');
   await sheet.waitFor({ state: 'visible' });
@@ -170,6 +187,10 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   await page.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
   const groupBody = await page.locator('body').innerText();
   assert.ok(groupBody.includes('Sharing readiness'), 'group page keeps the read-only readiness view');
+  const readiness = page.getByTestId('sharing-readiness');
+  assert.equal(await readiness.evaluate((element) => element.tagName), 'SECTION', 'readiness view is a labelled region, not a generic div');
+  await page.getByRole('region', { name: 'Sharing readiness' }).waitFor({ state: 'visible' });
+  assert.equal(await readiness.getByRole('article').count(), 3);
   assert.equal(await page.locator('section[aria-labelledby="requests-title"]').locator('input, textarea, select').count(), 0);
 
   const inviteSection = page.locator('section[aria-labelledby="invite-title"]');
@@ -190,8 +211,11 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
 
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
-  const overview = page.locator('section[aria-label="Ledger overview"]');
+  const overview = page.getByRole('region', { name: 'Ledger overview' });
   await overview.waitFor({ state: 'visible' });
+  const atAGlance = page.getByRole('region', { name: 'At a glance' });
+  await atAGlance.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('.stat-stack').evaluate((element) => element.tagName), 'SECTION', 'stat cards sit in a named region, not an aria-labelled div');
   assert.match(await overview.innerText(), /Allowance overview/);
   assert.match(await overview.innerText(), /OpenRouter · Household key/);
   assert.match(await overview.innerText(), /\$15\.00/);
@@ -225,7 +249,58 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   const fillTwo = await overview.locator('.allowance-meter__fill').evaluate((element) => (element as HTMLElement).style.width);
   assert.equal(fillTwo, '60%');
 
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Household key', limit: 10, limit_remaining: 0, usage: 15, limit_reset: 'daily' } },
+  });
+  await page.getByRole('button', { name: 'Refresh Household key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Household key\./ }).waitFor({ state: 'visible' });
+  await overview.getByText('150% of reported limit used').waitFor({ state: 'visible' });
+  const overLimitText = await overview.innerText();
+  assert.equal(overLimitText.includes('100% of reported limit used'), false, 'raw over-limit percentage is not clamped in text');
+  assert.match(overLimitText, /\$0\.00/);
+  assert.match(overLimitText, /Used \$15\.00/);
+  assert.match(overLimitText, /Reported limit \$10\.00/);
+  await overview.getByRole('img', { name: '$15.00 used of $10.00 reported limit' }).waitFor({ state: 'visible' });
+  const fillOver = await overview.locator('.allowance-meter__fill').evaluate((element) => (element as HTMLElement).style.width);
+  assert.equal(fillOver, '100%', 'visual bar is clamped to full while raw percentage stays 150%');
+
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Zero limit key', limit: 0, limit_remaining: 0, usage: 0, limit_reset: 'weekly' } },
+  });
+  await page.locator('#connect-label').fill('Zero limit key');
+  await page.locator('#connect-key').fill('sk-or-v1-redesign-zero-limit-key-5678');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  await page.getByRole('status').filter({ hasText: /OpenRouter key verified and saved encrypted at rest/ }).waitFor({ state: 'visible' });
+  const zeroLimitCard = page.locator('article.ledger-row').filter({ hasText: 'Zero limit key' });
+  await zeroLimitCard.waitFor({ state: 'visible' });
+  const zeroLimitText = await zeroLimitCard.innerText();
+  for (const expected of ['Provider-reported limit', 'Limit: $0.00', 'Used: $0.00', 'Remaining: $0.00']) {
+    assert.ok(zeroLimitText.includes(expected), `zero-limit provider card includes ${expected}: ${zeroLimitText}`);
+  }
+  assert.equal(await zeroLimitCard.locator('.usage-meter').count(), 0, 'a zero limit renders no usage meter');
+  assert.equal((await page.content()).includes('Infinity'), false, 'zero limit never produces Infinity');
+  assert.equal((await page.content()).includes('NaN'), false, 'zero limit never produces NaN');
+
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
+  await overview.waitFor({ state: 'visible' });
+  assert.equal(await statValue('Active connections'), '2');
+  assert.match(await overview.innerText(), /150% of reported limit used/);
+  assert.equal((await overview.innerText()).includes('Zero limit key'), false, 'a zero-limit connection is not charted');
+  const zeroDashboardCard = page.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Zero limit key' });
+  assert.equal(await zeroDashboardCard.locator('.usage-meter').count(), 0);
+  assert.equal((await page.content()).includes('Infinity'), false);
+  assert.equal((await page.content()).includes('NaN'), false);
+
   await page.setViewportSize({ width: 375, height: 900 });
+  const appMenuBox = await page.locator('.site-nav .menu-toggle').boundingBox();
+  const signOutBox = await page.getByRole('button', { name: 'Sign out' }).boundingBox();
+  assert.ok(appMenuBox && appMenuBox.width >= 44 && appMenuBox.height >= 44, 'dashboard menu control is at least 44px');
+  assert.ok(signOutBox && signOutBox.width >= 44 && signOutBox.height >= 44, 'dashboard Sign out control is at least 44px');
   await page.getByRole('button', { name: 'Open menu' }).click();
   const appSheet = page.locator('#app-menu');
   await appSheet.waitFor({ state: 'visible' });
@@ -240,8 +315,9 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
     await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'providers');
     const connectionText = await page.locator('article.ledger-row').filter({ hasText: 'Household key' }).innerText();
-    assert.ok(connectionText.includes('Remaining: $4.00'));
-    assert.ok(connectionText.includes('Used: $6.00'));
+    assert.ok(connectionText.includes('Remaining: $0.00'));
+    assert.ok(connectionText.includes('Used: $15.00'));
+    assert.equal(await page.locator('article.ledger-row').filter({ hasText: 'Zero limit key' }).locator('.usage-meter').count(), 0);
 
     await page.goto(groupUrl);
     await page.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
@@ -254,6 +330,12 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
     await page.goto(`${server.baseUrl}/app`);
     await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'dashboard');
+    if (width < 900) {
+      const menuBox = await page.locator('.site-nav .menu-toggle').boundingBox();
+      const signOutControl = await page.getByRole('button', { name: 'Sign out' }).boundingBox();
+      assert.ok(menuBox && menuBox.width >= 44 && menuBox.height >= 44, `dashboard menu control is at least 44px at ${width}px`);
+      assert.ok(signOutControl && signOutControl.width >= 44 && signOutControl.height >= 44, `dashboard Sign out control is at least 44px at ${width}px`);
+    }
   }
 
   assert.deepEqual(errors, []);
@@ -290,7 +372,8 @@ test('invitation and auth screens keep the system on mobile and complete the joi
   await assertNoOverflow(page, 320, 'joined group');
 
   await page.goto(`${server.baseUrl}/not-a-real-route`);
-  await page.getByRole('heading', { name: 'That page is not in the ledger.' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'That page is not in the ledger', exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await page.getByText('That page is not in the ledger.', { exact: true }).count(), 0, 'not-found headline has no trailing period');
   await assertNoOverflow(page, 375, 'not found');
 
   assert.deepEqual(errors, []);
