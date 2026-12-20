@@ -121,8 +121,15 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
       'DATABASE_MIGRATION_SSL_CA_PEM',
       'prompt and completion counts are stored individually',
       'missing or invalid counts are never invented',
+      'Sessions, CSRF tokens, and OIDC sign-in state are stored in the database',
+      'In-memory rate-limit windows, OpenCode token-budget entries, and active-call cancellation stay per process',
     ],
-    forbidden: ['Database TLS is configurable', 'where certificate verification is required'],
+    forbidden: [
+      'Database TLS is configurable',
+      'where certificate verification is required',
+      'non-database secrets',
+      'OIDC/CSRF/session secrets',
+    ],
   },
 ];
 

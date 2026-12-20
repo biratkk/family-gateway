@@ -109,8 +109,10 @@ export function DocsPrivacyPage() {
             for development; there is no automatic SQLite-to-PostgreSQL data copy tool.
           </li>
           <li>
-            PostgreSQL allows multiple app instances, but rate limits, active-call cancellation, and non-database secrets
-            stay per process. On SQLite, cooperating Family Gateway processes take a single-writer sidecar lock.
+            PostgreSQL allows multiple app instances. Sessions, CSRF tokens, and OIDC sign-in state are stored in the
+            database, so sign-in state is shared across instances. In-memory rate-limit windows, OpenCode token-budget
+            entries, and active-call cancellation stay per process; the OpenCode pilot is disabled on PostgreSQL. On
+            SQLite, cooperating Family Gateway processes take a single-writer sidecar lock.
           </li>
           <li>
             Backups, replicas, and filesystem snapshots are the operator’s responsibility. Restrict access, encrypt

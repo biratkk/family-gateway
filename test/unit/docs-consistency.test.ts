@@ -84,3 +84,25 @@ test('provider sharing research describes the current scoped Family Gateway UI w
   assert.ok(research.includes('does not support allowance sharing for Anthropic'));
   assert.ok(research.includes('does not support allowance sharing for OpenAI'));
 });
+
+test('docs distinguish shared database sign-in state from per-process throttles and active calls', () => {
+  const readme = readText('README.md');
+  const privacyPage = readText('client/src/pages/docs/DocsPrivacy.tsx');
+  const searchIndex = readText('client/src/lib/docs-search-text.ts');
+
+  assert.equal(readme.includes('OIDC/CSRF/session secrets are still per process'), false);
+  assert.equal(readme.includes('and secrets stay per process'), false);
+  assert.ok(
+    readme.includes('Sessions, CSRF tokens, and OIDC sign-in state are stored in the shared database'),
+    'README must state that sign-in state is stored in the shared database',
+  );
+  assert.ok(readme.includes('In-memory rate-limit windows, OpenCode token-budget entries, and active-call cancellation are still per process'));
+  assert.equal(privacyPage.includes('non-database secrets'), false);
+  assert.ok(privacyPage.includes('Sessions, CSRF tokens, and OIDC sign-in state are stored in the'));
+  assert.ok(privacyPage.includes('In-memory rate-limit windows, OpenCode token-budget'));
+  assert.ok(
+    searchIndex.includes('Sessions, CSRF tokens, and OIDC sign-in state are stored in the database'),
+    'generated docs search index must match the corrected privacy guide',
+  );
+  assert.equal(searchIndex.includes('non-database secrets'), false);
+});

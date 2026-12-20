@@ -287,7 +287,7 @@ export const DOC_SEARCH_TEXT: Record<string, readonly string[]> = {
     "The pilot uses only your own active OpenRouter connection and never deducts a shared allowance.",
     "Deployment and retention",
     "Production requires PostgreSQL, HTTPS endpoints, and a separate migration step. Local SQLite auto-migrates for development; there is no automatic SQLite-to-PostgreSQL data copy tool.",
-    "PostgreSQL allows multiple app instances, but rate limits, active-call cancellation, and non-database secrets stay per process. On SQLite, cooperating Family Gateway processes take a single-writer sidecar lock.",
+    "PostgreSQL allows multiple app instances. Sessions, CSRF tokens, and OIDC sign-in state are stored in the database, so sign-in state is shared across instances. In-memory rate-limit windows, OpenCode token-budget entries, and active-call cancellation stay per process; the OpenCode pilot is disabled on PostgreSQL. On SQLite, cooperating Family Gateway processes take a single-writer sidecar lock.",
     "Backups, replicas, and filesystem snapshots are the operator’s responsibility. Restrict access, encrypt backups, and expire them according to your retention policy.",
     "Family Gateway has no admin console, billing reconciliation, or background job worker.",
     "Disclosures live in one place",
