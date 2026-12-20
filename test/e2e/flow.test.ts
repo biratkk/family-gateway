@@ -707,7 +707,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     'Key sk-a…9999',
     'Limit unknown',
     'No balance is shown for this provider.',
-    'Sharing: Claude Pro and Max subscriptions cannot be shared',
+    'Sharing: Family Gateway does not support allowance sharing for Anthropic',
   ]) {
     assert.ok(claudeText.includes(expected), `Anthropic card should include: ${expected}`);
   }
@@ -1332,9 +1332,9 @@ test('allowance requests are refused with an honest reason, change nothing, and 
     'Nothing on this page creates a request or changes a balance.',
     'Anthropic',
     'Sharing not supported',
-    'Claude Pro and Max subscriptions cannot be shared between accounts',
+    'Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins.',
     'OpenAI',
-    'ChatGPT subscriptions cannot be shared between accounts',
+    'Family Gateway does not support allowance sharing for OpenAI and never pools subscription logins.',
     'OpenRouter',
     'Sharing not verified',
     'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',

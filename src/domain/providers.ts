@@ -49,7 +49,7 @@ export const PROVIDER_CATALOG: Record<ProviderId, ProviderInfo> = {
       capability: 'unsupported',
       summary: 'Sharing not supported',
       reason:
-        'Claude Pro and Max subscriptions cannot be shared between accounts, and Anthropic does not offer delegated usage between accounts. Family Gateway never pools subscription logins.',
+        'Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins. It has not verified or implemented a provider-delegated usage mechanism for member sharing.',
     },
     tracking: {
       capability: 'unavailable',
@@ -70,7 +70,7 @@ export const PROVIDER_CATALOG: Record<ProviderId, ProviderInfo> = {
       capability: 'unsupported',
       summary: 'Sharing not supported',
       reason:
-        'ChatGPT subscriptions cannot be shared between accounts, and OpenAI does not offer delegated usage between accounts. Family Gateway never pools subscription logins.',
+        'Family Gateway does not support allowance sharing for OpenAI and never pools subscription logins. It has not verified or implemented a provider-delegated usage mechanism for member sharing.',
     },
     tracking: {
       capability: 'unavailable',

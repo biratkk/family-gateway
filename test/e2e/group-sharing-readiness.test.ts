@@ -67,8 +67,8 @@ function snapshotBalances(databasePath: string): BalanceSnapshot {
 }
 
 const EXPECTED_REASONS: Record<string, string> = {
-  'readiness-anthropic-title': 'Claude Pro and Max subscriptions cannot be shared between accounts',
-  'readiness-openai-title': 'ChatGPT subscriptions cannot be shared between accounts',
+  'readiness-anthropic-title': 'Family Gateway does not support allowance sharing for Anthropic',
+  'readiness-openai-title': 'Family Gateway does not support allowance sharing for OpenAI',
   'readiness-openrouter-title': 'OpenRouter has not been verified as supporting allowance sharing',
 };
 
@@ -141,10 +141,10 @@ test('group sharing readiness explains every provider, is keyboard readable, and
       'Approval, reservation, and balance changes remain gated',
       'Anthropic',
       'Sharing not supported',
-      'Claude Pro and Max subscriptions cannot be shared between accounts',
+      'Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins.',
       'Usage tracking not available yet',
       'OpenAI',
-      'ChatGPT subscriptions cannot be shared between accounts',
+      'Family Gateway does not support allowance sharing for OpenAI and never pools subscription logins.',
       'OpenRouter',
       'Sharing not verified',
       'OpenRouter has not been verified as supporting allowance sharing between Family Gateway members',
