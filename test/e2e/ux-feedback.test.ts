@@ -58,7 +58,7 @@ async function auditFourPxRadii(page: Page, label: string): Promise<number> {
     ] as const;
 
     const allowsCircular = (element: Element, pseudo: string): boolean => {
-      if (pseudo === '') return element.matches('.status-dot');
+      if (pseudo === '') return element.matches('.status-dot, .hero-provider');
       if (pseudo === '::before') return element.matches('[data-slot="badge"], .hero-eyebrow');
       return false;
     };
@@ -110,7 +110,7 @@ async function auditFourPxRadii(page: Page, label: string): Promise<number> {
   assert.deepEqual(
     result.offenders,
     [],
-    `${label} uses the 4px radius everywhere except circular status dots: ${JSON.stringify(result.offenders)}`,
+    `${label} uses the 4px radius everywhere except circular status dots and provider logo badges: ${JSON.stringify(result.offenders)}`,
   );
   return result.checked;
 }
@@ -130,8 +130,10 @@ async function assertCircularStatusDots(page: Page, label: string): Promise<void
       badgeDotHeight: badgeDotStyle?.height ?? null,
     };
   });
-  assert.ok(circles.dotRadius, `${label} shows a semantic status dot`);
-  assert.equal(circles.dotRadius, '50%', `${label} status dot stays circular`);
+  if (circles.dotRadius) {
+    assert.equal(circles.dotRadius, '50%', `${label} status dot stays circular`);
+    assert.equal(circles.dotWidth, circles.dotHeight, `${label} status dot is square before rounding`);
+  }
   assert.equal(circles.badgeDotRadius, '50%', `${label} badge status dot stays circular`);
   assert.equal(circles.badgeDotWidth, circles.badgeDotHeight, `${label} badge status dot is square before rounding`);
 }
@@ -162,75 +164,6 @@ async function assertElementRadii(
   }
 }
 
-async function assertLandingProviderCards(page: Page, label: string): Promise<void> {
-  const cards = await page.locator('.landing-provider').evaluateAll((elements) =>
-    elements.map((card) => {
-      const cardRect = card.getBoundingClientRect();
-      const title = card.querySelector('.landing-provider__name') as HTMLElement;
-      const titleRect = title.getBoundingClientRect();
-      const badgesRow = card.querySelector('.landing-provider__badges') as HTMLElement;
-      const badgesRect = badgesRow.getBoundingClientRect();
-      const cardStyle = getComputedStyle(card);
-      const contentLeft =
-        cardRect.left + parseFloat(cardStyle.borderLeftWidth) + parseFloat(cardStyle.paddingLeft);
-      const contentRight =
-        cardRect.right - parseFloat(cardStyle.borderRightWidth) - parseFloat(cardStyle.paddingRight);
-      const badges = Array.from(badgesRow.querySelectorAll('[data-slot="badge"]')) as HTMLElement[];
-      return {
-        name: title.innerText.trim(),
-        titleBottom: titleRect.bottom,
-        titleLeft: titleRect.left,
-        badgesTop: badgesRect.top,
-        badgesLeft: badgesRect.left,
-        contentLeft,
-        contentRight,
-        cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
-        cardBorderStyle: cardStyle.borderTopStyle,
-        cardBorderColor: cardStyle.borderTopColor,
-        cardRadius: parseFloat(cardStyle.borderTopLeftRadius),
-        badges: badges.map((badge) => {
-          const style = getComputedStyle(badge);
-          const rect = badge.getBoundingClientRect();
-          return {
-            text: badge.innerText.trim(),
-            fontSize: parseFloat(style.fontSize),
-            height: rect.height,
-            left: rect.left,
-            right: rect.right,
-            radius: parseFloat(style.borderTopLeftRadius),
-          };
-        }),
-      };
-    }),
-  );
-  assert.equal(cards.length, 3, `${label}: provider ledger shows three cards`);
-  for (const card of cards) {
-    assert.ok(
-      card.badgesTop - card.titleBottom >= 4,
-      `${label}: ${card.name} badges sit on a separate line below the title (gap ${card.badgesTop - card.titleBottom}px)`,
-    );
-    assert.ok(Math.abs(card.badgesLeft - card.titleLeft) <= 1, `${label}: ${card.name} badge row aligns with title`);
-    assert.equal(card.cardBorderWidth, 1, `${label}: ${card.name} retains its own card border`);
-    assert.equal(card.cardBorderStyle, 'solid');
-    assert.notEqual(card.cardBorderColor, 'rgba(0, 0, 0, 0)');
-    assert.equal(card.cardRadius, 4, `${label}: ${card.name} card uses 4px radius`);
-    assert.equal(card.badges.length, 2, `${label}: ${card.name} keeps both status badges`);
-    for (const badge of card.badges) {
-      assert.ok(badge.height <= 20, `${label}: ${card.name} badge height is compact (${badge.height}px)`);
-      assert.equal(badge.fontSize, 11, `${label}: ${card.name} badge keeps readable compact 11px text`);
-      assert.equal(badge.radius, 4, `${label}: ${card.name} badge uses 4px radius`);
-      assert.ok(
-        badge.left >= card.contentLeft - 0.5,
-        `${label}: ${card.name} badge starts inside the card content box (${badge.left} < ${card.contentLeft})`,
-      );
-      assert.ok(
-        badge.right <= card.contentRight + 0.5,
-        `${label}: ${card.name} badge "${badge.text}" fits the card content without spilling into padding (${badge.right} > ${card.contentRight})`,
-      );
-    }
-  }
-}
-
 async function assertLandingWrapperStyles(page: Page, label: string): Promise<void> {
   const audit = await page.evaluate(() => {
     const stages = Array.from(document.querySelectorAll('.landing-page .stage')).map((element) => {
@@ -245,9 +178,9 @@ async function assertLandingWrapperStyles(page: Page, label: string): Promise<vo
         paddingLeft: style.paddingLeft,
       };
     });
-    const steps = document.querySelector('.landing-page .steps') as HTMLElement | null;
+    const steps = document.querySelector('.landing-page .flow-diagram') as HTMLElement | null;
     const stepsStyle = steps ? getComputedStyle(steps) : null;
-    const cards = ['.specimen-tile', '.stage-panel', '.landing-provider', '.today-card', '.landing-rule'];
+    const cards = ['.flow-step', '.today-feature', '.landing-rule'];
     const cardBorders = cards.flatMap((selector) =>
       Array.from(document.querySelectorAll(selector)).map((element) => {
         const style = getComputedStyle(element);
@@ -268,7 +201,7 @@ async function assertLandingWrapperStyles(page: Page, label: string): Promise<vo
       cardBorders,
     };
   });
-  assert.equal(audit.stages.length, 4, `${label}: landing keeps four structural stage wrappers`);
+  assert.equal(audit.stages.length, 2, `${label}: landing keeps two structural stage wrappers`);
   for (const stage of audit.stages) {
     assert.equal(stage.background, 'rgba(0, 0, 0, 0)', `${label}: card-group wrapper has no grey background`);
     assert.equal(stage.borderWidth, '0px', `${label}: card-group wrapper has no outer border`);
@@ -278,10 +211,10 @@ async function assertLandingWrapperStyles(page: Page, label: string): Promise<vo
     assert.equal(stage.paddingBottom, '0px', `${label}: card-group wrapper has no bottom frame padding`);
     assert.equal(stage.paddingLeft, '0px', `${label}: card-group wrapper has no left frame padding`);
   }
-  assert.ok(audit.steps, `${label}: request steps are present`);
-  assert.equal(audit.steps?.background, 'rgba(0, 0, 0, 0)', `${label}: steps have no grey inner frame`);
-  assert.equal(audit.steps?.borderWidth, '0px', `${label}: steps have no redundant outer border`);
-  assert.ok(audit.cardBorders.length >= 12, `${label}: individual landing cards are measured`);
+  assert.ok(audit.steps, `${label}: request flow diagram is present`);
+  assert.equal(audit.steps?.background, 'rgba(0, 0, 0, 0)', `${label}: flow diagram has no grey inner frame`);
+  assert.equal(audit.steps?.borderWidth, '0px', `${label}: flow diagram has no redundant outer border`);
+  assert.ok(audit.cardBorders.length >= 11, `${label}: individual landing cards are measured`);
   for (const card of audit.cardBorders) {
     assert.equal(card.borderWidth, 1, `${label}: ${card.selector} keeps its useful 1px border`);
     assert.equal(card.borderStyle, 'solid', `${label}: ${card.selector} border is solid`);
@@ -291,7 +224,7 @@ async function assertLandingWrapperStyles(page: Page, label: string): Promise<vo
 }
 
 async function assertHeroSecondaryAction(page: Page): Promise<void> {
-  const link = page.getByRole('link', { name: 'Read the provider ledger', exact: true });
+  const link = page.getByRole('link', { name: 'See what works today', exact: true });
   await link.waitFor({ state: 'visible' });
   const details = await link.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -361,8 +294,8 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
   assert.equal(details.tag, 'A');
   assert.equal(details.slot, 'button', 'hero secondary action is a shadcn Button');
   assert.equal(details.variant, 'secondary', 'hero secondary action uses the dark-slate filled secondary variant');
-  assert.equal(details.href, '#provider-status');
-  assert.equal(details.text, 'Read the provider ledger');
+  assert.equal(details.href, '#what-works-today');
+  assert.equal(details.text, 'See what works today');
   assert.equal(details.hasArrow, true, 'hero secondary action keeps its down arrow');
   assert.equal(details.radius, 4, 'hero secondary action uses the 4px radius');
   assert.ok(details.height >= 44, `hero secondary action is at least 44px tall (${details.height}px)`);
@@ -381,7 +314,7 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
         })
         .map((button) => getComputedStyle(button).backgroundColor),
     );
-  assert.ok(secondaryButtonBackgrounds.length >= 2, 'landing renders shared dark-slate secondary buttons');
+  assert.ok(secondaryButtonBackgrounds.length >= 1, 'landing renders the shared dark-slate secondary hero action');
   for (const color of secondaryButtonBackgrounds) {
     assert.equal(color, details.background, 'all shared secondary buttons use the same dark-slate fill');
   }
@@ -395,7 +328,7 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
         active &&
           active.getAttribute('data-slot') === 'button' &&
           active.getAttribute('data-variant') === 'secondary' &&
-          active.getAttribute('href') === '#provider-status',
+          active.getAttribute('href') === '#what-works-today',
       );
     });
   }
@@ -414,12 +347,12 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
   assert.notEqual(focus.outlineColor, 'rgba(0, 0, 0, 0)');
 }
 
-test('landing provider badges sit below titles, card-group frames are quiet, and the hero secondary action is dark slate', async () => {
+test('landing marketing sections keep quiet wrappers, 4px radii, and a dark-slate secondary hero action', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-ux');
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
 
   await assertHeroSecondaryAction(page);
   await assertCircularStatusDots(page, 'landing desktop');
@@ -429,14 +362,11 @@ test('landing provider badges sit below titles, card-group frames are quiet, and
     [
       { selector: '.hero-actions [data-slot="button"]' },
       { selector: '.hero-actions a[data-variant="secondary"]' },
-      { selector: '.specimen-tile' },
-      { selector: '.preview-chip' },
-      { selector: '.stage-panel' },
-      { selector: '.landing-provider' },
-      { selector: '.today-card' },
+      { selector: '.flow-step' },
+      { selector: '.flow-eyebrow [data-slot="badge"]' },
+      { selector: '.today-feature' },
       { selector: '.landing-rule' },
       { selector: '.site-nav .nav-cta' },
-      { selector: '.landing-provider__badges [data-slot="badge"]' },
     ],
     'landing desktop',
   );
@@ -445,7 +375,8 @@ test('landing provider badges sit below titles, card-group frames are quiet, and
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
     const label = `landing ${width}px`;
-    await assertLandingProviderCards(page, label);
+    assert.equal(await page.locator('.landing-provider').count(), 0, `${label}: negative provider cards stay removed`);
+    assert.equal(await page.locator('.today-feature .lucide-check').count(), 4, `${label}: all four available features are checked`);
     await assertLandingWrapperStyles(page, label);
     await auditFourPxRadii(page, label);
   }

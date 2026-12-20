@@ -322,11 +322,6 @@ export function SiteFooter() {
             </ul>
           </div>
         </div>
-        <p className="colophon">
-          <span>Sign-in: Google OpenID Connect</span>
-          <span>Provider keys encrypted at rest</span>
-          <span>Balances shown in the provider’s own units</span>
-        </p>
       </div>
     </footer>
   );

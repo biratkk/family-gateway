@@ -234,38 +234,66 @@ test('serves the built client with strict headers, deep links, and no leaked fil
   assert.equal(health.status, 200);
 });
 
-test('landing page states the limits honestly and fits 320, 375, 414, and 768px viewports', async () => {
+test('landing page leads with positive available features, labels planned sharing, and fits 320, 375, 414, and 768px viewports', async () => {
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
   const text = await page.locator('body').innerText();
   for (const expected of [
+    'A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.',
+    'See what works today',
+    'Private groups and OpenRouter usage today; allowance sharing is planned.',
+    'A request is a promise, not a transfer',
+    'Planned',
+    'How sharing could work',
+    'Sharing availability and details in Docs',
+    'Current availability and details in Docs',
+    'What works today',
+    'Private groups, connected provider keys, and OpenRouter usage are ready to use.',
+    'Private groups and invitations',
+    'Create a private group, invite by email, revoke unused links, and remove members at once.',
+    'Visibility stays private',
+    'Group content is visible to current members; only owners manage invitations and members.',
+    'Provider connections',
+    'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
+    'OpenRouter usage',
+    'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
+    'Read Anthropic docs',
+    'Read OpenAI docs',
+    'Read OpenRouter docs',
+    'Credentials stay private',
+    'Provider keys are encrypted at rest; the full key is never returned to the browser, logged, or shown to other members — only a short hint and label are visible.',
+    'Every request you decline or cancel records who decided and when.',
+    'House rules',
+    'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
+  ]) {
+    assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+  }
+  for (const removed of [
     'Sharing is gated',
     'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
-    'A quiet ledger for the AI allowance your household or group can honestly share.',
-    'A request is a promise, not a transfer',
     'Sharing is not switched on.',
     'What each provider supports in Family Gateway',
     'Sharing not supported',
     'Sharing not verified',
     'Usage tracking only',
     'Usage tracking not available yet',
+    'Allowance requests and sharing',
+    'Coding tool connections',
+    'Opt-in pilot',
     'What works today, plainly',
     'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
-    'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
-    'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
-    'Requesting or approving another member’s allowance is blocked while sharing stays gated.',
-    'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
-    'Credentials stay private',
+    'Start where the ground is solid.',
+    'Compare providers',
+    'How a request would work',
+    'Groups are visible only to their current members, and invitation details stay with the owner.',
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
-    'Every request you decline or cancel records who decided and when.',
-    'Family Gateway never pools subscription logins.',
-    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
-    'House rules',
+    'Sign-in: Google OpenID Connect',
+    'Provider keys encrypted at rest',
+    'Balances shown in the provider’s own units',
   ]) {
-    assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+    assert.equal(text.includes(removed), false, `negative or retired landing copy is removed: ${removed}`);
   }
   for (const moved of [
     'shown with the provider reset time',
@@ -289,10 +317,10 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
   assert.equal(focused?.text, 'Skip to content');
   assert.notEqual(focused?.outlineStyle, 'none');
 
-  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.waitForFunction(() => window.location.hash === '#what-works-today');
   await page.waitForFunction(() => {
-    const target = document.getElementById('provider-status');
+    const target = document.getElementById('what-works-today');
     if (!target) return false;
     const rect = target.getBoundingClientRect();
     return rect.top < window.innerHeight && rect.bottom > 0;

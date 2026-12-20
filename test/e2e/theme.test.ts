@@ -690,11 +690,8 @@ test('light and dark themes follow the verified Exploremiam direction while keep
         secondaryInk: token('--color-secondary-ink'),
         warnSoft: token('--color-warn-soft'),
         dangerSoft: token('--color-danger-soft'),
-        defaultBadge: styleOf('.today-card [data-slot="badge"][data-variant="default"]'),
-        secondaryBadge: styleOf('.landing-provider [data-slot="badge"][data-variant="secondary"]'),
         secondaryButton: styleOf('.hero-actions [data-slot="button"][data-variant="secondary"]'),
-        warnBadge: styleOf('.hero-foot [data-slot="badge"]'),
-        destructiveBadge: styleOf('.landing-provider [data-slot="badge"][data-variant="destructive"]'),
+        warnBadge: styleOf('.flow-eyebrow [data-slot="badge"]'),
       };
       probe.remove();
       return result;
@@ -703,16 +700,92 @@ test('light and dark themes follow the verified Exploremiam direction while keep
     assert.equal(report.titleWeight, 600, `${theme}: landing hero uses weight 600`);
     assert.match(report.docTitleFont, /Inter/, `${theme}: landing section headings use Inter`);
     assert.equal(report.docTitleWeight, 600, `${theme}: landing section headings use weight 600`);
-    assert.deepEqual(report.defaultBadge.background, report.accent, `${theme}: default badges use solid emerald`);
-    assert.deepEqual(report.defaultBadge.color, report.accentInk, `${theme}: default badge text uses accent ink`);
-    assert.deepEqual(report.secondaryBadge.background, report.secondaryFill, `${theme}: secondary badges use dark-slate fill`);
-    assert.deepEqual(report.secondaryBadge.color, report.secondaryInk, `${theme}: secondary badges use near-white text`);
     assert.deepEqual(report.secondaryButton.background, report.secondaryFill, `${theme}: secondary buttons use dark-slate fill`);
     assert.deepEqual(report.secondaryButton.color, report.secondaryInk, `${theme}: secondary buttons use near-white text`);
     assert.deepEqual(report.warnBadge.background, report.warnSoft, `${theme}: warning badges keep the warning surface`);
-    assert.notDeepEqual(report.warnBadge.background, report.accent, `${theme}: warning badges are never emerald`);
-    assert.deepEqual(report.destructiveBadge.background, report.dangerSoft, `${theme}: destructive badges keep the danger surface`);
-    assert.notDeepEqual(report.destructiveBadge.background, report.accent, `${theme}: destructive badges are never emerald`);
+    assert.notDeepEqual(report.warnBadge.background, report.accent, `${theme}: warning badges never use emerald`);
+
+    await page.goto(`${server.baseUrl}/docs`);
+    await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
+    const docsBadges = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context2d = canvas.getContext('2d')!;
+      const toRgb = (value: string): number[] => {
+        context2d.clearRect(0, 0, 1, 1);
+        context2d.fillStyle = '#000000';
+        context2d.fillStyle = value;
+        context2d.fillRect(0, 0, 1, 1);
+        return Array.from(context2d.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      };
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px';
+      document.body.appendChild(probe);
+      const token = (name: string): number[] => {
+        probe.style.backgroundColor = `var(${name})`;
+        return toRgb(getComputedStyle(probe).backgroundColor);
+      };
+      const styleOf = (selector: string) => {
+        const element = document.querySelector(selector) as HTMLElement | null;
+        if (!element) throw new Error(`Missing element ${selector}`);
+        const style = getComputedStyle(element);
+        return { background: toRgb(style.backgroundColor), color: toRgb(style.color) };
+      };
+      const result = {
+        accent: token('--color-accent'),
+        accentInk: token('--color-accent-ink'),
+        warnSoft: token('--color-warn-soft'),
+        dangerSoft: token('--color-danger-soft'),
+        defaultBadge: styleOf('.docs-status-row [data-slot="badge"][data-variant="default"]'),
+        warnBadge: styleOf('.docs-status-row [data-slot="badge"][data-variant="outline"]'),
+        destructiveBadge: styleOf('.docs-status-row [data-slot="badge"][data-variant="destructive"]'),
+      };
+      probe.remove();
+      return result;
+    });
+    assert.deepEqual(docsBadges.defaultBadge.background, docsBadges.accent, `${theme}: default badges use solid emerald`);
+    assert.deepEqual(docsBadges.defaultBadge.color, docsBadges.accentInk, `${theme}: default badge text uses accent ink`);
+    assert.deepEqual(docsBadges.warnBadge.background, docsBadges.warnSoft, `${theme}: warning badges keep the warning surface`);
+    assert.notDeepEqual(docsBadges.warnBadge.background, docsBadges.accent, `${theme}: warning badges never use emerald`);
+    assert.deepEqual(docsBadges.destructiveBadge.background, docsBadges.dangerSoft, `${theme}: destructive badges keep the danger surface`);
+    assert.notDeepEqual(docsBadges.destructiveBadge.background, docsBadges.accent, `${theme}: destructive badges never use emerald`);
+
+    await page.goto(`${server.baseUrl}/docs/providers`);
+    await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
+    const secondaryBadgeReport = await page.evaluate(() => {
+      const element = document.querySelector('.docs-status-row [data-slot="badge"][data-variant="secondary"]') as HTMLElement | null;
+      if (!element) throw new Error('Missing secondary badge');
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context2d = canvas.getContext('2d')!;
+      const toRgb = (value: string): number[] => {
+        context2d.clearRect(0, 0, 1, 1);
+        context2d.fillStyle = '#000000';
+        context2d.fillStyle = value;
+        context2d.fillRect(0, 0, 1, 1);
+        return Array.from(context2d.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      };
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px';
+      document.body.appendChild(probe);
+      probe.style.backgroundColor = 'var(--color-secondary-fill)';
+      const fillRgb = toRgb(getComputedStyle(probe).backgroundColor);
+      probe.style.backgroundColor = 'var(--color-secondary-ink)';
+      probe.style.color = 'var(--color-secondary-ink)';
+      const inkRgb = toRgb(getComputedStyle(probe).color);
+      probe.remove();
+      const style = getComputedStyle(element);
+      return {
+        background: toRgb(style.backgroundColor),
+        color: toRgb(style.color),
+        fillRgb,
+        inkRgb,
+      };
+    });
+    assert.deepEqual(secondaryBadgeReport.background, secondaryBadgeReport.fillRgb, `${theme}: secondary badges use dark-slate fill`);
+    assert.deepEqual(secondaryBadgeReport.color, secondaryBadgeReport.inkRgb, `${theme}: secondary badges use near-white text`);
     assert.deepEqual(errors, []);
     await context.close();
   }

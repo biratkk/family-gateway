@@ -153,13 +153,24 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.equal(design.logoSource, '/brand/family-gateway-mark.png');
   assert.equal(design.logoLoaded, true, 'the supplied Family Gateway mark loads');
 
-  const preview = page.getByRole('complementary', { name: 'Sharing readiness preview' });
-  await preview.waitFor({ state: 'visible' });
-  assert.equal(await preview.evaluate((element) => element.tagName), 'ASIDE', 'hero preview is a meaningful complementary region');
-  for (const text of ['Anthropic', 'OpenAI', 'OpenRouter', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
-    assert.ok((await preview.innerText()).includes(text), `hero preview keeps real provider status: ${text}`);
+  assert.equal(await page.locator('.specimen-grid, .preview-panel').count(), 0, 'the hero status mosaic is replaced');
+  const heroLogos = page.locator('.hero-providers img');
+  assert.equal(await heroLogos.count(), 2, 'hero shows only Anthropic and OpenAI logos');
+  const heroLogoLabels = await heroLogos.evaluateAll((images) =>
+    images.map((image) => ({
+      alt: image.getAttribute('alt'),
+      loaded: (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+    })),
+  );
+  assert.deepEqual(heroLogoLabels.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
+  for (const logo of heroLogoLabels) assert.equal(logo.loaded, true, `${logo.alt} hero logo is accessible and loaded`);
+  const landingText = await page.locator('body').innerText();
+  for (const text of ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage', 'Planned', 'How sharing could work']) {
+    assert.ok(landingText.includes(text), `marketing landing keeps positive truthful content: ${text}`);
   }
-  assert.ok((await page.locator('body').innerText()).includes('Sharing is gated'));
+  for (const negative of ['Sharing is gated', 'Sharing is not switched on.', 'What each provider supports in Family Gateway', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
+    assert.equal(landingText.includes(negative), false, `marketing landing removes repeated negative notice: ${negative}`);
+  }
   assert.equal(await page.getByRole('heading', { name: 'House rules', exact: true }).isVisible(), true);
   assert.equal(await page.getByRole('heading', { name: 'House rules.', exact: true }).count(), 0, 'short section heading has no trailing period');
 
@@ -202,9 +213,9 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
+  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.waitForFunction(() => window.location.hash === '#what-works-today');
+  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();

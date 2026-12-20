@@ -224,26 +224,29 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
   assert.equal(layout.menuToggleDisplay, 'none', 'mobile menu control is hidden on desktop');
 
   const anchors = await page.evaluate(() => {
-    const section = document.getElementById('provider-status');
-    const hero = document.querySelector('.hero-actions a[href="#provider-status"]') as HTMLAnchorElement | null;
+    const section = document.getElementById('what-works-today');
+    const oldProviderSection = document.getElementById('provider-status');
+    const hero = document.querySelector('.hero-actions a[href="#what-works-today"]') as HTMLAnchorElement | null;
     const compare = Array.from(document.querySelectorAll('a')).find(
       (link) => (link.textContent ?? '').trim() === 'Compare providers',
     ) as HTMLAnchorElement | undefined;
     return {
       sectionExists: Boolean(section),
+      oldProviderSectionExists: Boolean(oldProviderSection),
       sectionHeading: section?.querySelector('h2')?.textContent?.trim() ?? '',
       heroHref: hero?.getAttribute('href') ?? '',
       compareHref: compare?.getAttribute('href') ?? '',
     };
   });
-  assert.equal(anchors.sectionExists, true, 'the Provider status section stays on the page');
-  assert.match(anchors.sectionHeading, /What each provider supports/);
-  assert.equal(anchors.heroHref, '#provider-status');
-  assert.equal(anchors.compareHref, '/#provider-status');
+  assert.equal(anchors.sectionExists, true, 'the What works today section stays on the page');
+  assert.equal(anchors.oldProviderSectionExists, false, 'negative Provider status section is removed from marketing');
+  assert.equal(anchors.sectionHeading, 'What works today');
+  assert.equal(anchors.heroHref, '#what-works-today');
+  assert.equal(anchors.compareHref, '', 'the removed closing panel no longer links to Compare providers');
 
-  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.locator('#provider-status').waitFor({ state: 'visible' });
+  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.waitForFunction(() => window.location.hash === '#what-works-today');
+  await page.locator('#what-works-today').waitFor({ state: 'visible' });
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });

@@ -67,7 +67,7 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('landing follows the asymmetric split editorial format without copying the reference brand or inventing claims', async () => {
+test('landing follows the centered editorial format with positive, truthful marketing copy', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);
@@ -80,7 +80,7 @@ test('landing follows the asymmetric split editorial format without copying the 
     const lede = document.querySelector('.hero-lede') as HTMLElement;
     const eyebrow = document.querySelector('.hero-eyebrow') as HTMLElement;
     const cta = document.querySelector('.hero-actions [data-slot="button"]') as HTMLElement;
-    const secondary = document.querySelector('.hero-actions a[href="#provider-status"]') as HTMLAnchorElement;
+    const secondary = document.querySelector('.hero-actions a[href="#what-works-today"]') as HTMLAnchorElement;
     const secondaryStyle = getComputedStyle(secondary);
     const titleStyle = getComputedStyle(title);
     const ledeRect = lede.getBoundingClientRect();
@@ -103,22 +103,21 @@ test('landing follows the asymmetric split editorial format without copying the 
       secondaryRadius: parseFloat(secondaryStyle.borderTopLeftRadius),
       secondaryHref: secondary.getAttribute('href'),
       secondaryHeight: secondary.getBoundingClientRect().height,
-      secondaryBorderWidth: parseFloat(secondaryStyle.borderTopWidth),
-      secondaryBorderStyle: secondaryStyle.borderTopStyle,
-      secondaryBorderColor: secondaryStyle.borderTopColor,
       secondaryBackground: secondaryStyle.backgroundColor,
       secondaryColor: secondaryStyle.color,
       secondaryText: secondary.innerText.trim().replace(/\s+/g, ' '),
       secondaryHasArrow: Boolean(secondary.querySelector('svg')),
     };
   });
-  assert.equal(hero.titleAlign, 'left');
+  assert.equal(hero.titleAlign, 'center');
   assert.equal(hero.titleWeight, 600, 'hero title uses the Inter display weight from the Exploremiam reference');
   assert.ok(hero.titleSize >= 60, 'hero title is a large editorial display');
   assert.match(hero.titleFont, /Inter/, 'hero title uses the Inter display family');
-  assert.equal(hero.ledeAlign, 'left');
+  assert.equal(hero.ledeAlign, 'center');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');
+  assert.match(hero.ledeText, /private groups/i, 'hero lede highlights private groups');
+  assert.match(hero.ledeText, /OpenRouter usage/i, 'hero lede highlights OpenRouter usage');
   assert.equal(hero.eyebrowBackground, 'rgba(0, 0, 0, 0)', 'eyebrow is quiet text, not a pill');
   assert.equal(hero.ctaRadius, 4, 'primary hero action uses the 4px UI radius');
   assert.ok(hero.ctaHeight >= 44, 'primary hero action is at least 44px tall');
@@ -127,36 +126,62 @@ test('landing follows the asymmetric split editorial format without copying the 
   assert.equal(hero.secondarySlot, 'button');
   assert.equal(hero.secondaryVariant, 'secondary', 'secondary hero action uses the dark-slate filled secondary variant');
   assert.equal(hero.secondaryRadius, 4, 'secondary hero action uses the 4px UI radius');
-  assert.equal(hero.secondaryHref, '#provider-status');
+  assert.equal(hero.secondaryHref, '#what-works-today');
   assert.ok(hero.secondaryHeight >= 44, 'secondary hero action keeps a 44px target');
   assert.notEqual(hero.secondaryBackground, 'rgba(0, 0, 0, 0)');
   assert.notEqual(hero.secondaryBackground, hero.ctaBackground, 'secondary action is dark slate, distinct from the emerald primary CTA');
   assert.notEqual(hero.secondaryColor, hero.secondaryBackground, 'secondary action uses near-white text on the dark-slate fill');
-  assert.equal(hero.secondaryText, 'Read the provider ledger');
+  assert.equal(hero.secondaryText, 'See what works today');
   assert.equal(hero.secondaryHasArrow, true);
+  assert.equal(await page.locator('.hero-foot, .hero-foot [data-slot="badge"]').count(), 0, 'hero removes the repeated gating notice');
+  const heroText = await page.locator('.hero').innerText();
+  assert.equal(heroText.includes('Sharing is gated'), false);
+  assert.equal(heroText.includes('no verified provider-supported member-sharing mechanism'), false);
 
-  const preview = page.getByRole('complementary', { name: 'Sharing readiness preview' });
-  await preview.waitFor({ state: 'visible' });
-  assert.equal(await preview.evaluate((element) => element.tagName), 'ASIDE');
-  assert.equal(await preview.locator('.specimen-tile').count(), 6, 'hero specimen strip has six truthful tiles');
-  for (const text of ['Anthropic', 'OpenAI', 'OpenRouter', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only', 'Step 01', 'Step 02', 'Step 03']) {
-    assert.ok((await preview.innerText()).includes(text), `specimen strip includes ${text}`);
+  assert.equal(await page.locator('.specimen-grid, .preview-panel').count(), 0, 'the bulky hero status mosaic is removed');
+  const heroLogos = page.locator('.hero-providers .hero-provider');
+  assert.equal(await heroLogos.count(), 2, 'hero shows only small provider logos');
+  const heroLogoData = await page.locator('.hero-providers img').evaluateAll((images) =>
+    images.map((image) => {
+      const wrapper = image.closest('.hero-provider') as HTMLElement;
+      const style = getComputedStyle(wrapper);
+      const rect = wrapper.getBoundingClientRect();
+      return {
+        alt: image.getAttribute('alt'),
+        src: image.getAttribute('src'),
+        loaded: (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+        width: rect.width,
+        height: rect.height,
+        radius: style.borderTopLeftRadius,
+      };
+    }),
+  );
+  assert.deepEqual(heroLogoData.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
+  assert.equal(heroLogoData.some((logo) => /google/i.test(logo.src ?? '')), false, 'hero logos are local, not Google-hosted');
+  for (const logo of heroLogoData) {
+    assert.match(logo.src ?? '', /^\/brand\/providers\//, `${logo.alt} uses a local brand asset`);
+    assert.equal(logo.loaded, true, `${logo.alt} logo loads`);
+    assert.ok(logo.width <= 32 && logo.height <= 32, `${logo.alt} logo is very small`);
+    assert.equal(logo.radius, '50%', `${logo.alt} logo is circular`);
   }
   const heroLayout = await page.evaluate(() => {
-    const layout = document.querySelector('.landing-hero-layout') as HTMLElement;
-    const copy = document.querySelector('.landing-hero') as HTMLElement;
-    const preview = document.querySelector('.preview-panel') as HTMLElement;
-    const copyRect = copy.getBoundingClientRect();
-    const previewRect = preview.getBoundingClientRect();
+    const section = document.querySelector('.hero') as HTMLElement;
+    const content = document.querySelector('.landing-hero') as HTMLElement;
+    const title = document.querySelector('.hero-title') as HTMLElement;
+    const sectionRect = section.getBoundingClientRect();
+    const contentRect = content.getBoundingClientRect();
+    const titleRect = title.getBoundingClientRect();
     return {
-      columns: getComputedStyle(layout).gridTemplateColumns.split(' ').length,
-      previewToRight: previewRect.left >= copyRect.right - 1,
+      sectionCenter: sectionRect.left + sectionRect.width / 2,
+      contentCenter: contentRect.left + contentRect.width / 2,
+      titleCenter: titleRect.left + titleRect.width / 2,
+      sectionVerticalCenter: sectionRect.top + sectionRect.height / 2,
+      contentVerticalCenter: contentRect.top + contentRect.height / 2,
     };
   });
-  assert.equal(heroLayout.columns, 2, 'hero is an asymmetric split on desktop');
-  assert.equal(heroLayout.previewToRight, true, 'product specimen board sits to the right of the hero copy');
-  const desktopTracks = await preview.locator('.specimen-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-  assert.equal(desktopTracks, 2, 'specimen board uses two columns on desktop');
+  assert.ok(Math.abs(heroLayout.sectionCenter - heroLayout.contentCenter) <= 2, 'hero composition is horizontally centered');
+  assert.ok(Math.abs(heroLayout.sectionCenter - heroLayout.titleCenter) <= 2, 'hero title is horizontally centered');
+  assert.ok(Math.abs(heroLayout.sectionVerticalCenter - heroLayout.contentVerticalCenter) <= 4, 'hero content is vertically centered');
 
   const sectionReport = await page.evaluate(() => {
     const sections = Array.from(document.querySelectorAll('.landing-page .doc-section')) as HTMLElement[];
@@ -179,121 +204,36 @@ test('landing follows the asymmetric split editorial format without copying the 
       };
     });
   });
-  assert.equal(sectionReport.length, 4, 'four editorial sections follow the hero');
+  assert.equal(sectionReport.length, 3, 'three editorial sections follow the hero');
   for (const section of sectionReport) {
     assert.equal(section.headAlign, 'center', `${section.id} heading is centered`);
     assert.equal(section.dividerHeight, '1px', `${section.id} is separated by a 1px hairline`);
     assert.ok(section.dividerWidth < section.sectionWidth, `${section.id} hairline is inset from the canvas edge`);
-    assert.equal(section.hasStage, true, `${section.id} keeps its structural stage wrapper`);
-    assert.equal(section.stageBackground, 'rgba(0, 0, 0, 0)', `${section.id} wrapper has no grey background`);
-    assert.equal(section.stageBorderWidth, '0px', `${section.id} wrapper has no outer border`);
-    assert.equal(section.stageRadius, '0px', `${section.id} wrapper has no outer frame radius`);
-    assert.equal(section.stagePaddingTop, '0px', `${section.id} wrapper adds no outer frame padding`);
+    if (section.id === 'house-rules') {
+      assert.equal(section.hasStage, false, 'house rules have no closing panel stage');
+    } else {
+      assert.equal(section.hasStage, true, `${section.id} keeps its structural stage wrapper`);
+      assert.equal(section.stageBackground, 'rgba(0, 0, 0, 0)', `${section.id} wrapper has no grey background`);
+      assert.equal(section.stageBorderWidth, '0px', `${section.id} wrapper has no outer border`);
+      assert.equal(section.stageRadius, '0px', `${section.id} wrapper has no outer frame radius`);
+      assert.equal(section.stagePaddingTop, '0px', `${section.id} wrapper adds no outer frame padding`);
+    }
   }
 
   const how = page.locator('#how-it-works');
-  assert.equal(await how.locator('.stage-panel .steps li').count(), 4);
-  assert.ok((await how.locator('.landing-summary').innerText()).includes('One request, one provider, one week'));
-  assert.equal(sentenceCount((await how.locator('.landing-summary').innerText()).trim()), 1);
-  assert.match(await how.locator('.alert').innerText(), /Sharing is not switched on\./);
+  assert.equal(await how.locator('.stage-panel, .steps').count(), 0, 'the old request panel and step list are removed');
+  assert.equal(await how.locator('.flow-diagram .flow-step').count(), 4, 'the request flow diagram has four semantic steps');
+  assert.equal((await how.locator('.flow-eyebrow').innerText()).trim(), 'Planned', 'planned flow carries one discreet label');
+  const howLede = (await how.locator('.doc-lede').innerText()).trim();
+  assert.ok(howLede.includes('How sharing could work'));
+  assert.match(howLede, /one request, one provider, one week/i);
+  assert.equal(sentenceCount(howLede), 1);
+  assert.equal(await how.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
+  assert.equal(await how.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
+  assert.equal((await how.innerText()).includes('Sharing is not switched on.'), false);
+  assert.equal((await how.innerText()).includes('How a request would work'), false);
 
-  const providerSection = page.locator('#provider-status');
-  assert.equal(await providerSection.locator('.landing-provider').count(), 3);
-  const providerCardLayout = await providerSection.locator('.landing-provider').evaluateAll((cards) =>
-    cards.map((card) => {
-      const title = card.querySelector('.landing-provider__name') as HTMLElement;
-      const badgesRow = card.querySelector('.landing-provider__badges') as HTMLElement;
-      const badges = Array.from(badgesRow.querySelectorAll('[data-slot="badge"]')) as HTMLElement[];
-      const cardStyle = getComputedStyle(card);
-      const titleRect = title.getBoundingClientRect();
-      const badgesRect = badgesRow.getBoundingClientRect();
-      return {
-        name: title.innerText.trim(),
-        titleBottom: titleRect.bottom,
-        titleLeft: titleRect.left,
-        badgesTop: badgesRect.top,
-        badgesLeft: badgesRect.left,
-        cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
-        cardBorderStyle: cardStyle.borderTopStyle,
-        cardBorderColor: cardStyle.borderTopColor,
-        cardRadius: parseFloat(cardStyle.borderTopLeftRadius),
-        badges: badges.map((badge) => {
-          const style = getComputedStyle(badge);
-          return {
-            text: badge.innerText.trim(),
-            fontSize: parseFloat(style.fontSize),
-            height: badge.getBoundingClientRect().height,
-            radius: parseFloat(style.borderTopLeftRadius),
-          };
-        }),
-      };
-    }),
-  );
-  for (const card of providerCardLayout) {
-    assert.ok(card.badgesTop >= card.titleBottom, `${card.name} badges start on a line below the provider title`);
-    assert.ok(Math.abs(card.badgesLeft - card.titleLeft) <= 1, `${card.name} badge row aligns with the title edge`);
-    assert.equal(card.cardBorderWidth, 1, `${card.name} keeps its own border`);
-    assert.equal(card.cardBorderStyle, 'solid');
-    assert.notEqual(card.cardBorderColor, 'rgba(0, 0, 0, 0)');
-    assert.equal(card.cardRadius, 4, `${card.name} card uses the 4px UI radius`);
-    assert.equal(card.badges.length, 2, `${card.name} card shows both status badges`);
-    for (const badge of card.badges) {
-      assert.ok(badge.height <= 20, `${card.name} badge is smaller than the default 24px badge: ${badge.text}`);
-      assert.ok(badge.fontSize <= 11, `${card.name} badge uses compact 11px text: ${badge.text}`);
-      assert.equal(badge.radius, 4, `${card.name} badge uses the 4px UI radius`);
-    }
-  }
-  const landingCardBorders = await page.evaluate(() => {
-    const selectors = ['.specimen-tile', '.stage-panel', '.landing-provider', '.today-card', '.landing-rule'];
-    return selectors.flatMap((selector) =>
-      Array.from(document.querySelectorAll(selector)).map((element) => {
-        const style = getComputedStyle(element);
-        return {
-          selector,
-          borderWidth: parseFloat(style.borderTopWidth),
-          borderStyle: style.borderTopStyle,
-          borderColor: style.borderTopColor,
-          radius: parseFloat(style.borderTopLeftRadius),
-        };
-      }),
-    );
-  });
-  assert.ok(landingCardBorders.length >= 12);
-  for (const card of landingCardBorders) {
-    assert.equal(card.borderWidth, 1, `${card.selector} keeps a hairline border`);
-    assert.equal(card.borderStyle, 'solid', `${card.selector} border stays visible`);
-    assert.notEqual(card.borderColor, 'rgba(0, 0, 0, 0)', `${card.selector} border has a visible colour`);
-    assert.equal(card.radius, 4, `${card.selector} uses the 4px UI radius`);
-  }
-  const landingStepsStyle = await page.locator('#how-it-works .steps').evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { background: style.backgroundColor, borderWidth: style.borderTopWidth };
-  });
-  assert.equal(landingStepsStyle.background, 'rgba(0, 0, 0, 0)', 'request steps sit directly in the panel without a grey frame');
-  assert.equal(landingStepsStyle.borderWidth, '0px', 'request steps carry no redundant outer border');
-  assert.match(await providerSection.locator('.landing-section__head .doc-lede').innerText(), /honest label/);
-  assert.equal(sentenceCount((await providerSection.locator('.landing-section__head .doc-lede').innerText()).trim()), 1);
-  const providerCardSentences = await providerSection.locator('.landing-provider').evaluateAll((cards) =>
-    cards.map((card) => ({
-      name: (card.querySelector('.landing-provider__name') as HTMLElement).innerText,
-      lead: (card.querySelector('p') as HTMLElement).innerText.trim(),
-      extraSentences: Array.from(card.querySelectorAll('p')).slice(1).map((paragraph) => (paragraph as HTMLElement).innerText.trim()),
-    })),
-  );
-  for (const card of providerCardSentences) {
-    assert.equal(sentenceCount(card.lead), 1, `${card.name} card uses one concise sentence`);
-    assert.equal(card.extraSentences.filter((text) => text && !text.startsWith('Read ')).length, 0, `${card.name} card carries no extra explanatory copy`);
-  }
-  const openRouterLead = providerCardSentences.find((card) => card.name === 'OpenRouter')?.lead ?? '';
-  for (const caveat of ['estimated resets', 'calculated remaining amounts', 'missing spend unknown instead of zero', 'keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified']) {
-    assert.ok(openRouterLead.includes(caveat), `OpenRouter card condenses caveat: ${caveat}`);
-  }
-  assert.equal(openRouterLead.includes('SQLite'), false, 'OpenRouter card makes no SQLite-only claim');
-  const landingDocLinks = await providerSection.locator('.landing-provider__docs a').evaluateAll((links) =>
-    links.map((link) => link.getBoundingClientRect().height),
-  );
-  assert.equal(landingDocLinks.length, 3);
-  for (const height of landingDocLinks) assert.ok(height >= 44, 'landing provider docs link is at least 44px tall');
+  assert.equal(await page.locator('#provider-status, .landing-provider').count(), 0, 'negative provider status cards are removed');
   const footerLinkHeights = await page.locator('.site-footer .footer-links a').evaluateAll((links) =>
     links.map((link) => link.getBoundingClientRect().height),
   );
@@ -301,33 +241,56 @@ test('landing follows the asymmetric split editorial format without copying the 
   for (const height of footerLinkHeights) assert.ok(height >= 44, 'footer documentation links are at least 44px tall');
 
   const todaySection = page.locator('section[aria-labelledby="today-title"]');
-  assert.equal(await todaySection.locator('.today-card').count(), 6);
+  assert.equal(await todaySection.locator('.today-feature').count(), 4, 'only available features are shown');
+  assert.equal((await todaySection.locator('#today-title').innerText()).trim(), 'What works today');
   assert.equal(sentenceCount((await todaySection.locator('.doc-lede').innerText()).trim()), 1);
-  const todayBodies = await todaySection.locator('.today-card').evaluateAll((cards) =>
+  const todayBodies = await todaySection.locator('.today-feature').evaluateAll((cards) =>
     cards.map((card) => ({
-      title: (card.querySelector('.today-card__title') as HTMLElement).innerText,
-      body: (card.querySelector('.today-card__body') as HTMLElement).innerText.trim(),
+      title: (card.querySelector('.today-feature__title') as HTMLElement).innerText.trim(),
+      body: (card.querySelector('.today-feature__body') as HTMLElement).innerText.trim(),
+      checks: card.querySelectorAll('.lucide-check').length,
     })),
   );
+  assert.deepEqual(
+    todayBodies.map((card) => card.title),
+    ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage'],
+  );
   for (const card of todayBodies) {
+    assert.equal(card.checks, 1, `${card.title} shows a check`);
     assert.ok(sentenceCount(card.body) <= 1, `${card.title} card explains itself in one sentence`);
   }
   const todayText = await todaySection.innerText();
   for (const expected of [
-    'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
+    'Create a private group, invite by email, revoke unused links, and remove members at once.',
+    'Group content is visible to current members; only owners manage invitations and members.',
     'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
-    'Requesting or approving another member’s allowance is blocked while sharing stays gated.',
-    'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
-    'Opt-in pilot',
+    'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
+    'Current availability and details in Docs',
+    'Read Anthropic docs',
+    'Read OpenAI docs',
+    'Read OpenRouter docs',
   ]) {
-    assert.ok(todayText.includes(expected), `today card copy is concise and current: ${expected}`);
+    assert.ok(todayText.includes(expected), `today section copy is positive and current: ${expected}`);
+  }
+  for (const unavailable of ['Allowance requests and sharing', 'Coding tool connections', 'Partial', 'OpenRouter only', 'Gated', 'Opt-in pilot', 'Usage tracking']) {
+    assert.equal(todayText.includes(unavailable), false, `unavailable feature/status is not shown: ${unavailable}`);
   }
   assert.equal(todayText.includes('SQLite'), false, 'landing capability cards avoid SQLite-only deletion claims');
+  assert.equal(await todaySection.locator('.lucide-check').count(), 4, 'no unavailable feature is ticked');
+  const landingDocLinks = await todaySection.locator('.provider-doc-links a').evaluateAll((links) =>
+    links.map((link) => ({ height: link.getBoundingClientRect().height, target: link.getAttribute('target') })),
+  );
+  assert.equal(landingDocLinks.length, 3);
+  for (const link of landingDocLinks) {
+    assert.equal(link.target, '_blank');
+    assert.ok(link.height >= 44, 'landing provider docs link is at least 44px tall');
+  }
 
   const rulesSection = page.locator('section[aria-labelledby="rules-title"]');
   assert.equal(await rulesSection.locator('.landing-rule').count(), 3);
-  assert.equal(await rulesSection.locator('.landing-closing').count(), 1);
+  assert.equal(await rulesSection.locator('.landing-rule svg').count(), 3, 'house rules show a lucide icon each');
+  assert.equal(await rulesSection.locator('.landing-closing, .landing-rules__stage').count(), 0, 'the closing sign-in/compare panel is removed');
+  assert.equal(await rulesSection.getByRole('link').count(), 0, 'house rules have no closing action links');
   const ruleData = await rulesSection.locator('.landing-rule').evaluateAll((rules) =>
     rules.map((rule) => ({
       title: (rule.querySelector('h3') as HTMLElement).innerText.trim(),
@@ -340,47 +303,64 @@ test('landing follows the asymmetric split editorial format without copying the 
     assert.ok(sentenceCount(rule.body) <= 1, `${rule.title} body is one concise sentence`);
     assert.equal(/[.!?]$/.test(rule.title), false, `${rule.title} heading has no trailing punctuation`);
   }
-  const decisionRule = ruleData.find((rule) => rule.title === 'Decisions are recorded');
-  assert.match(decisionRule?.body ?? '', /^Every request you decline or cancel records who decided and when\.$/, 'decision heading and copy qualify user-initiated actions');
 
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
+    'A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.',
+    'Private groups and OpenRouter usage today; allowance sharing is planned.',
+    'How sharing could work',
+    'Planned',
+    'What works today',
+    'Private groups and invitations',
+    'Visibility stays private',
+    'Provider connections',
+    'OpenRouter usage',
+    'Read Anthropic docs',
+    'Read OpenAI docs',
+    'Read OpenRouter docs',
+    'Sharing availability and details in Docs',
+    'Current availability and details in Docs',
+    'Credentials stay private',
+    'Provider keys are encrypted at rest; the full key is never returned to the browser, logged, or shown to other members — only a short hint and label are visible.',
+    'Every request you decline or cancel records who decided and when.',
+    'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
+  ]) {
+    assert.ok(bodyText.includes(expected), `landing marketing copy is positive and truthful: ${expected}`);
+  }
+  for (const removed of [
     'Sharing is gated',
     'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
-    'A quiet ledger for the AI allowance your household or group can honestly share.',
     'Sharing is not switched on.',
     'What each provider supports in Family Gateway',
-    'Family Gateway never pools subscription logins.',
-    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
+    'Sharing not supported',
+    'Sharing not verified',
+    'Usage tracking only',
+    'Usage tracking not available yet',
+    'Allowance requests and sharing',
+    'Coding tool connections',
+    'Opt-in pilot',
+    'Partial',
+    'OpenRouter only',
+    'Gated',
     'What works today, plainly',
-    'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
-    'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
-    'Requesting or approving another member’s allowance is blocked while sharing stays gated.',
-    'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
-    'Credentials stay private',
+    'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
+    'Start where the ground is solid.',
+    'Compare providers',
+    'How a request would work',
+    'Groups are visible only to their current members, and invitation details stay with the owner.',
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
-    'Every request you decline or cancel records who decided and when.',
+    'Sign-in: Google OpenID Connect',
+    'Provider keys encrypted at rest',
+    'Balances shown in the provider’s own units',
   ]) {
-    assert.ok(bodyText.includes(expected), `landing copy retains honest limitation: ${expected}`);
-  }
-  for (const moved of [
-    'SQLite WAL cleanup',
-    'reset time estimated from the key’s reset cadence and labelled as an estimate',
-    'labelled as calculated',
-    'Disconnecting clears the live stored credential',
-    'Only current members who sent or received a request can see it.',
-    'only current group members who sent or received a request can read it',
-    'credentials stay private.',
-  ]) {
-    assert.equal(bodyText.includes(moved), false, `dense or retired landing copy stays off the landing: ${moved}`);
+    assert.equal(bodyText.includes(removed), false, `retired or negative landing copy is removed: ${removed}`);
   }
   for (const foreign of ['Fonting', 'A home for your fonts', 'Download for Mac', '$79', 'Geoform', 'onepagelove']) {
     assert.equal(bodyText.includes(foreign), false, `landing does not copy reference brand/copy: ${foreign}`);
   }
 
   const styleAudit = await page.evaluate(() => {
-    const selectors = ['.hero-actions [data-slot="button"]', '.specimen-tile', '.landing-provider', '.today-card', '.landing-rule', '.landing-closing [data-slot="button"]'];
+    const selectors = ['.hero-actions [data-slot="button"]', '.flow-step', '.today-feature', '.landing-rule'];
     const elements = selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector)));
     const headings = Array.from(document.querySelectorAll('.landing-page h1, .landing-page h2, .landing-page h3'));
     return {
@@ -409,31 +389,33 @@ test('landing follows the asymmetric split editorial format without copying the 
   assert.deepEqual(styleAudit.smallNegativeTracking, [], 'small landing text carries no negative letter-spacing');
   assert.deepEqual(styleAudit.decorations, [], 'landing cards use consistent hairline borders, not decorative left edges');
 
-  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
-  assert.equal(await page.locator('.landing-provider a').first().getAttribute('target'), '_blank');
+  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.waitForFunction(() => window.location.hash === '#what-works-today');
+  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#what-works-today .provider-doc-links a').first().getAttribute('target'), '_blank');
+  await page.getByRole('link', { name: 'Sharing availability and details in Docs' }).click();
+  await page.waitForURL(/\/docs\/sharing$/);
+  await page.getByRole('heading', { level: 1, name: 'Sharing availability', exact: true }).waitFor({ state: 'visible' });
 
+  await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Sign in to start a group' }).click();
   await page.waitForURL(/\/signin$/);
   await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
-  await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('link', { name: 'Compare providers' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.goto(`${server.baseUrl}/#what-works-today`);
   await page.waitForFunction(() => {
-    const target = document.getElementById('provider-status');
+    const target = document.getElementById('what-works-today');
     if (!target) return false;
     const rect = target.getBoundingClientRect();
-    return rect.top < window.innerHeight && rect.bottom > 0;
+    return Math.abs(rect.top) <= 4;
   });
-  const providerTarget = await page.locator('#provider-status').boundingBox();
-  assert.ok(providerTarget && providerTarget.y < 900 && providerTarget.y + providerTarget.height > 0);
+  const todayTarget = await page.locator('#what-works-today').boundingBox();
+  assert.ok(todayTarget && todayTarget.height >= 500);
 
   assert.deepEqual(errors, []);
   await context.close();
 });
 
-test('landing format fits 320, 375, 414, 768 and desktop with stacked tiles and usable controls', async () => {
+test('landing format fits 320, 375, 414, 768 and desktop with centered content and usable controls', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);
@@ -447,13 +429,17 @@ test('landing format fits 320, 375, 414, 768 and desktop with stacked tiles and 
     const box = await cta.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero CTA fits at ${width}px`);
     assert.ok(box && box.height >= 44, `hero CTA tap target at ${width}px`);
-    const secondaryBox = await page.locator('.hero-actions a[href="#provider-status"]').boundingBox();
+    const secondaryBox = await page.locator('.hero-actions a[href="#what-works-today"]').boundingBox();
     assert.ok(secondaryBox && secondaryBox.height >= 44, `hero secondary action target at ${width}px`);
     const titleSize = await page.locator('.hero-title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
     assert.ok(titleSize >= 36, `hero title stays legible at ${width}px`);
-
-    const tracks = await page.locator('.specimen-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-    assert.equal(tracks, 2, `specimen grid uses 2 columns at ${width}px`);
+    assert.equal(await page.locator('.hero-providers img').count(), 2, `hero shows two provider logos at ${width}px`);
+    const logoWidths = await page.locator('.hero-provider').evaluateAll((providers) =>
+      providers.map((provider) => provider.getBoundingClientRect().width),
+    );
+    for (const logoWidth of logoWidths) assert.ok(logoWidth <= 32, `hero logo stays small at ${width}px`);
+    assert.equal(await page.locator('.landing-provider').count(), 0, `negative provider cards stay removed at ${width}px`);
+    assert.equal(await page.locator('.today-feature .lucide-check').count(), 4, `available features remain checked at ${width}px`);
 
     if (width < 900) {
       const signIn = await page.locator('.site-nav .nav-cta').boundingBox();
@@ -472,7 +458,6 @@ test('landing format fits 320, 375, 414, 768 and desktop with stacked tiles and 
   assert.deepEqual(errors, []);
   await context.close();
 });
-
 
 async function devSignIn(page: Page, user: { email: string; name: string }): Promise<void> {
   await page.goto(`${server.baseUrl}/signin`);
