@@ -1,6 +1,15 @@
 [
   {
     "date": "2026-12-20",
+    "macrostructure": "Long Document + Workbench sidebar",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / cool (signal blue)",
+    "vibe": "grey desk, near-white ledger, navy and signal-blue ink",
+    "enrichment": "none (typography and status ledger)",
+    "brief": "Family Gateway · in-app documentation (/docs)"
+  },
+  {
+    "date": "2026-12-20",
     "macrostructure": "Workbench + Marquee Hero",
     "theme": "custom",
     "theme_axes": "light / grotesk-sans / cool (signal blue)",

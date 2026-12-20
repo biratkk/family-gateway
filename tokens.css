@@ -1,5 +1,5 @@
 /* Hallmark · theme: Ledger Console (custom) · paper-band: light · display-style: grotesk-sans · accent-hue: cool (signal blue)
- * vibe: "grey desk, near-white ledger, navy and signal-blue ink"
+ * vibe: "deep navy desk, near-white ledger sheet, near-black and signal-blue ink"
  * All colour, type, spacing, motion, rule and radius values live here. Do not inline raw values elsewhere.
  */
 
@@ -47,7 +47,7 @@
   color-scheme: light;
 
   /* Neutral ramp: cool light grey desk, near-white ledger sheet, ink type. */
-  --color-page: oklch(95.6% 0.005 258);
+  --color-page: oklch(20% 0.034 264);
   --color-paper: oklch(98.8% 0.0015 258);
   --color-paper-2: oklch(96.6% 0.004 258);
   --color-paper-3: oklch(93.4% 0.006 258);
@@ -57,6 +57,7 @@
   --color-ink-3: oklch(52% 0.013 260);
   --color-rule: oklch(91.2% 0.006 260);
   --color-rule-2: oklch(84.5% 0.009 260);
+  --color-control-border: oklch(62% 0.012 260);
 
   /* Brand: navy and signal blue sampled from the Family Gateway mark. */
   --color-accent: oklch(49% 0.19 260);
@@ -108,14 +109,15 @@
   --rule-strong: 2px;
   --rule-accent: 3px;
 
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
-  --radius-2xl: 22px;
-  --radius-3xl: 28px;
-  --radius-pill: 999px;
+  /* One 4px corner radius for every UI surface and control; status dots stay circular. */
+  --radius-base: 4px;
+  --radius-xs: var(--radius-base);
+  --radius-sm: var(--radius-base);
+  --radius-md: var(--radius-base);
+  --radius-lg: var(--radius-base);
+  --radius-xl: var(--radius-base);
+  --radius-2xl: var(--radius-base);
+  --radius-3xl: var(--radius-base);
 
   --shadow-card: 0 1px 2px oklch(17% 0.016 264 / 0.04);
   --shadow-lift: 0 8px 28px oklch(17% 0.016 264 / 0.07);
@@ -129,6 +131,8 @@
   --measure-narrow: 48ch;
   --container: 1240px;
   --frame: 1480px;
+  --docs-nav: 236px;
+  --docs-content: 880px;
   --tap: 44px;
 
   /* shadcn/ui semantic theme mapped to the Ledger Console palette. */

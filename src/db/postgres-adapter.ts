@@ -73,7 +73,7 @@ function sslOptions(connection: PostgresConnectionConfig): pg.PoolConfig['ssl'] 
     };
   }
   if (connection.sslCa) throw new Error('SSL CA requires verify-full certificate verification.');
-  return { rejectUnauthorized: false };
+  return { rejectUnauthorized: true };
 }
 
 function connectionConfig(
@@ -122,10 +122,10 @@ function resolvedSchema(config: PostgresDatabaseConfig, options: OpenPostgresOpt
 }
 
 async function migrateWithClient(client: pg.Client, schema: string): Promise<void> {
-  await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schema)}`);
-  await client.query(`SET search_path TO ${quoteIdentifier(schema)}`);
   await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
   try {
+    await client.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdentifier(schema)}`);
+    await client.query(`SET search_path TO ${quoteIdentifier(schema)}`);
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
       applied_at TEXT NOT NULL

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { apiRequest } from './api.ts';
+import { parseSessionResponse } from './session-response.ts';
 import type { SessionResponse } from './types.ts';
 
 interface SessionContextValue {
@@ -19,7 +20,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = React.useCallback(async (): Promise<SessionResponse | null> => {
     try {
-      const next = await apiRequest<SessionResponse>('/api/session');
+      const next = parseSessionResponse(await apiRequest<unknown>('/api/session'));
       setSession(next);
       setError(null);
       return next;

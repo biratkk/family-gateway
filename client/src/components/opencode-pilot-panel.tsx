@@ -152,6 +152,11 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
           The opt-in OpenCode pilot routes only your own active OpenRouter API connection through Family Gateway. Each
           OpenCode connection gets a narrow, revocable gateway credential instead of your provider key.
         </p>
+        <p className="mt-3">
+          <Button asChild variant="link" className="provider-doc-link h-auto justify-start px-0">
+            <Link to="/docs/coding-tools">Read the coding tools guide</Link>
+          </Button>
+        </p>
       </header>
 
       <Alert className={WARN_ALERT_CLASS}>
@@ -187,7 +192,7 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
               with the tier alias <strong>{tierName}</strong>; the gateway always maps that alias to the one configured
               model.
             </p>
-            <pre className="mt-3 overflow-x-auto rounded-lg border border-border bg-background/70 p-3 text-xs">
+            <pre className="mt-3 overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-background/70 p-3 text-xs">
               <code>{buildConfigSnippet(issued, tierName)}</code>
             </pre>
           </Alert>
@@ -247,7 +252,11 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
               <Field>
                 <FieldLabel htmlFor="opencode-connection">Owned OpenRouter connection</FieldLabel>
                 <Select value={connectionId} onValueChange={setConnectionId}>
-                  <SelectTrigger id="opencode-connection" className="w-full">
+                  <SelectTrigger
+                    id="opencode-connection"
+                    className="w-full"
+                    aria-describedby="opencode-connection-hint"
+                  >
                     <SelectValue placeholder="Choose an OpenRouter connection" />
                   </SelectTrigger>
                   <SelectContent>
@@ -258,7 +267,9 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
                     ))}
                   </SelectContent>
                 </Select>
-                <FieldDescription>Only your own active OpenRouter connections are listed.</FieldDescription>
+                <FieldDescription id="opencode-connection-hint">
+                  Only your own active OpenRouter connections are listed.
+                </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="opencode-credential-name">Credential name (optional)</FieldLabel>

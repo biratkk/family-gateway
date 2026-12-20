@@ -4,13 +4,14 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldError, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { Label } from '../components/ui/label.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDate, formatDateTime, formatUsd } from '../lib/format.ts';
 import { buildSharingReadiness } from '../lib/sharing-readiness.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type {
   ActivityRecord,
   CreatedInvitation,
@@ -43,33 +44,50 @@ const REQUEST_BADGE: Record<RequestSummary['status'], BadgeStyle> = {
   expired: { variant: 'secondary' },
 };
 
-const ACTION_COPY: Record<string, string> = {
-  'group.created': 'created the group',
-  'member.joined': 'joined the group',
-  'member.left': 'left the group',
-  'member.removed': 'was removed from the group',
-  'request.created': 'sent an allowance request',
-  'request.canceled': 'canceled a request',
-  'request.declined': 'declined a request',
-  'request.expired': 'had a request expire',
-  'request.approved': 'approved a request',
-  'share.created': 'reserved shared allowance',
+const ACTIVITY_EVENT: Record<string, string> = {
+  'group.created': 'Created the group',
+  'member.joined': 'Joined the group',
+  'member.left': 'Left the group',
+  'member.removed': 'Removed a member',
+  'request.created': 'Sent an allowance request',
+  'request.canceled': 'Canceled a request',
+  'request.declined': 'Declined a request',
+  'request.expired': 'Request expired',
+  'request.approved': 'Approved a request',
+  'share.created': 'Reserved shared allowance',
 };
 
-function describeActivity(entry: ActivityRecord): string {
-  const action = ACTION_COPY[entry.action] ?? entry.action;
-  if (entry.action === 'member.removed') {
-    const name = typeof entry.metadata?.name === 'string' ? entry.metadata.name : 'A member';
-    return `${entry.actorName ?? 'The owner'} removed ${name}`;
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+};
+
+function activityActor(entry: ActivityRecord): string {
+  if (entry.actorName && entry.actorName.trim()) return entry.actorName.trim();
+  return entry.action === 'request.expired' ? 'System' : 'Unknown member';
+}
+
+function activityEvent(entry: ActivityRecord): string {
+  return ACTIVITY_EVENT[entry.action] ?? entry.action;
+}
+
+function activityDetails(entry: ActivityRecord): string {
+  const metadata = entry.metadata ?? {};
+  if (entry.action === 'group.created' || entry.action === 'member.removed') {
+    return typeof metadata.name === 'string' && metadata.name.trim() ? metadata.name.trim() : '—';
   }
-  if (entry.action === 'member.joined') {
-    const name = typeof entry.metadata?.name === 'string' ? entry.metadata.name : entry.actorName ?? 'A member';
-    return `${name} joined the group`;
+  if (entry.action.startsWith('request.') || entry.action.startsWith('share.')) {
+    const parts: string[] = [];
+    if (typeof metadata.provider === 'string' && metadata.provider.trim()) {
+      parts.push(PROVIDER_LABELS[metadata.provider] ?? metadata.provider);
+    }
+    if (typeof metadata.percent === 'number' && Number.isFinite(metadata.percent)) {
+      parts.push(`${metadata.percent}%`);
+    }
+    return parts.length > 0 ? parts.join(' · ') : '—';
   }
-  if (entry.action === 'group.created') {
-    return `${entry.actorName ?? 'The owner'} created the group`;
-  }
-  return `${entry.actorName ?? 'A member'} ${action}`;
+  return '—';
 }
 
 export function GroupPage() {
@@ -86,8 +104,12 @@ export function GroupPage() {
   const [busy, setBusy] = React.useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = React.useState('');
+  const [inviteError, setInviteError] = React.useState<string | null>(null);
   const [createdInvite, setCreatedInvite] = React.useState<CreatedInvitation | null>(null);
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const inviteInputRef = React.useRef<HTMLInputElement>(null);
+
+  useDocumentTitle(payload?.group.name ?? 'Private group');
 
   const load = React.useCallback(async () => {
     try {
@@ -117,7 +139,11 @@ export function GroupPage() {
   const readiness = buildSharingReadiness(providers);
 
   if (loading) {
-    return <p className="loading-line">Opening group…</p>;
+    return (
+      <p className="loading-line" role="status">
+        Opening group…
+      </p>
+    );
   }
 
   if (loadError || !payload) {
@@ -154,9 +180,14 @@ export function GroupPage() {
 
   async function sendInvite(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setInviteError(null);
+    const email = inviteEmail.trim();
+    if (!email) {
+      setInviteError('Enter an email address to invite.');
+      inviteInputRef.current?.focus();
+      return;
+    }
     await runAction('invite', async () => {
-      const email = inviteEmail.trim();
-      if (!email) throw new Error('Enter an email address to invite.');
       const result = await apiRequest<{ invitation: CreatedInvitation }>(
         `/api/groups/${encodeURIComponent(group.id)}/invitations`,
         { method: 'POST', body: { email }, csrfToken: session.csrfToken },
@@ -240,6 +271,8 @@ export function GroupPage() {
         </div>
         <p className="page-lede">
           Private group · {memberCount} {memberCount === 1 ? 'member' : 'members'} · Created {formatDate(group.createdAt)}.
+        </p>
+        <p className="page-privacy">
           Only current members can see this group and its activity. Requests are visible only to current members who
           sent or received them. One member never sees another member’s prompts, responses, or unrelated usage.
         </p>
@@ -261,16 +294,15 @@ export function GroupPage() {
           Requests
         </h2>
         <p className="section-lede">
-          Sharing is off for every provider until one verifies a supported allowance-sharing mechanism. This read-only
-          view shows why each provider cannot be used for an allowance request and where a real next step exists.
-          Approval, reservation, and balance changes stay off.
+          Read-only provider readiness: Family Gateway has no verified provider-supported member-sharing mechanism, so
+          sharing is off for every provider and nothing on this page sends a request or changes a balance.
         </p>
 
         {otherMembers.length === 0 ? (
           <p className="section-lede mt-4">
             {isOwner
-              ? 'Invite another member below to make this a shared group. Sharing stays off for every provider.'
-              : 'This group has no other members yet. Ask the owner to invite someone. Sharing stays off for every provider.'}
+              ? 'Invite another member below to make this a shared group; sharing stays off in Family Gateway for every provider.'
+              : 'This group has no other members yet; ask the owner to invite someone, and sharing stays off in Family Gateway for every provider.'}
           </p>
         ) : null}
 
@@ -279,13 +311,13 @@ export function GroupPage() {
             <h3 className="ledger-row__title" id="sharing-readiness-title">
               Sharing readiness
             </h3>
-            <p className="small muted">Read-only. Nothing here creates a request or changes a balance.</p>
+            <p className="small muted">Read-only; nothing here creates a request or changes a balance.</p>
           </div>
           <Alert className={WARN_ALERT_CLASS} role="status">
             <span className="block font-semibold">No request can be sent from this group yet.</span>
             <span className="block">
-              Approval, reservation, and balance changes remain gated until a provider supports and Family Gateway
-              verifies an allowance-sharing mechanism. Nothing on this page creates a request or changes a balance.
+              Approval, reservation, and balance changes remain gated until Family Gateway verifies a provider-supported
+              member-sharing mechanism. Nothing on this page creates a request or changes a balance.
             </span>
           </Alert>
           <div className="ledger">
@@ -376,7 +408,8 @@ export function GroupPage() {
                         Decline
                       </Button>
                       <span className="xs muted">
-                        Approving is unavailable until a provider is verified for sharing.
+                        Approving is unavailable until Family Gateway verifies a provider-supported member-sharing
+                        mechanism.
                       </span>
                     </div>
                   ) : null}
@@ -385,10 +418,7 @@ export function GroupPage() {
             })}
           </div>
         ) : (
-          <p className="empty-note">
-            No requests involving you in this group yet. A request you send or receive stays pending until it is
-            answered or the usage window ends.
-          </p>
+          <p className="empty-note">No requests involving you in this group yet.</p>
         )}
       </section>
 
@@ -397,7 +427,7 @@ export function GroupPage() {
           Invite someone
         </h2>
         <p className="section-lede">
-          Only the group owner can invite people. An invitation is tied to the email address, works once, and expires
+          Only the group owner can invite someone; each invitation is tied to their email, works once, and expires
           after seven days or when revoked.
         </p>
 
@@ -407,6 +437,7 @@ export function GroupPage() {
               <Field>
                 <FieldLabel htmlFor="invite-email">Email address to invite</FieldLabel>
                 <Input
+                  ref={inviteInputRef}
                   id="invite-email"
                   name="email"
                   type="email"
@@ -414,11 +445,16 @@ export function GroupPage() {
                   inputMode="email"
                   placeholder="grace@example.test"
                   value={inviteEmail}
-                  onChange={(event) => setInviteEmail(event.target.value)}
+                  onChange={(event) => {
+                    setInviteEmail(event.target.value);
+                    if (inviteError) setInviteError(null);
+                  }}
                   required
-                  aria-describedby="invite-email-hint"
+                  aria-invalid={inviteError ? true : undefined}
+                  aria-describedby={inviteError ? 'invite-email-hint invite-email-error' : 'invite-email-hint'}
                 />
                 <FieldDescription id="invite-email-hint">They must sign in with this email.</FieldDescription>
+                {inviteError ? <FieldError id="invite-email-error">{inviteError}</FieldError> : null}
               </Field>
               <div className="form-actions">
                 <Button type="submit" disabled={busy === 'invite'} aria-busy={busy === 'invite'}>
@@ -435,7 +471,7 @@ export function GroupPage() {
           <Alert className={`${ACCENT_ALERT_CLASS} mt-6`} role="status">
             <span className="block font-semibold">Invitation link for {createdInvite.email}</span>
             <span className="block mb-3">
-              This link is shown once. Send it to them directly. It expires {formatDateTime(createdInvite.expiresAt)}.
+              This link is shown once, so send it directly; it expires {formatDateTime(createdInvite.expiresAt)}.
             </span>
             <div className="form-actions">
               <Label className="sr-only" htmlFor="invite-link">
@@ -502,20 +538,23 @@ export function GroupPage() {
         </div>
         <div className="ledger">
           {group.members.map((member) => (
-            <div className="ledger-row ledger-row--split" key={member.userId}>
-              <div className="entity">
+            <div className="ledger-row member-row" key={member.userId}>
+              <div className="member-row__main">
                 <span className="avatar-tile" aria-hidden="true">
                   {member.name.trim().charAt(0).toUpperCase() || 'M'}
                 </span>
-                <div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <h3 className="ledger-row__title">{member.name}</h3>
-                    <Badge variant={member.role === 'owner' ? 'default' : 'secondary'}>{member.role}</Badge>
-                    {member.userId === session.user.id ? <span className="xs muted">You</span> : null}
+                <div className="member-row__identity">
+                  <div className="member-row__name-line">
+                    <h3 className="ledger-row__title member-row__name">{member.name}</h3>
+                    {member.userId === session.user.id ? (
+                      <span className="member-row__you">(you)</span>
+                    ) : null}
                   </div>
-                  <p className="ledger-row__meta">
-                    {member.email} · Joined {formatDate(member.joinedAt)}
-                  </p>
+                  <p className="member-row__email">{member.email}</p>
+                </div>
+                <div className="member-row__meta">
+                  <Badge variant="outline">{member.role === 'owner' ? 'Owner' : 'Member'}</Badge>
+                  <span className="member-row__joined">Joined {formatDate(member.joinedAt)}</span>
                 </div>
               </div>
               {isOwner && member.role !== 'owner' ? (
@@ -523,6 +562,7 @@ export function GroupPage() {
                   type="button"
                   variant="destructive"
                   size="sm"
+                  className="member-row__action"
                   disabled={busy === `remove:${member.userId}`}
                   aria-busy={busy === `remove:${member.userId}`}
                   onClick={() => void removeMember(member.userId, member.name)}
@@ -569,20 +609,36 @@ export function GroupPage() {
           Activity
         </h2>
         <p className="section-lede">
-          What happened in this group, newest first. Invitation details are kept owner-only and never appear here for
-          members.
+          What happened in this group, newest first; invitation details never appear here.
         </p>
         {activity.length === 0 ? (
           <p className="empty-note">Nothing has happened in this group yet.</p>
         ) : (
-          <ul className="ledger mt-6 list-none p-0">
-            {activity.map((entry) => (
-              <li className="ledger-row ledger-row--split" key={entry.id}>
-                <span className="small">{describeActivity(entry)}</span>
-                <span className="xs muted num">{formatDateTime(entry.createdAt)}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="activity-table-wrap">
+            <table className="activity-table" role="table">
+              <caption className="sr-only">Group activity, newest first</caption>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Time</th>
+                  <th scope="col" role="columnheader">Actor</th>
+                  <th scope="col" role="columnheader">Event</th>
+                  <th scope="col" role="columnheader">Details</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {activity.map((entry) => (
+                  <tr key={entry.id} role="row">
+                    <td data-label="Time" role="cell">
+                      <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
+                    </td>
+                    <td data-label="Actor" role="cell">{activityActor(entry)}</td>
+                    <td data-label="Event" role="cell">{activityEvent(entry)}</td>
+                    <td data-label="Details" role="cell">{activityDetails(entry)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </>

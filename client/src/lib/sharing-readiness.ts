@@ -17,7 +17,7 @@ function nextStepFor(provider: ProviderInfo): ReadinessNextStep | null {
   return {
     to: '/app/providers',
     label: `Track ${provider.name} usage`,
-    detail: `Connect or refresh your own ${provider.name} key to see tracked spend and any provider-reported limit. Usage tracking does not enable sharing.`,
+    detail: `Connect or refresh your own ${provider.name} key to see tracked spend and any provider-reported limit; usage tracking does not enable sharing.`,
   };
 }
 

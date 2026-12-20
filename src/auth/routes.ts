@@ -7,6 +7,7 @@ import { OidcError, type OidcIdentity } from './oidc.ts';
 import { upsertOidcUser } from './users.ts';
 import { safeEqual, sha256Hex } from '../lib/crypto.ts';
 import { AppError } from '../lib/errors.ts';
+import { resolveClientIp } from '../lib/proxy-trust.ts';
 
 const OIDC_STATE_COOKIE = 'fg_oidc';
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000;
@@ -79,7 +80,7 @@ async function replaceSession(
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/auth/google', async (request, reply) => {
-    enforceRateLimit(ctx, `google-auth:${request.ip}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
+    enforceRateLimit(ctx, `google-auth:${resolveClientIp(request, ctx.config)}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
     const oidc = ctx.oidc;
     if (!oidc) return redirectToSignIn(reply, 'config');
     const query = request.query as { returnTo?: string };
@@ -121,7 +122,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   });
 
   app.get('/auth/callback', async (request, reply) => {
-    enforceRateLimit(ctx, `google-callback:${request.ip}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
+    enforceRateLimit(ctx, `google-callback:${resolveClientIp(request, ctx.config)}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
     const oidc = ctx.oidc;
     const query = request.query as { code?: string; state?: string; error?: string };
     const stateCookie = request.cookies[OIDC_STATE_COOKIE];
@@ -154,7 +155,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!ctx.config.authDevMode || ctx.config.env === 'production') {
       return reply.code(404).send({ error: { code: 'not_found', message: 'Not found.' } });
     }
-    enforceRateLimit(ctx, `dev-signin:${request.ip}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
+    enforceRateLimit(ctx, `dev-signin:${resolveClientIp(request, ctx.config)}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
     const body = (request.body ?? {}) as { email?: unknown; name?: unknown; returnTo?: unknown };
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (email.length > 254 || !EMAIL_PATTERN.test(email)) {

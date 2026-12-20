@@ -11,7 +11,7 @@ const buttonVariants = cva(
         default:
           "bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:bg-[color-mix(in_oklch,var(--color-accent),var(--color-ink)_12%)]",
         outline:
-          "border-[var(--color-rule-2)] bg-[var(--color-card)] text-[var(--color-ink)] hover:border-[var(--color-ink-3)] hover:bg-[var(--color-paper-2)]",
+          "border-[var(--color-control-border)] bg-[var(--color-card)] text-[var(--color-ink)] hover:border-[var(--color-ink-3)] hover:bg-[var(--color-paper-2)]",
         secondary:
           "bg-[var(--color-paper-2)] text-[var(--color-ink)] hover:bg-[var(--color-paper-3)]",
         ghost:

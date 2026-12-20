@@ -166,13 +166,39 @@ test('verified TLS supports a configured CA certificate and rejects mismatched C
     assert.equal(runtimeCaOnly.migrationConnection?.sslMode, 'disable');
     assert.equal(runtimeCaOnly.migrationConnection?.sslCa, undefined);
 
+    const pem = '-----BEGIN CERTIFICATE-----\nPEMCA\n-----END CERTIFICATE-----\n';
+    const migrationPem = '-----BEGIN CERTIFICATE-----\nMIGRATIONPEMCA\n-----END CERTIFICATE-----\n';
+    const pemConfig = postgresDatabase(
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+        DATABASE_SSL_CA_PEM: pem,
+        DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/fg?sslmode=verify-full',
+        DATABASE_MIGRATION_SSL_CA_PEM: migrationPem,
+      }),
+    );
+    assert.equal(pemConfig.connection.sslCa, pem);
+    assert.equal(pemConfig.migrationConnection?.sslCa, migrationPem);
+    const separatePemRuntime = postgresDatabase(
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+        DATABASE_SSL_CA_PATH: caPath,
+        DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/fg?sslmode=verify-full',
+        DATABASE_MIGRATION_SSL_CA_PEM: migrationPem,
+      }),
+    );
+    assert.match(separatePemRuntime.connection.sslCa ?? '', /TESTCA/);
+    assert.equal(separatePemRuntime.migrationConnection?.sslCa, migrationPem);
+
     assert.throws(
       () =>
         makeTestConfig({
           DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=require',
           DATABASE_SSL_CA_PATH: caPath,
         }),
-      (error: unknown) => error instanceof ConfigError && /verify-full/.test(error.message),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        /DATABASE_SSL_CA_PATH requires verified TLS/.test(error.message) &&
+        /verify-full/.test(error.message),
     );
     assert.throws(
       () =>
@@ -180,14 +206,70 @@ test('verified TLS supports a configured CA certificate and rejects mismatched C
           DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
           DATABASE_SSL_CA_PATH: join(directory, 'missing.pem'),
         }),
-      (error: unknown) => error instanceof ConfigError && /readable PEM CA certificate/.test(error.message),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        /DATABASE_SSL_CA_PATH must point to a readable PEM CA certificate file/.test(error.message),
+    );
+    assert.throws(
+      () =>
+        makeTestConfig({
+          DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+          DATABASE_SSL_CA_PEM: 'not a certificate',
+        }),
+      (error: unknown) =>
+        error instanceof ConfigError && /DATABASE_SSL_CA_PEM must contain a PEM CA certificate/.test(error.message),
+    );
+    assert.throws(
+      () =>
+        makeTestConfig({
+          DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+          DATABASE_SSL_CA_PATH: caPath,
+          DATABASE_SSL_CA_PEM: pem,
+        }),
+      (error: unknown) =>
+        error instanceof ConfigError && /Set either DATABASE_SSL_CA_PATH or DATABASE_SSL_CA_PEM, not both/.test(error.message),
+    );
+    assert.throws(
+      () =>
+        makeTestConfig({
+          DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+          DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/fg?sslmode=verify-full',
+          DATABASE_MIGRATION_SSL_CA_PATH: join(directory, 'missing-migration.pem'),
+        }),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        /DATABASE_MIGRATION_SSL_CA_PATH must point to a readable PEM CA certificate file/.test(error.message),
+    );
+    assert.throws(
+      () =>
+        makeTestConfig({
+          DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+          DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/fg?sslmode=disable',
+          DATABASE_MIGRATION_SSL_CA_PATH: migrationCaPath,
+        }),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        /DATABASE_MIGRATION_SSL_CA_PATH requires verified TLS/.test(error.message) &&
+        /verify-full/.test(error.message),
+    );
+    assert.throws(
+      () =>
+        makeTestConfig({
+          DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+          DATABASE_MIGRATION_SSL_CA_PEM: migrationPem,
+        }),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        /DATABASE_MIGRATION_SSL_CA_PATH and DATABASE_MIGRATION_SSL_CA_PEM require DATABASE_MIGRATION_URL/.test(
+          error.message,
+        ),
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('production requires PostgreSQL, TLS, and rejects insecure database configuration', () => {
+test('production requires PostgreSQL and verified PostgreSQL TLS', () => {
   assert.throws(
     () => makeTestConfig({ ...BASE, NODE_ENV: 'production', DATABASE_PATH: './data/family-gateway.sqlite' }),
     (error: unknown) => error instanceof ConfigError && /DATABASE_URL is required/.test(error.message),
@@ -204,6 +286,29 @@ test('production requires PostgreSQL, TLS, and rejects insecure database configu
     () => makeTestConfig({ ...BASE, NODE_ENV: 'production', DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=disable' }),
     (error: unknown) => error instanceof ConfigError && /DATABASE_SSL_MODE=disable/.test(error.message),
   );
+  assert.throws(
+    () => makeTestConfig({ ...BASE, NODE_ENV: 'production', DATABASE_URL: 'postgresql://user:secret@db.example/fg', DATABASE_SSL_MODE: 'require' }),
+    (error: unknown) =>
+      error instanceof ConfigError &&
+      /DATABASE_SSL_MODE=require is not allowed in production/.test(error.message) &&
+      /verify-full/.test(error.message) &&
+      !String(error.message).includes('secret'),
+  );
+  for (const sslmode of ['require', 'prefer', 'allow', 'no-verify']) {
+    assert.throws(
+      () =>
+        makeTestConfig({
+          ...BASE,
+          NODE_ENV: 'production',
+          DATABASE_URL: `postgresql://user:secret@db.example/fg?sslmode=${sslmode}`,
+        }),
+      (error: unknown) =>
+        error instanceof ConfigError &&
+        new RegExp(`sslmode=${sslmode} is not allowed in production`).test(error.message) &&
+        /verify-full/.test(error.message),
+      `production must reject sslmode=${sslmode}`,
+    );
+  }
   const loopback = postgresDatabase(makeTestConfig({
     ...BASE,
     NODE_ENV: 'production',
@@ -215,7 +320,27 @@ test('production requires PostgreSQL, TLS, and rejects insecure database configu
     NODE_ENV: 'production',
     DATABASE_URL: 'postgresql://user:secret@db.example/fg',
   }));
-  assert.equal(defaultTls.connection.sslMode, 'require');
+  assert.equal(defaultTls.connection.sslMode, 'verify-full');
+  assert.equal(defaultTls.connection.sslCa, undefined);
+  const systemCaTls = postgresDatabase(makeTestConfig({
+    ...BASE,
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-ca',
+  }));
+  assert.equal(systemCaTls.connection.sslMode, 'verify-full');
+  const caPem = '-----BEGIN CERTIFICATE-----\nPRODCA\n-----END CERTIFICATE-----\n';
+  const configuredCa = postgresDatabase(makeTestConfig({
+    ...BASE,
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://user:secret@db.example/fg',
+    DATABASE_SSL_CA_PEM: caPem,
+    DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/fg',
+    DATABASE_MIGRATION_SSL_CA_PEM: caPem,
+  }));
+  assert.equal(configuredCa.connection.sslMode, 'verify-full');
+  assert.equal(configuredCa.connection.sslCa, caPem);
+  assert.equal(configuredCa.migrationConnection?.sslMode, 'verify-full');
+  assert.equal(configuredCa.migrationConnection?.sslCa, caPem);
   assert.throws(
     () => makeTestConfig({ ...BASE, NODE_ENV: 'production', DATABASE_URL: 'postgresql://user:secret@db.example/fg', DATABASE_SSL_MODE: 'bogus' }),
     ConfigError,

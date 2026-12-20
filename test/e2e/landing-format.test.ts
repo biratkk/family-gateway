@@ -7,7 +7,7 @@ let browser: Browser;
 let server: RunningServer;
 
 const MOBILE_WIDTHS = [320, 375, 414, 768];
-const ALL_WIDTHS = [...MOBILE_WIDTHS, 1280];
+const ALL_WIDTHS = [...MOBILE_WIDTHS, 900, 1024, 1280];
 
 before(async () => {
   server = await startE2EServer({
@@ -67,7 +67,7 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('landing follows the centered editorial format without copying the reference brand or inventing claims', async () => {
+test('landing follows the asymmetric split editorial format without copying the reference brand or inventing claims', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);
@@ -80,7 +80,8 @@ test('landing follows the centered editorial format without copying the referenc
     const lede = document.querySelector('.hero-lede') as HTMLElement;
     const eyebrow = document.querySelector('.hero-eyebrow') as HTMLElement;
     const cta = document.querySelector('.hero-actions [data-slot="button"]') as HTMLElement;
-    const link = document.querySelector('.hero-link') as HTMLAnchorElement;
+    const secondary = document.querySelector('.hero-actions a[href="#provider-status"]') as HTMLAnchorElement;
+    const secondaryStyle = getComputedStyle(secondary);
     const titleStyle = getComputedStyle(title);
     const ledeRect = lede.getBoundingClientRect();
     return {
@@ -95,29 +96,43 @@ test('landing follows the centered editorial format without copying the referenc
       ctaRadius: parseFloat(getComputedStyle(cta).borderTopLeftRadius),
       ctaHeight: cta.getBoundingClientRect().height,
       ctaShadow: getComputedStyle(cta).boxShadow,
-      linkTag: link.tagName,
-      linkHref: link.getAttribute('href'),
-      linkHeight: link.getBoundingClientRect().height,
-      linkHasArrow: Boolean(link.querySelector('svg')),
-      linkIsNotButton: !link.matches('[data-slot="button"]'),
+      secondaryTag: secondary.tagName,
+      secondarySlot: secondary.getAttribute('data-slot'),
+      secondaryVariant: secondary.getAttribute('data-variant'),
+      secondaryRadius: parseFloat(secondaryStyle.borderTopLeftRadius),
+      secondaryHref: secondary.getAttribute('href'),
+      secondaryHeight: secondary.getBoundingClientRect().height,
+      secondaryBorderWidth: parseFloat(secondaryStyle.borderTopWidth),
+      secondaryBorderStyle: secondaryStyle.borderTopStyle,
+      secondaryBorderColor: secondaryStyle.borderTopColor,
+      secondaryBackground: secondaryStyle.backgroundColor,
+      secondaryText: secondary.innerText.trim().replace(/\s+/g, ' '),
+      secondaryHasArrow: Boolean(secondary.querySelector('svg')),
     };
   });
-  assert.equal(hero.titleAlign, 'center');
+  assert.equal(hero.titleAlign, 'left');
   assert.equal(hero.titleWeight, 600, 'hero title uses the 600 display weight');
   assert.ok(hero.titleSize >= 60, 'hero title is a large editorial display');
   assert.match(hero.titleFont, /Manrope/);
-  assert.equal(hero.ledeAlign, 'center');
+  assert.equal(hero.ledeAlign, 'left');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');
   assert.equal(hero.eyebrowBackground, 'rgba(0, 0, 0, 0)', 'eyebrow is quiet text, not a pill');
-  assert.ok(hero.ctaRadius >= 24, 'primary hero action is a pill');
+  assert.equal(hero.ctaRadius, 4, 'primary hero action uses the 4px UI radius');
   assert.ok(hero.ctaHeight >= 44, 'primary hero action is at least 44px tall');
   assert.equal(hero.ctaShadow.includes('inset'), false, 'hero CTA has no decorative inset shadow');
-  assert.equal(hero.linkTag, 'A');
-  assert.equal(hero.linkHref, '#provider-status');
-  assert.ok(hero.linkHeight >= 44, 'secondary hero link keeps a 44px target');
-  assert.equal(hero.linkHasArrow, true);
-  assert.equal(hero.linkIsNotButton, true, 'secondary action is a quiet text link with an arrow');
+  assert.equal(hero.secondaryTag, 'A');
+  assert.equal(hero.secondarySlot, 'button');
+  assert.equal(hero.secondaryVariant, 'outline', 'secondary hero action uses the shadcn outline button variant');
+  assert.equal(hero.secondaryRadius, 4, 'secondary hero action uses the 4px UI radius');
+  assert.equal(hero.secondaryHref, '#provider-status');
+  assert.ok(hero.secondaryHeight >= 44, 'secondary hero action keeps a 44px target');
+  assert.equal(hero.secondaryBorderWidth, 1, 'secondary hero action keeps its outline border');
+  assert.equal(hero.secondaryBorderStyle, 'solid');
+  assert.notEqual(hero.secondaryBorderColor, 'rgba(0, 0, 0, 0)');
+  assert.notEqual(hero.secondaryBackground, 'rgba(0, 0, 0, 0)');
+  assert.equal(hero.secondaryText, 'Read the provider ledger');
+  assert.equal(hero.secondaryHasArrow, true);
 
   const preview = page.getByRole('complementary', { name: 'Sharing readiness preview' });
   await preview.waitFor({ state: 'visible' });
@@ -126,8 +141,21 @@ test('landing follows the centered editorial format without copying the referenc
   for (const text of ['Anthropic', 'OpenAI', 'OpenRouter', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only', 'Step 01', 'Step 02', 'Step 03']) {
     assert.ok((await preview.innerText()).includes(text), `specimen strip includes ${text}`);
   }
+  const heroLayout = await page.evaluate(() => {
+    const layout = document.querySelector('.landing-hero-layout') as HTMLElement;
+    const copy = document.querySelector('.landing-hero') as HTMLElement;
+    const preview = document.querySelector('.preview-panel') as HTMLElement;
+    const copyRect = copy.getBoundingClientRect();
+    const previewRect = preview.getBoundingClientRect();
+    return {
+      columns: getComputedStyle(layout).gridTemplateColumns.split(' ').length,
+      previewToRight: previewRect.left >= copyRect.right - 1,
+    };
+  });
+  assert.equal(heroLayout.columns, 2, 'hero is an asymmetric split on desktop');
+  assert.equal(heroLayout.previewToRight, true, 'product specimen board sits to the right of the hero copy');
   const desktopTracks = await preview.locator('.specimen-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-  assert.equal(desktopTracks, 6, 'specimen strip shows six columns on desktop');
+  assert.equal(desktopTracks, 2, 'specimen board uses two columns on desktop');
 
   const sectionReport = await page.evaluate(() => {
     const sections = Array.from(document.querySelectorAll('.landing-page .doc-section')) as HTMLElement[];
@@ -135,6 +163,7 @@ test('landing follows the centered editorial format without copying the referenc
       const head = section.querySelector('.landing-section__head') as HTMLElement;
       const before = getComputedStyle(section, '::before');
       const stage = section.querySelector('.stage') as HTMLElement | null;
+      const stageStyle = stage ? getComputedStyle(stage) : null;
       return {
         id: section.id || section.getAttribute('aria-labelledby'),
         headAlign: getComputedStyle(head).textAlign,
@@ -142,6 +171,10 @@ test('landing follows the centered editorial format without copying the referenc
         dividerWidth: parseFloat(before.width),
         sectionWidth: section.getBoundingClientRect().width,
         hasStage: Boolean(stage),
+        stageBackground: stageStyle?.backgroundColor,
+        stageBorderWidth: stageStyle?.borderTopWidth,
+        stageRadius: stageStyle?.borderTopLeftRadius,
+        stagePaddingTop: stageStyle?.paddingTop,
       };
     });
   });
@@ -150,7 +183,11 @@ test('landing follows the centered editorial format without copying the referenc
     assert.equal(section.headAlign, 'center', `${section.id} heading is centered`);
     assert.equal(section.dividerHeight, '1px', `${section.id} is separated by a 1px hairline`);
     assert.ok(section.dividerWidth < section.sectionWidth, `${section.id} hairline is inset from the canvas edge`);
-    assert.equal(section.hasStage, true, `${section.id} contains a quiet stage`);
+    assert.equal(section.hasStage, true, `${section.id} keeps its structural stage wrapper`);
+    assert.equal(section.stageBackground, 'rgba(0, 0, 0, 0)', `${section.id} wrapper has no grey background`);
+    assert.equal(section.stageBorderWidth, '0px', `${section.id} wrapper has no outer border`);
+    assert.equal(section.stageRadius, '0px', `${section.id} wrapper has no outer frame radius`);
+    assert.equal(section.stagePaddingTop, '0px', `${section.id} wrapper adds no outer frame padding`);
   }
 
   const how = page.locator('#how-it-works');
@@ -161,6 +198,78 @@ test('landing follows the centered editorial format without copying the referenc
 
   const providerSection = page.locator('#provider-status');
   assert.equal(await providerSection.locator('.landing-provider').count(), 3);
+  const providerCardLayout = await providerSection.locator('.landing-provider').evaluateAll((cards) =>
+    cards.map((card) => {
+      const title = card.querySelector('.landing-provider__name') as HTMLElement;
+      const badgesRow = card.querySelector('.landing-provider__badges') as HTMLElement;
+      const badges = Array.from(badgesRow.querySelectorAll('[data-slot="badge"]')) as HTMLElement[];
+      const cardStyle = getComputedStyle(card);
+      const titleRect = title.getBoundingClientRect();
+      const badgesRect = badgesRow.getBoundingClientRect();
+      return {
+        name: title.innerText.trim(),
+        titleBottom: titleRect.bottom,
+        titleLeft: titleRect.left,
+        badgesTop: badgesRect.top,
+        badgesLeft: badgesRect.left,
+        cardBorderWidth: parseFloat(cardStyle.borderTopWidth),
+        cardBorderStyle: cardStyle.borderTopStyle,
+        cardBorderColor: cardStyle.borderTopColor,
+        cardRadius: parseFloat(cardStyle.borderTopLeftRadius),
+        badges: badges.map((badge) => {
+          const style = getComputedStyle(badge);
+          return {
+            text: badge.innerText.trim(),
+            fontSize: parseFloat(style.fontSize),
+            height: badge.getBoundingClientRect().height,
+            radius: parseFloat(style.borderTopLeftRadius),
+          };
+        }),
+      };
+    }),
+  );
+  for (const card of providerCardLayout) {
+    assert.ok(card.badgesTop >= card.titleBottom, `${card.name} badges start on a line below the provider title`);
+    assert.ok(Math.abs(card.badgesLeft - card.titleLeft) <= 1, `${card.name} badge row aligns with the title edge`);
+    assert.equal(card.cardBorderWidth, 1, `${card.name} keeps its own border`);
+    assert.equal(card.cardBorderStyle, 'solid');
+    assert.notEqual(card.cardBorderColor, 'rgba(0, 0, 0, 0)');
+    assert.equal(card.cardRadius, 4, `${card.name} card uses the 4px UI radius`);
+    assert.equal(card.badges.length, 2, `${card.name} card shows both status badges`);
+    for (const badge of card.badges) {
+      assert.ok(badge.height <= 20, `${card.name} badge is smaller than the default 24px badge: ${badge.text}`);
+      assert.ok(badge.fontSize <= 11, `${card.name} badge uses compact 11px text: ${badge.text}`);
+      assert.equal(badge.radius, 4, `${card.name} badge uses the 4px UI radius`);
+    }
+  }
+  const landingCardBorders = await page.evaluate(() => {
+    const selectors = ['.specimen-tile', '.stage-panel', '.landing-provider', '.today-card', '.landing-rule'];
+    return selectors.flatMap((selector) =>
+      Array.from(document.querySelectorAll(selector)).map((element) => {
+        const style = getComputedStyle(element);
+        return {
+          selector,
+          borderWidth: parseFloat(style.borderTopWidth),
+          borderStyle: style.borderTopStyle,
+          borderColor: style.borderTopColor,
+          radius: parseFloat(style.borderTopLeftRadius),
+        };
+      }),
+    );
+  });
+  assert.ok(landingCardBorders.length >= 12);
+  for (const card of landingCardBorders) {
+    assert.equal(card.borderWidth, 1, `${card.selector} keeps a hairline border`);
+    assert.equal(card.borderStyle, 'solid', `${card.selector} border stays visible`);
+    assert.notEqual(card.borderColor, 'rgba(0, 0, 0, 0)', `${card.selector} border has a visible colour`);
+    assert.equal(card.radius, 4, `${card.selector} uses the 4px UI radius`);
+  }
+  const landingStepsStyle = await page.locator('#how-it-works .steps').evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, borderWidth: style.borderTopWidth };
+  });
+  assert.equal(landingStepsStyle.background, 'rgba(0, 0, 0, 0)', 'request steps sit directly in the panel without a grey frame');
+  assert.equal(landingStepsStyle.borderWidth, '0px', 'request steps carry no redundant outer border');
   assert.match(await providerSection.locator('.landing-section__head .doc-lede').innerText(), /honest label/);
   assert.equal(sentenceCount((await providerSection.locator('.landing-section__head .doc-lede').innerText()).trim()), 1);
   const providerCardSentences = await providerSection.locator('.landing-provider').evaluateAll((cards) =>
@@ -175,7 +284,7 @@ test('landing follows the centered editorial format without copying the referenc
     assert.equal(card.extraSentences.filter((text) => text && !text.startsWith('Read ')).length, 0, `${card.name} card carries no extra explanatory copy`);
   }
   const openRouterLead = providerCardSentences.find((card) => card.name === 'OpenRouter')?.lead ?? '';
-  for (const caveat of ['estimated resets', 'calculated remaining amounts', 'missing spend unknown instead of zero', 'keeps sharing off until verified']) {
+  for (const caveat of ['estimated resets', 'calculated remaining amounts', 'missing spend unknown instead of zero', 'keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified']) {
     assert.ok(openRouterLead.includes(caveat), `OpenRouter card condenses caveat: ${caveat}`);
   }
   assert.equal(openRouterLead.includes('SQLite'), false, 'OpenRouter card makes no SQLite-only claim');
@@ -236,12 +345,12 @@ test('landing follows the centered editorial format without copying the referenc
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
     'Sharing is gated',
-    'No launch provider has verified allowance sharing between accounts yet.',
+    'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
     'A quiet ledger for the AI allowance your household or group can honestly share.',
     'Sharing is not switched on.',
-    'What each provider allows today',
+    'What each provider supports in Family Gateway',
     'Family Gateway never pools subscription logins.',
-    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off until verified.',
+    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
     'What works today, plainly',
     'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
     'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
@@ -301,7 +410,7 @@ test('landing follows the centered editorial format without copying the referenc
 
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('.landing-provider a').first().getAttribute('target'), '_blank');
 
   await page.getByRole('link', { name: 'Sign in to start a group' }).click();
@@ -337,14 +446,13 @@ test('landing format fits 320, 375, 414, 768 and desktop with stacked tiles and 
     const box = await cta.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero CTA fits at ${width}px`);
     assert.ok(box && box.height >= 44, `hero CTA tap target at ${width}px`);
-    const heroLinkBox = await page.locator('.hero-link').boundingBox();
-    assert.ok(heroLinkBox && heroLinkBox.height >= 44, `hero secondary link target at ${width}px`);
+    const secondaryBox = await page.locator('.hero-actions a[href="#provider-status"]').boundingBox();
+    assert.ok(secondaryBox && secondaryBox.height >= 44, `hero secondary outline action target at ${width}px`);
     const titleSize = await page.locator('.hero-title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
     assert.ok(titleSize >= 36, `hero title stays legible at ${width}px`);
 
     const tracks = await page.locator('.specimen-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
-    const expectedTracks = width <= 560 ? 2 : width <= 1024 ? 3 : 6;
-    assert.equal(tracks, expectedTracks, `specimen grid uses ${expectedTracks} columns at ${width}px`);
+    assert.equal(tracks, 2, `specimen grid uses 2 columns at ${width}px`);
 
     if (width < 900) {
       const signIn = await page.locator('.site-nav .nav-cta').boundingBox();

@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type { InvitationLookup } from '../lib/types.ts';
 
@@ -25,6 +26,8 @@ export function InvitePage() {
   const [error, setError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+
+  useDocumentTitle(lookup ? `Join ${lookup.invitation.groupName}` : 'Invitation');
 
   const loadLookup = React.useCallback(async () => {
     try {
@@ -75,7 +78,9 @@ export function InvitePage() {
   if (loading || sessionLoading) {
     return (
       <div className="container auth-wrap">
-        <p className="loading-line">Checking this invitation…</p>
+        <p className="loading-line" role="status">
+          Checking this invitation…
+        </p>
       </div>
     );
   }
@@ -127,8 +132,8 @@ export function InvitePage() {
           {reason === 'signed_out' && invitation.status === 'pending' ? (
             <>
               <p className="small">
-                Sign in with the Google account for <strong>{invitation.email}</strong> to accept. The invitation is tied
-                to that email address and can only be used once.
+                Sign in with the Google account for <strong>{invitation.email}</strong> to accept; this invitation is
+                tied to that email address and works once.
               </p>
               <div className="btn-row">
                 <Button asChild>
@@ -142,7 +147,7 @@ export function InvitePage() {
             <>
               <Alert className={WARN_ALERT_CLASS}>
                 This invitation was sent to <strong>{invitation.email}</strong>, but you are signed in as{' '}
-                <strong>{session.user.email}</strong>. Nothing was changed.
+                <strong>{session.user.email}</strong>; nothing was changed.
               </Alert>
               <div className="btn-row">
                 <Button
@@ -186,7 +191,9 @@ export function InvitePage() {
             <>
               <p className="small">
                 Accepting adds you to <strong>{invitation.groupName}</strong>. Group members can see each other’s names
-                and requests inside the group. Allowance sharing stays off until a provider is verified for it.
+                and group activity. Requests are visible only to the current members who sent or received them.
+                Allowance sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is
+                verified.
               </p>
               <div className="btn-row">
                 <Button type="button" onClick={accept} disabled={busy} aria-busy={busy}>

@@ -389,9 +389,6 @@ test('PostgreSQL serializes membership removal against a pending request decisio
 
 test('PostgreSQL migration locking serializes concurrent migrators and readiness rejects schema mismatches', { skip }, async () => {
   const schema = uniqueName('fg_migrate');
-  await withAdmin(async (client) => {
-    await client.query(`CREATE SCHEMA "${schema}"`);
-  });
   try {
     const config = directConfig();
     await Promise.all(Array.from({ length: 4 }, () => migrateDatabase(config, { schema })));
@@ -748,8 +745,8 @@ test('PostgreSQL adapter enforces configured TLS and does not allow URL paramete
     assert.equal(requiredConfig.connection.sslMode, 'require');
     await assert.rejects(
       openAppDatabase(requiredConfig, { schema }),
-      /does not support SSL|SSL/,
-      'sslmode=require must not silently fall back to plaintext',
+      /does not support SSL|SSL|verify-full/i,
+      'sslmode=require must enforce TLS and never fall back to plaintext',
     );
     const verifiedUrl = new URL(TEST_DATABASE_URL!);
     verifiedUrl.searchParams.set('sslmode', 'verify-full');

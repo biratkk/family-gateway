@@ -1,10 +1,10 @@
 import * as React from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldError, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import {
   Select,
@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select.tsx';
-import { apiRequest, errorMessage } from '../lib/api.ts';
+import { ApiError, apiRequest, errorMessage } from '../lib/api.ts';
 import {
   mergeLoadedConnections,
   refreshConnectionSnapshot,
@@ -23,7 +23,12 @@ import {
 } from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
+
+function isKeyRejectionError(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === 'provider_key_rejected' || error.code === 'invalid_api_key');
+}
 
 function UsageBlock({ connection }: { connection: ConnectionView }) {
   const usage = connection.usage;
@@ -129,6 +134,7 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
 }
 
 export function ProvidersPage() {
+  useDocumentTitle('Provider connections');
   const { session } = useOutletContext<AppOutletContext>();
   const [providers, setProviders] = React.useState<ProviderInfo[]>([]);
   const [connections, setConnections] = React.useState<ConnectionView[]>([]);
@@ -145,6 +151,14 @@ export function ProvidersPage() {
   const [provider, setProvider] = React.useState<ProviderId>('openrouter');
   const [apiKey, setApiKey] = React.useState('');
   const [label, setLabel] = React.useState('');
+  const [connectKeyError, setConnectKeyError] = React.useState<string | null>(null);
+  const [connectFormError, setConnectFormError] = React.useState<string | null>(null);
+  const connectKeyRef = React.useRef<HTMLInputElement>(null);
+
+  function clearConnectErrors() {
+    setConnectKeyError(null);
+    setConnectFormError(null);
+  }
 
   const load = React.useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -172,9 +186,11 @@ export function ProvidersPage() {
     event.preventDefault();
     setActionError(null);
     setActionNote(null);
+    clearConnectErrors();
     const key = apiKey.trim();
     if (!key) {
-      setActionError('Paste the provider API key to verify it. Nothing was saved.');
+      setConnectKeyError('Paste the provider API key to verify it. Nothing was saved.');
+      connectKeyRef.current?.focus();
       return;
     }
     setBusy('connect');
@@ -191,7 +207,13 @@ export function ProvidersPage() {
       );
       await load();
     } catch (error) {
-      setActionError(errorMessage(error));
+      const message = errorMessage(error);
+      if (isKeyRejectionError(error)) {
+        setConnectKeyError(message);
+        connectKeyRef.current?.focus();
+      } else {
+        setConnectFormError(message);
+      }
     } finally {
       setBusy(null);
     }
@@ -239,7 +261,11 @@ export function ProvidersPage() {
   }
 
   if (loading) {
-    return <p className="loading-line">Loading provider capabilities…</p>;
+    return (
+      <p className="loading-line" role="status">
+        Loading provider capabilities…
+      </p>
+    );
   }
 
   if (loadError && providers.length === 0) {
@@ -270,6 +296,11 @@ export function ProvidersPage() {
           Each connection records what the provider actually allows: sharing supported, usage tracking only, or neither.
           Credentials are encrypted at rest, never returned to the browser, and never logged. Disconnect at any time.
         </p>
+        <p className="mt-3">
+          <Button asChild variant="link" className="provider-doc-link h-auto justify-start px-0">
+            <Link to="/docs/providers">Read the provider and tracking guide</Link>
+          </Button>
+        </p>
       </header>
 
       {loadError ? (
@@ -298,8 +329,8 @@ export function ProvidersPage() {
           What each provider supports
         </h2>
         <p className="section-lede">
-          No launch provider is marked as supporting sharing. Subscription logins are never pooled or treated as
-          transferable, and an unknown limit is never shown as a confirmed balance.
+          Family Gateway has no verified provider-supported member-sharing mechanism. Subscription logins are never
+          pooled or treated as transferable, and an unknown limit is never shown as a confirmed balance.
         </p>
         <div className="provider-grid">
           {providers.map((info) => (
@@ -362,10 +393,21 @@ export function ProvidersPage() {
           save nothing. Signing in to Family Gateway stays separate from provider connections.
         </p>
         <form className="form-panel" onSubmit={connect} noValidate autoComplete="off">
+          {connectFormError ? (
+            <Alert id="connect-form-error" variant="destructive" role="alert">
+              {connectFormError}
+            </Alert>
+          ) : null}
           <div className="form-grid form-grid--2">
             <Field>
               <FieldLabel htmlFor="connect-provider">Provider</FieldLabel>
-              <Select value={provider} onValueChange={(value) => setProvider(value as ProviderId)}>
+              <Select
+                value={provider}
+                onValueChange={(value) => {
+                  setProvider(value as ProviderId);
+                  clearConnectErrors();
+                }}
+              >
                 <SelectTrigger id="connect-provider" className="w-full">
                   <SelectValue placeholder="Choose provider" />
                 </SelectTrigger>
@@ -395,6 +437,7 @@ export function ProvidersPage() {
           <Field>
             <FieldLabel htmlFor="connect-key">{selectedInfo?.credentialLabel ?? 'API key'}</FieldLabel>
             <Input
+              ref={connectKeyRef}
               id="connect-key"
               name="apiKey"
               type="password"
@@ -402,13 +445,18 @@ export function ProvidersPage() {
               spellCheck={false}
               placeholder={selectedInfo?.credentialPlaceholder ?? ''}
               value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
+              onChange={(event) => {
+                setApiKey(event.target.value);
+                if (connectKeyError || connectFormError) clearConnectErrors();
+              }}
               required
-              aria-describedby="connect-key-hint"
+              aria-invalid={connectKeyError ? true : undefined}
+              aria-describedby={connectKeyError ? 'connect-key-hint connect-key-error' : 'connect-key-hint'}
             />
             <FieldDescription id="connect-key-hint">
               Pasted keys are sent only to Family Gateway over this connection and never shown again after saving.
             </FieldDescription>
+            {connectKeyError ? <FieldError id="connect-key-error">{connectKeyError}</FieldError> : null}
           </Field>
           {selectedInfo ? (
             <p className="small muted">

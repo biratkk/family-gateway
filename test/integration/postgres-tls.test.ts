@@ -90,6 +90,16 @@ test('PostgreSQL verify-full succeeds over TLS with the configured CA and matchi
       () => openAppDatabase(verifiedConfig.database, { schema }),
       (resource) => resource.close(),
     );
+    const pemConfig = makeTestConfig({ ...baseEnv, DATABASE_SSL_CA_PEM: ca });
+    if (pemConfig.database.driver !== 'postgres') throw new Error('expected postgres');
+    assert.equal(pemConfig.database.connection.sslCa, ca);
+    const pemDb = await trackResource(
+      addCleanup,
+      'PEM CA TLS app database',
+      () => openAppDatabase(pemConfig.database, { schema }),
+      (resource) => resource.close(),
+    );
+    assert.equal((await pemDb.get<{ ok: number }>('SELECT 1 AS ok'))?.ok, 1);
     const user = await upsertOidcUser(
       db,
       { issuer: 'https://accounts.google.com', subject: 'tls-sub', email: 'tls@example.test', name: 'TLS User', avatarUrl: null },

@@ -10,7 +10,7 @@ let upstream: MockUpstream;
 let inviteUrlForSecondRun = '';
 
 const MOBILE_WIDTHS = [320, 375, 414, 768];
-const ALL_WIDTHS = [...MOBILE_WIDTHS, 1280];
+const ALL_WIDTHS = [...MOBILE_WIDTHS, 900, 1024, 1280];
 
 before(async () => {
   upstream = await startMockUpstream();
@@ -144,7 +144,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
     };
   });
   assert.notEqual(design.bodyBackground, design.frameBackground, 'the canvas sits on a distinct light grey outer background');
-  assert.ok(design.frameRadius >= 20, 'the dashboard canvas has clearly rounded corners');
+  assert.equal(design.frameRadius, 4, 'the dashboard canvas uses the 4px UI radius');
   assert.match(design.titleFont, /Manrope/, 'the display sans is used for headings');
   assert.equal(Number(design.titleWeight), 600, 'display headings use weight 600');
   assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');
@@ -204,7 +204,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -294,6 +294,11 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
 
   const gatingText = await page.locator('.alert--warn').first().innerText();
   assert.match(gatingText, /Sharing is off for now\./);
+  assert.match(gatingText, /Family Gateway has no verified provider-supported member-sharing mechanism for any launch provider/);
+  assert.equal(
+    gatingText.includes('No launch provider has verified that allowance sharing between accounts is allowed'),
+    false,
+  );
   assert.match(gatingText, /No balances change/);
 
   upstream.openRouter = () => ({
