@@ -11,6 +11,7 @@ import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDate, formatDateTime, formatUsd } from '../lib/format.ts';
 import { buildSharingReadiness } from '../lib/sharing-readiness.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type {
   ActivityRecord,
   CreatedInvitation,
@@ -88,6 +89,8 @@ export function GroupPage() {
   const [inviteEmail, setInviteEmail] = React.useState('');
   const [createdInvite, setCreatedInvite] = React.useState<CreatedInvitation | null>(null);
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+
+  useDocumentTitle(payload?.group.name ?? 'Private group');
 
   const load = React.useCallback(async () => {
     try {

@@ -16,6 +16,7 @@ import {
 } from '../lib/connections.ts';
 import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, type BadgeStyle } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type {
   ConnectionView,
   GroupDetail,
@@ -190,6 +191,7 @@ function AllowanceOverview({
 }
 
 export function DashboardPage() {
+  useDocumentTitle('Your ledger');
   const { session } = useOutletContext<AppOutletContext>();
   const navigate = useNavigate();
   const [data, setData] = React.useState<DashboardData | null>(null);

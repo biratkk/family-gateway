@@ -4,6 +4,7 @@ import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { useSession } from '../lib/session.tsx';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import '../styles/landing.css';
 
@@ -196,6 +197,7 @@ function ReadinessPreview() {
 }
 
 export function LandingPage() {
+  useDocumentTitle('Private AI allowance ledger');
   const { session } = useSession();
   const authenticated = Boolean(session?.authenticated);
 

@@ -7,6 +7,7 @@ import { Input } from '../components/ui/input.tsx';
 import { WARN_ALERT_CLASS } from '../lib/ui.ts';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 
 const ERROR_COPY: Record<string, string> = {
   provider: 'Google sign-in could not be completed. Nothing was changed. Try again.',
@@ -24,6 +25,7 @@ function safeReturnTo(value: string | null): string {
 }
 
 export function SignInPage() {
+  useDocumentTitle('Sign in');
   const { session, loading, refresh } = useSession();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();

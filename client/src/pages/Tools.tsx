@@ -7,6 +7,7 @@ import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { apiRequest } from '../lib/api.ts';
 import { WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type { OpenCodePilotResponse } from '../lib/types.ts';
 
 const TOOLS: Array<{
@@ -38,6 +39,7 @@ const TOOLS: Array<{
 ];
 
 export function ToolsPage() {
+  useDocumentTitle('Coding tools');
   const { session } = useOutletContext<AppOutletContext>();
   const [pilotData, setPilotData] = React.useState<OpenCodePilotResponse | null>(null);
 

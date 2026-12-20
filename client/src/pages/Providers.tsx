@@ -23,6 +23,7 @@ import {
 } from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
 
 function UsageBlock({ connection }: { connection: ConnectionView }) {
@@ -129,6 +130,7 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
 }
 
 export function ProvidersPage() {
+  useDocumentTitle('Provider connections');
   const { session } = useOutletContext<AppOutletContext>();
   const [providers, setProviders] = React.useState<ProviderInfo[]>([]);
   const [connections, setConnections] = React.useState<ConnectionView[]>([]);
