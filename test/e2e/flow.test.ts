@@ -1,0 +1,753 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
+import { startMockOidcProvider, type MockOidcProvider } from '../helpers/mock-oidc.ts';
+import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.ts';
+
+let browser: Browser;
+let server: RunningServer;
+let oidc: MockOidcProvider;
+let upstream: MockUpstream;
+
+before(async () => {
+  oidc = await startMockOidcProvider();
+  upstream = await startMockUpstream();
+  server = await startE2EServer({
+    OIDC_ISSUER: oidc.issuer,
+    OIDC_CLIENT_ID: oidc.clientId,
+    OIDC_CLIENT_SECRET: oidc.clientSecret,
+    OIDC_DISCOVERY_URL: `${oidc.issuer}/.well-known/openid-configuration`,
+    AUTH_DEV_MODE: 'true',
+    OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+    ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
+    OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
+    RATE_LIMIT_AUTH_PER_MINUTE: '200',
+    RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
+  });
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.stop();
+  await oidc?.close();
+  await upstream?.close();
+});
+
+function collectPageErrors(page: Page, label: string): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const text = message.text();
+    if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(text)) return;
+    errors.push(`${label} console: ${text}`);
+  });
+  return errors;
+}
+
+async function newPage(width = 1280): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  return { context, page };
+}
+
+async function waitForCondition(check: () => Promise<boolean>, message: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(message);
+}
+
+async function assertFitsViewport(page: Page, width: number, label: string): Promise<void> {
+  await page.setViewportSize({ width, height: 900 });
+  await page.waitForTimeout(80);
+  const overflow = await page.evaluate(() => {
+    const viewport = document.documentElement.clientWidth;
+    const offenders: string[] = [];
+    for (const element of Array.from(document.querySelectorAll('body *'))) {
+      if (element.closest('.sr-only, .skip-link')) continue;
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.right > viewport + 1 || rect.left < -1) {
+        const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
+        offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
+      }
+    }
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.scrollWidth,
+      viewport,
+      offenders: offenders.slice(0, 8),
+    };
+  });
+  assert.ok(
+    overflow.documentWidth <= overflow.viewport,
+    `${label} document overflows at ${width}px: ${JSON.stringify(overflow)}`,
+  );
+  assert.ok(overflow.bodyWidth <= overflow.viewport, `${label} body overflows at ${width}px: ${JSON.stringify(overflow)}`);
+  assert.deepEqual(overflow.offenders, [], `${label} elements overflow at ${width}px: ${overflow.offenders.join('; ')}`);
+}
+
+async function devSignIn(page: Page, user: { email: string; name: string }): Promise<void> {
+  await page.goto(`${server.baseUrl}/signin`);
+  await page.locator('#dev-email').waitFor({ state: 'visible' });
+  await page.locator('#dev-email').fill(user.email);
+  await page.locator('#dev-name').fill(user.name);
+  await page.getByRole('button', { name: 'Sign in for development' }).click();
+  await page.waitForURL(/\/app$/);
+  await page.getByTestId('nav-user').waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: /Your ledger,/ }).waitFor({ state: 'visible' });
+}
+
+async function createGroup(page: Page, name: string): Promise<string> {
+  await page.locator('#group-name').fill(name);
+  await page.getByRole('button', { name: 'Create private group' }).click();
+  await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
+  await page.getByRole('heading', { level: 1, name }).waitFor({ state: 'visible' });
+  const match = new URL(page.url()).pathname.match(/\/app\/groups\/([^/]+)$/);
+  assert.ok(match?.[1]);
+  return match[1];
+}
+
+async function createInvite(page: Page, email: string): Promise<string> {
+  const section = page.locator('section[aria-labelledby="invite-title"]');
+  await section.locator('#invite-email').fill(email);
+  await section.getByRole('button', { name: 'Create invitation' }).click();
+  await section.getByText(`Invitation link for ${email}`).waitFor({ state: 'visible' });
+  const value = await section.locator('#invite-link').inputValue();
+  const url = new URL(value);
+  assert.match(url.pathname, /^\/invite\/[A-Za-z0-9_-]+$/);
+  return url.pathname;
+}
+
+async function evaluateJson<T>(page: Page, path: string): Promise<T> {
+  return page.evaluate(async (target) => {
+    const response = await fetch(target);
+    return { status: response.status, body: await response.json() };
+  }, path) as Promise<T>;
+}
+
+test('serves the built client with strict headers, deep links, and no leaked files', async () => {
+  const home = await fetch(`${server.baseUrl}/`);
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get('content-type') ?? '', /^text\/html/);
+  const csp = home.headers.get('content-security-policy') ?? '';
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  const html = await home.text();
+  assert.match(html, /<div id="root"><\/div>/);
+  const assetPath = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  assert.ok(assetPath, 'index.html references a built module script');
+  const asset = await fetch(`${server.baseUrl}${assetPath}`);
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get('content-type') ?? '', /javascript/);
+  assert.match(asset.headers.get('cache-control') ?? '', /immutable/);
+
+  const deepLink = await fetch(`${server.baseUrl}/app/providers`);
+  assert.equal(deepLink.status, 200);
+  assert.match(deepLink.headers.get('content-type') ?? '', /^text\/html/);
+  assert.match(deepLink.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+  assert.match(await deepLink.text(), /<div id="root"><\/div>/);
+
+  const font = await fetch(`${server.baseUrl}/fonts/fraunces-latin-full-normal.woff2`);
+  assert.equal(font.status, 200);
+  assert.match(font.headers.get('content-type') ?? '', /font\/woff2/);
+  assert.match(font.headers.get('cache-control') ?? '', /max-age=604800/);
+
+  const missingApi = await fetch(`${server.baseUrl}/api/does-not-exist`);
+  assert.equal(missingApi.status, 404);
+  assert.equal((await missingApi.json()).error.code, 'not_found');
+
+  const missingAsset = await fetch(`${server.baseUrl}/assets/does-not-exist.js`);
+  assert.equal(missingAsset.status, 404);
+  assert.equal((await missingAsset.json()).error.code, 'not_found');
+
+  const traversal = await fetch(`${server.baseUrl}/%2e%2e/package.json`);
+  assert.equal(traversal.status, 404);
+  assert.equal((await traversal.json()).error.code, 'not_found');
+
+  const health = await fetch(`${server.baseUrl}/api/health`);
+  assert.equal(health.status, 200);
+});
+
+test('landing page states the limits honestly and fits 320, 375, 414, and 768px viewports', async () => {
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'landing');
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { name: /Share the AI usage you don’t need\./ }).waitFor({ state: 'visible' });
+  const text = await page.locator('body').innerText();
+  for (const expected of [
+    'Sharing is gated',
+    'No launch provider has verified allowance sharing between accounts yet.',
+    'A request is a promise, not a transfer.',
+    'Sharing is not switched on.',
+    'What each provider allows today.',
+    'Sharing not supported',
+    'Sharing not verified',
+    'Usage tracking only',
+    'Usage tracking not available yet',
+    'What works today, plainly.',
+    'Requesting or approving another member’s allowance is blocked.',
+    'Gateway credentials for T3Code, OpenCode, and Pi depend on routed calls.',
+    'Credentials stay private.',
+    'Family Gateway never pools subscription logins.',
+  ]) {
+    assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+  }
+
+  await page.keyboard.press('Tab');
+  const focused = await page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null;
+    if (!element) return null;
+    const style = getComputedStyle(element);
+    return { text: element.innerText.trim(), className: element.className, outlineStyle: style.outlineStyle };
+  });
+  assert.equal(focused?.className, 'skip-link');
+  assert.equal(focused?.text, 'Skip to content');
+  assert.notEqual(focused?.outlineStyle, 'none');
+
+  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
+  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.waitForFunction(() => {
+    const target = document.getElementById('provider-status');
+    if (!target) return false;
+    const rect = target.getBoundingClientRect();
+    return rect.top < window.innerHeight && rect.bottom > 0;
+  });
+
+  for (const width of [320, 375, 414, 768]) {
+    await assertFitsViewport(page, width, 'landing');
+    const cta = page.getByRole('link', { name: 'Sign in to start a group' });
+    assert.equal(await cta.isVisible(), true, `hero call to action is visible at ${width}px`);
+    const box = await cta.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero call to action fits at ${width}px`);
+    assert.ok(box && box.height >= 44, `hero call to action has a 44px tap target at ${width}px`);
+    assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Google sign-in creates an account, repeat sign-in returns to it, and sign-out ends only this session', async () => {
+  oidc.user = { sub: 'google-sub-ada', email: 'ada@example.test', email_verified: true, name: 'Ada Lovelace' };
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'google');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.baseUrl });
+
+  await page.goto(`${server.baseUrl}/signin`);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway.' }).waitFor({ state: 'visible' });
+  const sessionBefore = await evaluateJson<{ status: number; body: { auth: { google: boolean; devMode: boolean } } }>(
+    page,
+    '/api/session',
+  );
+  assert.equal(sessionBefore.body.auth.google, true);
+  assert.equal(sessionBefore.body.auth.devMode, true);
+
+  await Promise.all([
+    page.waitForURL(/\/app$/),
+    page.getByRole('link', { name: 'Continue with Google' }).click(),
+  ]);
+  await page.getByTestId('nav-user').waitFor({ state: 'visible' });
+  assert.match(await page.getByTestId('nav-user').innerText(), /Ada Lovelace/);
+  await page.getByRole('heading', { name: /Your ledger, Ada\./ }).waitFor({ state: 'visible' });
+
+  const first = await evaluateJson<{
+    body: { authenticated: boolean; user: { id: string; email: string; name: string } };
+  }>(page, '/api/session');
+  assert.equal(first.body.authenticated, true);
+  assert.equal(first.body.user.email, 'ada@example.test');
+  const firstId = first.body.user.id;
+  assert.equal(oidc.authorizeRequests.length, 1);
+  assert.equal(oidc.authorizeRequests[0]?.searchParams.get('scope'), 'openid email profile');
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL(/\/signin\?returnTo=%2Fapp$/);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway.' }).waitFor({ state: 'visible' });
+  const afterSignOut = await evaluateJson<{ body: { authenticated: boolean } }>(page, '/api/session');
+  assert.equal(afterSignOut.body.authenticated, false);
+  const cookies = await context.cookies();
+  assert.equal(cookies.some((cookie) => cookie.name === 'fg_session'), false);
+
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.waitForURL(/\/signin\?returnTo=%2Fapp%2Fproviders$/);
+  await Promise.all([
+    page.waitForURL(/\/app\/providers$/),
+    page.getByRole('link', { name: 'Continue with Google' }).click(),
+  ]);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  const second = await evaluateJson<{ body: { user: { id: string } } }>(page, '/api/session');
+  assert.equal(second.body.user.id, firstId, 'repeat Google sign-in returns to the same account');
+  assert.equal(oidc.authorizeRequests.length, 2);
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.waitForURL(/\/signin\?returnTo=/);
+  await page.getByRole('link', { name: 'Continue with Google' }).waitFor({ state: 'visible' });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('private group invites work once, revoked and mismatched invites fail, and removed members lose access', async () => {
+  const owner = await newPage();
+  const ownerErrors = collectPageErrors(owner.page, 'owner');
+  await owner.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.baseUrl });
+  await devSignIn(owner.page, { email: 'owen.owner@example.test', name: 'Owen Owner' });
+  const groupId = await createGroup(owner.page, 'Lovelace House');
+
+  const graceInvite = await createInvite(owner.page, 'grace.hopper@example.test');
+  const firstLinkValue = await owner.page.locator('#invite-link').inputValue();
+  assert.ok(firstLinkValue.startsWith(server.baseUrl));
+  await owner.page.getByRole('button', { name: 'Copy link' }).click();
+  await owner.page.getByRole('button', { name: 'Copied' }).waitFor({ state: 'visible' });
+  const clipboard = await owner.page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(clipboard, firstLinkValue);
+
+  const revokedInvite = await createInvite(owner.page, 'revoked.person@example.test');
+  const inviteSection = owner.page.locator('section[aria-labelledby="invite-title"]');
+  await inviteSection.getByRole('button', { name: 'Revoke invitation for revoked.person@example.test' }).click();
+  await inviteSection.getByRole('button', { name: 'Revoke invitation for revoked.person@example.test' }).waitFor({ state: 'hidden' });
+  assert.equal(await owner.page.locator('#invite-link').count(), 0, 'revoked invite link is cleared');
+  const revokedLedgerText = await owner.page
+    .locator('section[aria-labelledby="invite-title"] .ledger')
+    .innerText();
+  assert.match(revokedLedgerText, /revoked\.person@example\.test[\s\S]*revoked/);
+
+  const { context: graceContext, page: grace } = await newPage();
+  const graceErrors = collectPageErrors(grace, 'grace');
+  await grace.goto(`${server.baseUrl}${revokedInvite}`);
+  await grace.getByRole('heading', { name: 'Join Lovelace House.' }).waitFor({ state: 'visible' });
+  const revokedInviteText = await grace.locator('.form-panel').innerText();
+  assert.match(revokedInviteText, /Revoked/);
+  assert.match(revokedInviteText, /This invitation was revoked by the group owner\./);
+  assert.equal(await grace.getByRole('link', { name: 'Sign in to accept' }).count(), 0);
+
+  await grace.goto(`${server.baseUrl}${graceInvite}`);
+  await grace.getByRole('heading', { name: 'Join Lovelace House.' }).waitFor({ state: 'visible' });
+  const signedOutText = await grace.locator('.form-panel').innerText();
+  assert.match(signedOutText, /g•••@example\.test/, 'signed-out invite view masks the invited email');
+  await grace.getByRole('link', { name: 'Sign in to accept' }).click();
+  await grace.waitForURL(/\/signin\?returnTo=%2Finvite%2F/);
+  await grace.locator('#dev-email').fill('grace.hopper@example.test');
+  await grace.locator('#dev-name').fill('Grace Hopper');
+  await grace.getByRole('button', { name: 'Sign in for development' }).click();
+  await grace.waitForURL(new RegExp(`/invite/`));
+  await grace.getByRole('heading', { name: 'Join Lovelace House.' }).waitFor({ state: 'visible' });
+  await grace.getByRole('button', { name: 'Join Lovelace House', exact: true }).click();
+  await grace.waitForURL(new RegExp(`/app/groups/${groupId}$`));
+  await grace.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
+  assert.match(await grace.locator('section[aria-labelledby="members-title"]').innerText(), /Grace Hopper/);
+  assert.match(
+    await grace.locator('section[aria-labelledby="invite-title"]').innerText(),
+    /Only the group owner can invite or remove people in this group\./,
+  );
+  await grace.goto(`${server.baseUrl}${graceInvite}`);
+  await grace.getByText('This invitation was already accepted.').first().waitFor({ state: 'visible' });
+
+  const { context: outsiderContext, page: outsider } = await newPage();
+  const outsiderErrors = collectPageErrors(outsider, 'outsider');
+  await devSignIn(outsider, { email: 'oscar.outsider@example.test', name: 'Oscar Outsider' });
+  await outsider.goto(`${server.baseUrl}${revokedInvite}`);
+  await outsider.getByText(/This invitation was revoked by the group owner\./).waitFor({ state: 'visible' });
+  assert.equal(await outsider.getByRole('button', { name: 'Join Lovelace House' }).count(), 0);
+
+  const mismatchInvite = await createInvite(owner.page, 'target.person@example.test');
+  await outsider.goto(`${server.baseUrl}${mismatchInvite}`);
+  await outsider.getByText(/This invitation was sent to/).waitFor({ state: 'visible' });
+  const mismatchText = await outsider.locator('.form-panel').innerText();
+  assert.match(mismatchText, /t•••@example\.test/);
+  assert.match(mismatchText, /oscar\.outsider@example\.test/);
+  assert.equal(await outsider.getByRole('button', { name: /Join Lovelace House/ }).count(), 0);
+  const forcedAccept = await outsider.evaluate(async ({ token }) => {
+    const session = await fetch('/api/session').then((response) => response.json());
+    const response = await fetch(`/api/invitations/${token}/accept`, {
+      method: 'POST',
+      headers: { 'x-csrf-token': session.csrfToken },
+    });
+    return { status: response.status, body: await response.json() };
+  }, { token: mismatchInvite.replace('/invite/', '') });
+  assert.equal(forcedAccept.status, 403);
+  assert.equal(forcedAccept.body.error.code, 'forbidden');
+  assert.match(forcedAccept.body.error.message, /sent to a different email address/);
+
+  const outsiderGroup = await evaluateJson<{ status: number; body: unknown }>(outsider, `/api/groups/${groupId}`);
+  assert.equal(outsiderGroup.status, 404);
+  assert.equal(JSON.stringify(outsiderGroup.body).includes('Lovelace'), false);
+  const outsiderRequests = await evaluateJson<{ status: number }>(outsider, `/api/groups/${groupId}/requests`);
+  assert.equal(outsiderRequests.status, 404);
+  await outsider.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await outsider
+    .getByRole('alert')
+    .filter({ hasText: 'That group does not exist, or you are not a member.' })
+    .waitFor({ state: 'visible' });
+  assert.equal((await outsider.locator('body').innerText()).includes('Lovelace House'), false);
+
+  await owner.page.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await owner.page.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
+  await owner.page.getByRole('button', { name: 'Remove Grace Hopper from Lovelace House' }).click();
+  await owner.page.getByText(/Removed Grace Hopper\./).waitFor({ state: 'visible' });
+  await owner.page.getByTestId('nav-user').waitFor({ state: 'visible' });
+  await assertFitsViewport(owner.page, 375, 'owner group');
+
+  await grace.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await grace
+    .getByRole('alert')
+    .filter({ hasText: 'That group does not exist, or you are not a member.' })
+    .waitFor({ state: 'visible' });
+  assert.equal((await grace.locator('body').innerText()).includes('Lovelace House'), false);
+  const graceGroup = await evaluateJson<{ status: number }>(grace, `/api/groups/${groupId}`);
+  assert.equal(graceGroup.status, 404);
+  const graceGroupList = await evaluateJson<{ body: { groups: Array<{ id: string }> } }>(grace, '/api/groups');
+  assert.equal(graceGroupList.body.groups.some((group) => group.id === groupId), false);
+  const graceRequests = await evaluateJson<{ status: number }>(grace, `/api/groups/${groupId}/requests`);
+  assert.equal(graceRequests.status, 404);
+  await grace.goto(`${server.baseUrl}/app`);
+  await grace.getByRole('heading', { name: /Your ledger, Grace\./ }).waitFor({ state: 'visible' });
+  await grace.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
+  assert.equal(await grace.locator(`a[href="/app/groups/${groupId}"]`).count(), 0);
+  assert.match(await grace.locator('body').innerText(), /You were removed from Lovelace House/);
+
+  await owner.page.getByRole('button', { name: 'Delete group' }).click();
+  await owner.page.waitForURL(/\/app$/);
+  await owner.page.getByRole('heading', { name: /Your ledger, Owen\./ }).waitFor({ state: 'visible' });
+  await owner.page.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
+
+  assert.deepEqual(ownerErrors, []);
+  assert.deepEqual(graceErrors, []);
+  assert.deepEqual(outsiderErrors, []);
+  await graceContext.close();
+  await outsiderContext.close();
+  await owner.context.close();
+});
+
+test('provider connections show real OpenRouter usage, refuse to invent balances, and keep keys secret', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Household key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
+  });
+  upstream.anthropic = () => ({ status: 200, body: { data: [{ id: 'claude-test', type: 'model' }] } });
+  upstream.openai = () => ({ status: 200, body: { data: [{ id: 'gpt-test' }] } });
+
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'providers');
+  await devSignIn(page, { email: 'pat.providers@example.test', name: 'Pat Provider' });
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+
+  const capabilityText = await page.locator('section[aria-labelledby="capabilities-title"]').innerText();
+  assert.match(capabilityText, /Anthropic[\s\S]*Sharing not supported[\s\S]*Usage tracking not available yet/);
+  assert.match(capabilityText, /OpenAI[\s\S]*Sharing not supported[\s\S]*Usage tracking not available yet/);
+  assert.match(capabilityText, /OpenRouter[\s\S]*Sharing not verified[\s\S]*Usage tracking only/);
+  assert.equal((capabilityText.match(/Sharing not supported/g) ?? []).length, 2);
+  assert.equal((capabilityText.match(/Usage tracking not available yet/g) ?? []).length, 2);
+  assert.equal((capabilityText.match(/Usage tracking only/g) ?? []).length, 1);
+  assert.equal((capabilityText.match(/Neither yet/g) ?? []).length, 0, 'capability badges do not repeat per provider');
+  assert.equal((capabilityText.match(/Sharing supported/g) ?? []).length, 0);
+
+  const openRouterKey = 'sk-or-v1-secret-household-key-3456';
+  await page.locator('#connect-provider').selectOption('openrouter');
+  await page.locator('#connect-label').fill('Household key');
+  await page.locator('#connect-key').fill(openRouterKey);
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  await page.getByRole('status').filter({ hasText: /OpenRouter key verified and saved encrypted at rest/ }).waitFor({
+    state: 'visible',
+  });
+
+  const householdCard = page.locator('article.ledger-row').filter({ hasText: 'Household key' });
+  await householdCard.waitFor({ state: 'visible' });
+  const householdText = await householdCard.innerText();
+  for (const expected of [
+    'OpenRouter · Household key',
+    'Usage tracking only',
+    'Key sk-o…3456',
+    'Provider-reported limit',
+    'Limit: $20.00',
+    'Used: $5.00',
+    'Remaining: $15.00',
+    'Reported by OpenRouter, not set by Family Gateway.',
+    'Sharing: OpenRouter has not been verified as supporting allowance sharing',
+  ]) {
+    assert.ok(householdText.includes(expected), `OpenRouter card should include: ${expected} (got: ${householdText})`);
+  }
+  assert.equal(await page.content().then((html) => html.includes(openRouterKey)), false, 'full key never reaches the DOM');
+  const stored = JSON.stringify((await evaluateJson<{ body: unknown }>(page, '/api/providers')).body);
+  assert.equal(stored.includes(openRouterKey), false);
+  assert.equal(stored.includes('sk-o…3456'), true);
+  assert.equal(await page.locator('#connect-key').inputValue(), '', 'key field is cleared after connecting');
+
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Household key', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' } },
+  });
+  await page.getByRole('button', { name: 'Refresh Household key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Household key\./ }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => (await householdCard.innerText()).includes('Limit: $10.00'),
+    'refreshed OpenRouter limit should appear',
+  );
+  const refreshedText = await householdCard.innerText();
+  assert.ok(refreshedText.includes('Used: $6.00'));
+  assert.ok(refreshedText.includes('Remaining: $4.00'));
+
+  upstream.openRouter = () => ({ status: 500, body: { error: 'upstream down' } });
+  await page.getByRole('button', { name: 'Refresh Household key' }).click();
+  await page.getByRole('alert').filter({ hasText: /OpenRouter/ }).waitFor({ state: 'visible' });
+  assert.ok((await householdCard.innerText()).includes('Remaining: $4.00'), 'failed refresh keeps the last verified snapshot');
+
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'No limit key', limit: null, limit_remaining: null, usage: 3.2, limit_reset: null } },
+  });
+  await page.locator('#connect-provider').selectOption('openrouter');
+  await page.locator('#connect-label').fill('No limit key');
+  await page.locator('#connect-key').fill('sk-or-v1-unknown-limit-key-5678');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  const noLimitCard = page.locator('article.ledger-row').filter({ hasText: 'No limit key' });
+  await noLimitCard.waitFor({ state: 'visible' });
+  const noLimitText = await noLimitCard.innerText();
+  for (const expected of [
+    'Limit unknown',
+    'Remaining balance unknown — not a confirmed amount.',
+    'Spend to date: $3.20',
+    'Provider limit: unknown',
+  ]) {
+    assert.ok(noLimitText.includes(expected), `unknown-limit card should include: ${expected}`);
+  }
+  assert.equal(noLimitText.includes('Provider-reported limit'), false);
+  assert.equal(noLimitText.includes('Remaining: $'), false);
+
+  const anthropicKey = 'sk-ant-api03-secret-claude-key-9999';
+  await page.locator('#connect-provider').selectOption('anthropic');
+  await page.locator('#connect-label').fill('Claude key');
+  await page.locator('#connect-key').fill(anthropicKey);
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  const claudeCard = page.locator('article.ledger-row').filter({ hasText: 'Claude key' });
+  await claudeCard.waitFor({ state: 'visible' });
+  const claudeText = await claudeCard.innerText();
+  for (const expected of [
+    'Anthropic · Claude key',
+    'Neither yet',
+    'Key sk-a…9999',
+    'Limit unknown',
+    'No balance is shown for this provider.',
+    'Sharing: Claude Pro and Max subscriptions cannot be shared',
+  ]) {
+    assert.ok(claudeText.includes(expected), `Anthropic card should include: ${expected}`);
+  }
+  assert.equal(claudeText.includes('Provider-reported limit'), false);
+  assert.equal((await page.content()).includes(anthropicKey), false);
+
+  upstream.openai = () => ({ status: 401, body: { error: { message: 'Incorrect API key provided' } } });
+  const beforeInvalid = await evaluateJson<{ body: { connections: unknown[] } }>(page, '/api/providers');
+  await page.locator('#connect-provider').selectOption('openai');
+  await page.locator('#connect-label').fill('Bad key');
+  await page.locator('#connect-key').fill('sk-bad-key-00000000');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  await page.getByRole('alert').filter({ hasText: /OpenAI/ }).waitFor({ state: 'visible' });
+  const afterInvalid = await evaluateJson<{ body: { connections: unknown[] } }>(page, '/api/providers');
+  assert.equal(afterInvalid.body.connections.length, beforeInvalid.body.connections.length);
+  assert.equal(await page.locator('article.ledger-row').filter({ hasText: 'Bad key' }).count(), 0);
+
+  await page.getByRole('button', { name: 'Disconnect Claude key' }).click();
+  await page.getByRole('status').filter({ hasText: /Disconnected Claude key\./ }).waitFor({ state: 'visible' });
+  const disconnectedCard = page.locator('article.ledger-row').filter({ hasText: 'Claude key' });
+  await waitForCondition(
+    async () => (await disconnectedCard.innerText()).includes('Disconnected'),
+    'disconnected connection should be labelled',
+  );
+  assert.equal(await disconnectedCard.getByRole('button', { name: 'Refresh Claude key' }).count(), 0);
+  const storedAfterDisconnect = await evaluateJson<{
+    body: { connections: Array<{ provider: string; label: string; status: string }> };
+  }>(page, '/api/providers');
+  const claudeRecord = storedAfterDisconnect.body.connections.find((item) => item.label === 'Claude key');
+  assert.equal(claudeRecord?.status, 'revoked');
+  assert.equal(claudeRecord?.provider, 'anthropic');
+
+  for (const width of [320, 375, 414, 768]) {
+    await assertFitsViewport(page, width, 'providers');
+    assert.equal(await page.getByRole('button', { name: 'Verify and connect' }).isVisible(), true);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: /Your ledger, Pat\./ }).waitFor({ state: 'visible' });
+  const dashboardText = await page.locator('section[aria-labelledby="allowances-title"]').innerText();
+  assert.ok(dashboardText.includes('OpenRouter · Household key'));
+  assert.ok(dashboardText.includes('Provider-reported limit'));
+  assert.ok(dashboardText.includes('$4.00 remaining'));
+  assert.ok(dashboardText.includes('OpenRouter · No limit key'));
+  assert.ok(dashboardText.includes('Limit unknown'));
+  assert.ok(dashboardText.includes('$3.20 spent to date'));
+  assert.equal(dashboardText.includes('Claude key'), false, 'revoked connections are not listed as active allowances');
+  assert.ok(dashboardText.includes('Sharing not available'));
+
+  for (const width of [320, 375, 414, 768]) {
+    await assertFitsViewport(page, width, 'dashboard');
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('allowance requests are refused with an honest reason, change nothing, and coding tools stay gated', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Sam key', limit: 20, limit_remaining: 12, usage: 8, limit_reset: 'weekly' } },
+  });
+  const { context: ritaContext, page: rita } = await newPage();
+  const ritaErrors = collectPageErrors(rita, 'rita');
+  await devSignIn(rita, { email: 'rita.requester@example.test', name: 'Rita Requester' });
+  const groupId = await createGroup(rita, 'Sharing Lab');
+  const invitePath = await createInvite(rita, 'sam.studious@example.test');
+
+  const { context: samContext, page: sam } = await newPage();
+  const samErrors = collectPageErrors(sam, 'sam');
+  await devSignIn(sam, { email: 'sam.studious@example.test', name: 'Sam Studious' });
+  await sam.goto(`${server.baseUrl}/app/providers`);
+  await sam.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await sam.locator('#connect-provider').selectOption('openrouter');
+  await sam.locator('#connect-label').fill('Sam OpenRouter');
+  await sam.locator('#connect-key').fill('sk-or-v1-sam-secret-key-4321');
+  await sam.getByRole('button', { name: 'Verify and connect' }).click();
+  await sam.locator('article.ledger-row').filter({ hasText: 'Sam OpenRouter' }).waitFor({ state: 'visible' });
+
+  await sam.goto(`${server.baseUrl}${invitePath}`);
+  await sam.getByRole('button', { name: 'Join Sharing Lab', exact: true }).click();
+  await sam.waitForURL(new RegExp(`/app/groups/${groupId}$`));
+  await sam.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
+
+  await rita.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await rita.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => (await rita.locator('#request-recipient').count()) === 1,
+    'request form should appear once another member joins',
+  );
+  assert.equal(
+    await rita.locator('#request-recipient').inputValue(),
+    await rita.locator('#request-recipient option').first().getAttribute('value'),
+  );
+  await rita.locator('#request-percent').fill('25');
+  await rita.locator('#request-message').fill('Pairing on the API today.');
+  const summaryText = await rita.locator('.callout').filter({ hasText: 'Before you send' }).innerText();
+  for (const expected of [
+    'Provider: OpenRouter',
+    'Recipient: Sam Studious',
+    'Amount: 25%',
+    'of their total OpenRouter allowance for this window',
+    'calculated from their total allowance, not what is left',
+    'Window resets:',
+    'Unused shared allowance never carries into the next window',
+    'the server will refuse this request with an explanation and change no balances',
+  ]) {
+    assert.ok(summaryText.includes(expected), `pre-send summary should include: ${expected} (got: ${summaryText})`);
+  }
+
+  await rita.getByRole('button', { name: 'Send request' }).click();
+  await rita
+    .getByRole('alert')
+    .filter({ hasText: /OpenRouter has not been verified as supporting allowance sharing/ })
+    .waitFor({ state: 'visible' });
+  const refusal = await rita.getByRole('alert').innerText();
+  assert.match(refusal, /Nothing was sent, and no balance changed\./);
+  assert.ok(refusal.includes('Family Gateway will not spend from a connected key on anyone else’s behalf.'));
+  const requestsAfterOpenRouter = await evaluateJson<{ body: { requests: unknown[] } }>(
+    rita,
+    `/api/groups/${groupId}/requests`,
+  );
+  assert.deepEqual(requestsAfterOpenRouter.body.requests, []);
+
+  await rita.locator('#request-provider').selectOption('anthropic');
+  await rita.getByRole('button', { name: 'Send request' }).click();
+  await rita
+    .getByRole('alert')
+    .filter({ hasText: /Sam Studious has not connected an active Anthropic key to Family Gateway/ })
+    .waitFor({ state: 'visible' });
+  assert.match(await rita.getByRole('alert').innerText(), /Nothing was sent\./);
+
+  await sam.reload();
+  await sam.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
+  await sam.getByText('No requests in this group yet.').waitFor({ state: 'visible' });
+  await sam.goto(`${server.baseUrl}/app`);
+  await sam.getByRole('heading', { name: /Your ledger, Sam\./ }).waitFor({ state: 'visible' });
+  assert.match(await sam.locator('body').innerText(), /No requests yet\./);
+  const samSession = await evaluateJson<{ body: { authenticated: boolean } }>(sam, '/api/session');
+  assert.equal(samSession.body.authenticated, true);
+
+  await rita.goto(`${server.baseUrl}/app/tools`);
+  await rita.getByRole('heading', { name: 'Coding tools.' }).waitFor({ state: 'visible' });
+  const toolsText = await rita.locator('body').innerText();
+  for (const expected of [
+    'Coding tool connections are not available yet.',
+    'No launch provider has verified that yet, so this build does not issue gateway credentials',
+    'OpenCode',
+    'T3Code',
+    'Pi',
+    'Not available yet',
+    'No setup steps offered',
+    'Model tiers — planned',
+    'Deep',
+    'Not offered yet',
+  ]) {
+    assert.ok(toolsText.includes(expected), `tools page should include: ${expected}`);
+  }
+  assert.equal((toolsText.match(/Not available yet/g) ?? []).length, 3, 'each coding tool is honestly marked unavailable');
+  assert.equal(await rita.locator('input, textarea, select').count(), 0, 'no credential entry is offered');
+  for (const width of [320, 375, 414, 768]) {
+    await assertFitsViewport(rita, width, 'tools');
+  }
+
+  await rita.setViewportSize({ width: 1280, height: 900 });
+  await rita.getByRole('button', { name: 'Sign out' }).click();
+  await rita.waitForURL(/\/signin\?returnTo=%2Fapp%2Ftools$/);
+  await rita.getByRole('heading', { name: 'Sign in to Family Gateway.' }).waitFor({ state: 'visible' });
+  const signedOut = await evaluateJson<{ body: { authenticated: boolean } }>(rita, '/api/session');
+  assert.equal(signedOut.body.authenticated, false);
+  await rita.goto(`${server.baseUrl}/app`);
+  await rita.waitForURL(/\/signin\?returnTo=%2Fapp$/);
+  await rita.getByRole('link', { name: 'Continue with Google' }).waitFor({ state: 'visible' });
+
+  assert.deepEqual(ritaErrors, []);
+  assert.deepEqual(samErrors, []);
+  await ritaContext.close();
+  await samContext.close();
+});
+
+test('members can leave a shared group and lose access to its ledger', async () => {
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'leave');
+  await devSignIn(page, { email: 'lena.owner@example.test', name: 'Lena Owner' });
+  const groupId = await createGroup(page, 'Weekend Crew');
+  const invitePath = await createInvite(page, 'milo.member@example.test');
+
+  const member = await newPage();
+  const memberErrors = collectPageErrors(member.page, 'milo');
+  await devSignIn(member.page, { email: 'milo.member@example.test', name: 'Milo Member' });
+  await member.page.goto(`${server.baseUrl}${invitePath}`);
+  await member.page.getByRole('button', { name: 'Join Weekend Crew', exact: true }).click();
+  await member.page.waitForURL(new RegExp(`/app/groups/${groupId}$`));
+  await member.page.getByRole('heading', { level: 1, name: 'Weekend Crew' }).waitFor({ state: 'visible' });
+
+  await member.page.getByRole('button', { name: 'Leave group' }).click();
+  await member.page.waitForURL(/\/app$/);
+  await member.page.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
+  const afterLeave = await evaluateJson<{ status: number }>(member.page, `/api/groups/${groupId}`);
+  assert.equal(afterLeave.status, 404);
+
+  await page.goto(`${server.baseUrl}/app/groups/${groupId}`);
+  await page.getByRole('heading', { level: 1, name: 'Weekend Crew' }).waitFor({ state: 'visible' });
+  const ownerView = await page.locator('section[aria-labelledby="members-title"]').innerText();
+  assert.ok(ownerView.includes('Lena Owner'));
+  assert.equal(ownerView.includes('Milo Member'), false);
+  assert.equal(await page.getByRole('button', { name: 'Delete group' }).isVisible(), true);
+
+  assert.deepEqual(errors, []);
+  assert.deepEqual(memberErrors, []);
+  await context.close();
+  await member.context.close();
+});
