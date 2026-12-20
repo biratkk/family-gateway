@@ -76,8 +76,8 @@ export function DocsGroupsPage() {
             open your ledger instead of joining twice.
           </li>
           <li>
-            Accepting adds you to the group, so current members can see your name and requests you send or receive.
-            Allowance sharing stays off.
+            Accepting adds you to the group, so current members can see your name and group activity. Requests you send
+            or receive stay visible only to you and the other party. Allowance sharing stays off.
           </li>
         </ul>
         <DocsCallout tone="warn" title="Invitations are single-use">

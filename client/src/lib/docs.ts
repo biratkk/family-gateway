@@ -89,7 +89,7 @@ export const DOC_PAGES: DocPageMeta[] = [
       'encrypted', 'AES-256-GCM', 'usage tracking', 'limit', 'spend', 'estimated', 'calculated', 'unknown',
       'refresh', 'disconnect', 'shared', 'sharing not supported', 'sharing not verified',
       'OAuth', 'provider sign-in', 'owner-only', 'label', 'key hint', 'rejected', 'unreachable',
-      'Claude Pro', 'Max', 'ChatGPT', 'key endpoint', 'provider-reported limit', 'missing spend',
+      'key endpoint', 'provider-reported limit', 'missing spend',
       'legacy', 'unverified', 'Refresh usage', 'WAL', 'replicas', 'backups', 'filesystem snapshots',
       'physical erasure', 'ciphertext', 'IV', 'tag', 'cleanup', 'best effort',
     ],

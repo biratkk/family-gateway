@@ -119,7 +119,7 @@ export const DOC_SEARCH_TEXT: Record<string, readonly string[]> = {
     "Open the invitation link, then sign in with the Google account for the invited email address and choose Join. If you are already signed in with a different account, Family Gateway shows the mismatch and changes nothing; sign out and switch account to continue.",
     "An accepted, revoked, or expired invitation link cannot be used again. An accepted link shows that it was already accepted.",
     "If you already belong to the group and open a still-pending invitation for your email, the page offers to open your ledger instead of joining twice.",
-    "Accepting adds you to the group, so current members can see your name and requests you send or receive. Allowance sharing stays off.",
+    "Accepting adds you to the group, so current members can see your name and group activity. Requests you send or receive stay visible only to you and the other party. Allowance sharing stays off.",
     "Invitations are single-use",
     "If a link does not work, ask the group owner for a fresh invitation. A revoked or expired link cannot be repaired.",
     "Remove members and leave",

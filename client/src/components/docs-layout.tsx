@@ -11,9 +11,17 @@ import {
 import '../styles/docs.css';
 
 function DocsSearch({ onNavigate }: { onNavigate?: () => void }) {
+  const location = useLocation();
+  const previousPathname = React.useRef(location.pathname);
   const [query, setQuery] = React.useState('');
   const results = React.useMemo(() => searchDocs(query), [query]);
   const trimmed = query.trim();
+
+  React.useEffect(() => {
+    if (previousPathname.current === location.pathname) return;
+    previousPathname.current = location.pathname;
+    setQuery('');
+  }, [location.pathname]);
   const statusText = trimmed
     ? results.length === 0
       ? `No page matches “${trimmed}”.`
@@ -170,7 +178,7 @@ export function DocsLayout() {
         </div>
         <div className="docs-layout">
           <aside id="docs-nav" className={`docs-sidebar${navOpen ? ' docs-sidebar--open' : ''}`}>
-            <DocsSearch key={location.pathname} onNavigate={() => setNavOpen(false)} />
+            <DocsSearch onNavigate={() => setNavOpen(false)} />
             <nav className="docs-nav" aria-label="Documentation">
               <div className="docs-nav__group">
                 <NavLink className="docs-nav__link" to="/docs" end onClick={() => setNavOpen(false)}>

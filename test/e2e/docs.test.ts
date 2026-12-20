@@ -46,6 +46,7 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
       'Only a group owner can invite',
       'Sign out and switch account',
       'Requests are visible only to the current members who sent or received that request',
+      'Requests you send or receive stay visible only to you and the other party',
     ],
   },
   {
@@ -313,6 +314,8 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   const liveStatus = page.locator('.docs-search [role="status"][aria-live="polite"]');
   assert.equal(await liveStatus.count(), 1, 'search results live region exists before searching');
   assert.equal(await liveStatus.getAttribute('aria-atomic'), 'true');
+  const liveStatusHandle = await liveStatus.elementHandle();
+  assert.ok(liveStatusHandle, 'search live region has a DOM node');
   assert.equal((await liveStatus.innerText()).trim(), '');
   await search.fill('PostgreSQL');
   const results = page.locator('.docs-search__results');
@@ -322,8 +325,16 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   await results.getByRole('link', { name: /Coding tools/ }).click();
   await page.waitForURL(/\/docs\/coding-tools$/);
   await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#docs-search')?.value === '');
   assert.equal(await search.inputValue(), '', 'search clears after following a result');
   assert.equal(await results.count(), 0, 'search results close after navigation');
+  assert.equal(
+    await liveStatusHandle.evaluate(
+      (element) => element.isConnected && element === document.querySelector('.docs-search [role="status"]'),
+    ),
+    true,
+    'the same search live region stays mounted across navigation',
+  );
   assert.equal(await liveStatus.count(), 1, 'live region persists after navigation');
   assert.equal((await liveStatus.innerText()).trim(), '');
 
@@ -544,6 +555,15 @@ test('product pages keep their disclosures and link to docs, and signed-in nav f
   await page.getByRole('heading', { name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
   const providerBody = await page.locator('main').innerText();
   assert.ok(providerBody.includes('Key and disconnect notes'), 'provider page keeps its safety disclosures');
+  assert.ok(
+    providerBody.includes('Family Gateway does not support allowance sharing for Anthropic'),
+    'provider page uses Family Gateway-scoped sharing wording',
+  );
+  assert.equal(
+    providerBody.includes('does not offer delegated usage'),
+    false,
+    'provider page avoids blanket provider-delegation claims',
+  );
   await page.getByRole('link', { name: 'Read the provider and tracking guide', exact: true }).click();
   await page.waitForURL(/\/docs\/providers$/);
   await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
