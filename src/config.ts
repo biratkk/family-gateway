@@ -1,4 +1,4 @@
-import type { DatabaseConfig, DatabaseSslMode } from './db/app-db.ts';
+import type { DatabaseConfig, DatabaseSslMode, PostgresDatabaseConfig } from './db/app-db.ts';
 
 export type AppEnv = 'development' | 'test' | 'production';
 
@@ -186,13 +186,34 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
   if (!url.hostname || !url.pathname || url.pathname === '/') {
     throw new ConfigError('DATABASE_URL must include a host and database name.');
   }
-  return {
+  const rawMigrationUrl = env.DATABASE_MIGRATION_URL?.trim();
+  let migrationUrl: string | undefined;
+  let migrationSslMode: DatabaseSslMode | undefined;
+  if (rawMigrationUrl) {
+    let migrationParsed: URL;
+    try {
+      migrationParsed = new URL(rawMigrationUrl);
+    } catch {
+      throw new ConfigError('DATABASE_MIGRATION_URL must be a valid postgres:// or postgresql:// connection URL.');
+    }
+    if (migrationParsed.protocol !== 'postgres:' && migrationParsed.protocol !== 'postgresql:') {
+      throw new ConfigError('DATABASE_MIGRATION_URL must use the postgres:// or postgresql:// scheme.');
+    }
+    if (!migrationParsed.hostname || !migrationParsed.pathname || migrationParsed.pathname === '/') {
+      throw new ConfigError('DATABASE_MIGRATION_URL must include a host and database name.');
+    }
+    migrationUrl = rawMigrationUrl;
+    migrationSslMode = parseSslMode(env, migrationParsed, appEnv);
+  }
+  const database: PostgresDatabaseConfig = {
     driver: 'postgres',
     url: rawUrl,
     sslMode: parseSslMode(env, url, appEnv),
+    ...(migrationUrl ? { migrationUrl, migrationSslMode } : {}),
     poolMax: parsePositiveInt('DATABASE_POOL_MAX', env.DATABASE_POOL_MAX, 10),
     connectionTimeoutMs: parsePositiveInt('DATABASE_CONNECT_TIMEOUT_MS', env.DATABASE_CONNECT_TIMEOUT_MS, 10_000),
   };
+  return database;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

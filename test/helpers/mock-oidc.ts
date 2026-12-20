@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { SignJWT, exportJWK, generateKeyPair, type JWTPayload } from 'jose';
 
 export interface MockOidcUser {
@@ -48,6 +49,7 @@ export async function startMockOidcProvider(options: {
   clientId?: string;
   clientSecret?: string;
   user?: MockOidcUser;
+  tls?: { key: string | Buffer; cert: string | Buffer };
 } = {}): Promise<MockOidcProvider> {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = await exportJWK(publicKey);
@@ -177,16 +179,19 @@ export async function startMockOidcProvider(options: {
     response.end(JSON.stringify({ error: 'not_found' }));
   };
 
-  const server: Server = createServer((request, response) => {
+  const onRequest = (request: IncomingMessage, response: ServerResponse): void => {
     handler(request, response).catch(() => {
       response.writeHead(500, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ error: 'server_error' }));
     });
-  });
+  };
+  const server: HttpsServer = options.tls
+    ? createHttpsServer({ key: options.tls.key, cert: options.tls.cert }, onRequest)
+    : (createHttpServer(onRequest) as unknown as HttpsServer);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Mock OIDC provider did not bind to a port.');
-  baseUrl = `http://127.0.0.1:${address.port}`;
+  baseUrl = `${options.tls ? 'https' : 'http'}://127.0.0.1:${address.port}`;
   provider.issuer = issuer();
   provider.discoveryIssuer = provider.issuer;
   provider.close = () =>

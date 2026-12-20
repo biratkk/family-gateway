@@ -11,6 +11,8 @@ export interface PostgresDatabaseConfig {
   driver: 'postgres';
   url: string;
   sslMode: DatabaseSslMode;
+  migrationUrl?: string;
+  migrationSslMode?: DatabaseSslMode;
   poolMax: number;
   connectionTimeoutMs: number;
 }

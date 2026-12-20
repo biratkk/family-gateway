@@ -221,6 +221,18 @@ export async function createRequest(
 
   const nowIso = now.toISOString();
   return ctx.db.transaction(async (tx) => {
+    await requireMember(tx, groupId, requesterId);
+    await requireMember(tx, groupId, recipientId);
+    const currentConnection = await tx.get<{ id: string }>(
+      "SELECT id FROM provider_connections WHERE id = ? AND user_id = ? AND provider = ? AND status = 'active'",
+      [connection.id, recipientId, provider],
+    );
+    if (!currentConnection) {
+      throw conflict(
+        'no_eligible_connection',
+        `${recipient.name} has not connected an active ${info.name} key to Family Gateway, so there is no allowance to request. Nothing was sent.`,
+      );
+    }
     const duplicate = await tx.get(
       `SELECT id FROM requests
        WHERE group_id = ? AND requester_id = ? AND recipient_id = ? AND provider = ? AND window_start = ?
@@ -303,11 +315,11 @@ async function decide(
   actorId: string,
   action: 'canceled' | 'declined',
 ): Promise<RequestSummary> {
-  await requireMember(ctx.db, groupId, actorId);
   const now = ctx.clock.now();
   await expireStaleRequests(ctx.db, now);
   const nowIso = now.toISOString();
   return ctx.db.transaction(async (tx) => {
+    await requireMember(tx, groupId, actorId);
     const row = await readRequest(tx, requestId);
     if (!row || row.group_id !== groupId) throw notFound('That request does not exist in this group.');
     if (action === 'canceled' && row.requester_id !== actorId) {

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { assertMigrationHistory } from './migrations.ts';
 import { MIGRATIONS } from './schema.ts';
 import { acquireDatabaseWriterLock, assertDatabaseNotHardlinked } from './writer-lock.ts';
 
@@ -64,6 +65,7 @@ export function migrate(db: Db): void {
   const applied = new Set(
     (db.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: number }>).map((row) => row.version),
   );
+  assertMigrationHistory(applied, MIGRATIONS.length);
   MIGRATIONS.forEach((sql, index) => {
     const version = index + 1;
     if (applied.has(version)) return;

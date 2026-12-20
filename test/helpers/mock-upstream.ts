@@ -1,4 +1,5 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 
 export interface UpstreamRequest {
   method: string;
@@ -24,7 +25,7 @@ export interface MockUpstream {
   close(): Promise<void>;
 }
 
-export async function startMockUpstream(): Promise<MockUpstream> {
+export async function startMockUpstream(options: { tls?: { key: string | Buffer; cert: string | Buffer } } = {}): Promise<MockUpstream> {
   const requests: UpstreamRequest[] = [];
   const send = (response: ServerResponse, reply: UpstreamReply) => {
     response.writeHead(reply.status, { 'content-type': 'application/json' });
@@ -66,16 +67,19 @@ export async function startMockUpstream(): Promise<MockUpstream> {
     return send(response, { status: 404, body: { error: 'not_found' } });
   };
 
-  const server: Server = createServer((request, response) => {
+  const onRequest = (request: IncomingMessage, response: ServerResponse): void => {
     handler(request, response).catch(() => {
       response.writeHead(500, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ error: 'mock_upstream_error' }));
     });
-  });
+  };
+  const server: HttpsServer = options.tls
+    ? createHttpsServer({ key: options.tls.key, cert: options.tls.cert }, onRequest)
+    : (createHttpServer(onRequest) as unknown as HttpsServer);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Mock upstream did not bind to a port.');
-  state.baseUrl = `http://127.0.0.1:${address.port}`;
+  state.baseUrl = `${options.tls ? 'https' : 'http'}://127.0.0.1:${address.port}`;
   state.close = () =>
     new Promise<void>((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));

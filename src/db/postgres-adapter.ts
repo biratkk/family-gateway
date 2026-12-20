@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { assertMigrationHistory } from './migrations.ts';
 import { POSTGRES_MIGRATIONS } from './postgres-schema.ts';
 import type { Db, PostgresDatabaseConfig } from './app-db.ts';
 
@@ -12,6 +13,15 @@ const WRITE_LOCK_KEY = 1179082058;
 export interface OpenPostgresOptions {
   schema?: string;
   runMigrations?: boolean;
+}
+
+function migrationConfigOf(config: PostgresDatabaseConfig): PostgresDatabaseConfig {
+  if (!config.migrationUrl) return config;
+  return {
+    ...config,
+    url: config.migrationUrl,
+    sslMode: config.migrationSslMode ?? config.sslMode,
+  };
 }
 
 function normalizeParams(params: readonly unknown[] = []): unknown[] {
@@ -108,6 +118,7 @@ async function runMigrations(pool: pg.Pool): Promise<void> {
     )`);
     const appliedResult = await client.query<{ version: number }>('SELECT version FROM schema_migrations');
     const applied = new Set(appliedResult.rows.map((row) => row.version));
+    assertMigrationHistory(applied, POSTGRES_MIGRATIONS.length);
     for (const [index, sql] of POSTGRES_MIGRATIONS.entries()) {
       const version = index + 1;
       if (applied.has(version)) continue;
@@ -223,25 +234,33 @@ export async function openPostgresAppDatabase(
   config: PostgresDatabaseConfig,
   options: OpenPostgresOptions = {},
 ): Promise<PostgresAppDb> {
+  const migrationConfig = migrationConfigOf(config);
   let schema: string | undefined;
   if (options.schema) {
     schema = options.schema;
-    await ensureSchema(config, schema);
+    await ensureSchema(migrationConfig, schema);
   }
   const poolConfig = basePoolConfig(config);
   if (schema) {
     poolConfig.options = `-c search_path=${schema}`;
   }
   const pool = new Pool(poolConfig);
+  let separateMigrationPool: pg.Pool | null = null;
+  if (options.runMigrations !== false && migrationConfig !== config) {
+    const migrationPoolConfig = basePoolConfig(migrationConfig);
+    if (schema) migrationPoolConfig.options = `-c search_path=${schema}`;
+    separateMigrationPool = new Pool(migrationPoolConfig);
+  }
   try {
     if (options.runMigrations !== false) {
-      await runMigrations(pool);
-    } else {
-      await pool.query('SELECT 1');
+      await runMigrations(separateMigrationPool ?? pool);
     }
+    await pool.query('SELECT 1');
   } catch (error) {
     await pool.end().catch(() => undefined);
     throw error;
+  } finally {
+    await separateMigrationPool?.end().catch(() => undefined);
   }
   return new PostgresAppDb(pool);
 }

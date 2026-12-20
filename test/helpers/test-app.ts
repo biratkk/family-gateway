@@ -42,6 +42,7 @@ export async function createHarness(options: {
   clock?: ManualClock;
   env?: Record<string, string | undefined>;
   backend?: TestBackend;
+  schema?: string;
 } = {}): Promise<TestHarness> {
   const env: Record<string, string | undefined> = { ...(options.env ?? {}) };
   if (options.oidc) {
@@ -53,10 +54,12 @@ export async function createHarness(options: {
   }
   const backend = selectedBackend(options.backend);
   let schema: string | undefined;
+  let ownsSchema = false;
   if (backend === 'postgres') {
     const databaseUrl = process.env.TEST_DATABASE_URL;
     if (!databaseUrl) throw new Error('TEST_DATABASE_URL is required for the PostgreSQL test backend.');
-    schema = `fg_test_${randomBytes(6).toString('hex')}`;
+    schema = options.schema ?? `fg_test_${randomBytes(6).toString('hex')}`;
+    ownsSchema = !options.schema;
     env.DATABASE_URL = databaseUrl;
     env.DATABASE_SSL_MODE = process.env.TEST_DATABASE_SSL_MODE ?? 'disable';
     delete env.DATABASE_PATH;
@@ -81,7 +84,7 @@ export async function createHarness(options: {
     close: async () => {
       await app.close();
       await db.close();
-      if (schema && process.env.TEST_DATABASE_URL) {
+      if (ownsSchema && schema && process.env.TEST_DATABASE_URL) {
         const client = new pg.Client({
           connectionString: process.env.TEST_DATABASE_URL,
           ssl: false,

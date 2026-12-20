@@ -245,6 +245,52 @@ test('Google authorization start and callback routes are rate limited per client
   }
 });
 
+test('forwarded client headers are trusted only when TRUST_PROXY is enabled', async () => {
+  const untrusted = await createHarness({ env: { RATE_LIMIT_AUTH_PER_MINUTE: '1' } });
+  try {
+    const first = await untrusted.app.inject({
+      method: 'GET',
+      url: '/auth/google',
+      headers: { 'x-forwarded-for': '203.0.113.10' },
+    });
+    assert.equal(first.statusCode, 302);
+    const second = await untrusted.app.inject({
+      method: 'GET',
+      url: '/auth/google',
+      headers: { 'x-forwarded-for': '203.0.113.11' },
+    });
+    assert.equal(second.statusCode, 429, 'untrusted forwarding headers do not create separate client buckets');
+  } finally {
+    await untrusted.close();
+  }
+
+  const trusted = await createHarness({
+    env: { RATE_LIMIT_AUTH_PER_MINUTE: '1', TRUST_PROXY: 'true' },
+  });
+  try {
+    const first = await trusted.app.inject({
+      method: 'GET',
+      url: '/auth/google',
+      headers: { 'x-forwarded-for': '203.0.113.10' },
+    });
+    assert.equal(first.statusCode, 302);
+    const sameClient = await trusted.app.inject({
+      method: 'GET',
+      url: '/auth/google',
+      headers: { 'x-forwarded-for': '203.0.113.10' },
+    });
+    assert.equal(sameClient.statusCode, 429);
+    const otherClient = await trusted.app.inject({
+      method: 'GET',
+      url: '/auth/google',
+      headers: { 'x-forwarded-for': '203.0.113.11' },
+    });
+    assert.equal(otherClient.statusCode, 302, 'trusted proxy client IPs are rate-limited independently');
+  } finally {
+    await trusted.close();
+  }
+});
+
 test('production requires https for configured and discovered OIDC endpoints', async () => {
   const base = {
     NODE_ENV: 'production',
