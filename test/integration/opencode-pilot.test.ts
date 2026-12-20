@@ -6,6 +6,7 @@ import type { IssuedOpenCodeCredential } from '../../src/domain/opencode-credent
 import { revokeOpenCodeCredential } from '../../src/domain/opencode-credentials.ts';
 import { sha256Hex } from '../../src/lib/crypto.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
+import { ManualClock } from '../../src/lib/time.ts';
 import { startMockOpenCodeUpstream, type MockOpenCodeUpstream, type PilotReply } from '../helpers/mock-opencode-upstream.ts';
 import { createHarness, devSignIn, type BrowserSession, type TestHarness } from '../helpers/test-app.ts';
 
@@ -856,6 +857,102 @@ test('provider-reported usage reconciles the preflight token budget entry', asyn
   } finally {
     harness.ctx.config.rateLimits.aiTokensPerMinute = savedLimit;
     harness.ctx.rateLimiter = new RateLimiter(harness.clock);
+  }
+});
+
+test('reported usage crossing the token rate window is accounted in the completion window', async () => {
+  const clock = new ManualClock('2026-12-16T12:00:00Z');
+  const crossed = await createHarness({
+    clock,
+    env: {
+      AUTH_DEV_MODE: 'true',
+      OPENCODE_PILOT_ENABLED: 'true',
+      OPENCODE_PILOT_TIER_ALIAS: 'standard',
+      OPENCODE_PILOT_MODEL_SLUG: PILOT_SLUG,
+      OPENCODE_PILOT_MAX_OUTPUT_TOKENS: '200',
+      OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+      RATE_LIMIT_AI_CALLS_PER_MINUTE: '100',
+      RATE_LIMIT_AI_TOKENS_PER_MINUTE: '1000',
+      RATE_LIMIT_MUTATIONS_PER_MINUTE: '1000',
+    },
+  });
+  try {
+    async function makeCredential(email: string, label: string): Promise<string> {
+      const browser = await devSignIn(crossed.app, email, label);
+      const key = await browser.request({
+        method: 'POST',
+        url: '/api/providers/connections',
+        payload: { provider: 'openrouter', apiKey: 'sk-or-v1-window-test-key-123456', label },
+        csrf: true,
+      });
+      assert.equal(key.statusCode, 201, key.body);
+      const connection = (key.json() as { connection: ConnectionView }).connection;
+      const issue = await browser.request({
+        method: 'POST',
+        url: '/api/tools/opencode/credentials',
+        payload: { connectionId: connection.id },
+        csrf: true,
+      });
+      assert.equal(issue.statusCode, 201, issue.body);
+      return (issue.json() as IssuedOpenCodeCredential).token;
+    }
+    const call = (token: string) =>
+      crossed.app.inject({
+        method: 'POST',
+        url: '/api/tools/opencode/v1/chat/completions',
+        headers: { authorization: `Bearer ${token}` },
+        payload: { model: 'standard', messages: [{ role: 'user', content: 'short' }], max_tokens: 100 },
+      });
+
+    const token = await makeCredential('window-reported@example.test', 'Window Reported');
+    upstream.requests.length = 0;
+    upstream.onChat = () => {
+      crossed.clock.advanceMs(61_000);
+      return {
+        status: 200,
+        body: {
+          id: 'chatcmpl-window',
+          object: 'chat.completion',
+          created: 1,
+          model: PILOT_SLUG,
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Window reply.' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 500, completion_tokens: 400, total_tokens: 900 },
+        },
+      };
+    };
+    const first = await call(token);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(chatRequests().length, 1);
+    const second = await call(token);
+    assert.equal(second.statusCode, 429);
+    assert.equal((second.json() as { error: { code: string } }).error.code, 'rate_limited');
+    assert.equal(chatRequests().length, 1, 'reported usage counts in the window where the call completed');
+
+    const missingToken = await makeCredential('window-missing@example.test', 'Window Missing');
+    upstream.requests.length = 0;
+    upstream.onChat = () => {
+      crossed.clock.advanceMs(61_000);
+      return {
+        status: 200,
+        body: {
+          id: 'chatcmpl-window-missing',
+          object: 'chat.completion',
+          created: 1,
+          model: PILOT_SLUG,
+          choices: [{ index: 0, message: { role: 'assistant', content: 'Window reply.' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: -1, completion_tokens: 1.5 },
+        },
+      };
+    };
+    assert.equal((await call(missingToken)).statusCode, 200);
+    assert.equal(
+      (await call(missingToken)).statusCode,
+      200,
+      'without valid reported usage the expired estimate is not invented into the new window',
+    );
+    assert.equal(chatRequests().length, 2);
+  } finally {
+    await crossed.close();
   }
 });
 

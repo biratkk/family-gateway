@@ -212,6 +212,25 @@ test('rate limiter reconciles a preflight reservation entry with reported usage'
   limiter.reconcile('other', over.entryId, -1, 60_000);
 });
 
+test('rate limiter counts reported usage in the completion window when a call crosses the rate window', () => {
+  const clock = new ManualClock('2026-12-20T10:00:00Z');
+  const limiter = new RateLimiter(clock);
+  const reservation = limiter.consume('tokens', 100, 60_000, 80);
+  clock.advanceMs(60_001);
+  limiter.reconcile('tokens', reservation.entryId, 85, 60_000);
+  assert.equal(limiter.consume('tokens', 100, 60_000, 16).allowed, false, 'reported usage is charged at completion');
+  assert.equal(limiter.consume('tokens', 100, 60_000, 15).allowed, true);
+
+  const noReportedUsage = limiter.consume('other', 100, 60_000, 80);
+  assert.notEqual(noReportedUsage.entryId, null);
+  clock.advanceMs(60_001);
+  assert.equal(
+    limiter.consume('other', 100, 60_000, 90).allowed,
+    true,
+    'without reported usage the old preflight estimate expires without inventing a new charge',
+  );
+});
+
 test('downstream closure detection covers aborted requests, destroyed sockets, and finished replies', () => {
   assert.equal(isDownstreamClosed({}, {}), false);
   assert.equal(isDownstreamClosed({ aborted: false, socket: { destroyed: false } }, { destroyed: false }), false);
