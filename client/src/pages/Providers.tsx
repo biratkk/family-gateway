@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from '../components/ui/select.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
-import { refreshConnectionSnapshot, refreshFailureMessage } from '../lib/connections.ts';
+import { refreshConnectionSnapshot, refreshFailureMessage, replaceConnection } from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
@@ -113,6 +113,7 @@ export function ProvidersPage() {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [actionNote, setActionNote] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [refreshingIds, setRefreshingIds] = React.useState<ReadonlySet<string>>(() => new Set());
 
   const [provider, setProvider] = React.useState<ProviderId>('openrouter');
   const [apiKey, setApiKey] = React.useState('');
@@ -167,18 +168,21 @@ export function ProvidersPage() {
   }
 
   async function refresh(connection: ConnectionView) {
-    setBusy(`refresh:${connection.id}`);
+    setRefreshingIds((current) => new Set(current).add(connection.id));
     setActionError(null);
     setActionNote(null);
     try {
       const updated = await refreshConnectionSnapshot(connection.id, session.csrfToken);
+      setConnections((current) => replaceConnection(current, updated));
       setActionNote(`Refreshed ${updated.label}. ${updated.usage.note}`);
-      await load();
     } catch (error) {
-      setActionError(refreshFailureMessage(connection.label, error));
-      await load();
+      setActionError(refreshFailureMessage(connection, error));
     } finally {
-      setBusy(null);
+      setRefreshingIds((current) => {
+        const next = new Set(current);
+        next.delete(connection.id);
+        return next;
+      });
     }
   }
 
@@ -206,7 +210,7 @@ export function ProvidersPage() {
     return <p className="loading-line">Loading provider capabilities…</p>;
   }
 
-  if (loadError) {
+  if (loadError && providers.length === 0) {
     return (
       <div className="pt-10">
         <Alert variant="destructive" role="alert">
@@ -236,6 +240,16 @@ export function ProvidersPage() {
         </p>
       </header>
 
+      {loadError ? (
+        <Alert variant="destructive" role="alert" className="mb-8">
+          {loadError}
+          <div className="btn-row mt-3">
+            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
       {actionError ? (
         <Alert variant="destructive" role="alert" className="mb-8">
           {actionError}
@@ -375,6 +389,7 @@ export function ProvidersPage() {
           <div className="ledger mt-6">
             {orderedConnections.map((connection) => {
               const active = connection.status === 'active';
+              const refreshing = refreshingIds.has(connection.id);
               return (
                 <article className="ledger-row" key={connection.id} aria-labelledby={`connection-${connection.id}`}>
                   <div className="flex flex-wrap items-center gap-3">
@@ -404,12 +419,12 @@ export function ProvidersPage() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={busy === `refresh:${connection.id}`}
-                            aria-busy={busy === `refresh:${connection.id}`}
+                            disabled={refreshing}
+                            aria-busy={refreshing}
                             onClick={() => void refresh(connection)}
                             aria-label={`Refresh ${connection.label}`}
                           >
-                            {busy === `refresh:${connection.id}` ? 'Refreshing…' : 'Refresh usage'}
+                            {refreshing ? 'Refreshing…' : 'Refresh usage'}
                           </Button>
                         ) : null}
                         <Button

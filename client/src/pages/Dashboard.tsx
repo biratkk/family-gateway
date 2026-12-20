@@ -7,7 +7,7 @@ import { Button } from '../components/ui/button.tsx';
 import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
-import { refreshConnectionSnapshot, refreshFailureMessage } from '../lib/connections.ts';
+import { refreshConnectionSnapshot, refreshFailureMessage, replaceConnection } from '../lib/connections.ts';
 import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, type BadgeStyle } from '../lib/ui.ts';
 import type {
@@ -80,6 +80,7 @@ export function DashboardPage() {
   const [groupName, setGroupName] = React.useState('');
   const [creatingGroup, setCreatingGroup] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [refreshingIds, setRefreshingIds] = React.useState<ReadonlySet<string>>(() => new Set());
 
   const load = React.useCallback(async () => {
     try {
@@ -179,18 +180,23 @@ export function DashboardPage() {
   }
 
   async function refreshConnection(connection: ConnectionView) {
-    setBusyId(`refresh:${connection.id}`);
+    setRefreshingIds((current) => new Set(current).add(connection.id));
     setActionError(null);
     setActionNote(null);
     try {
       const updated = await refreshConnectionSnapshot(connection.id, session.csrfToken);
+      setData((current) =>
+        current ? { ...current, connections: replaceConnection(current.connections, updated) } : current,
+      );
       setActionNote(`Refreshed ${updated.label}. ${updated.usage.note}`);
-      await load();
     } catch (error) {
-      setActionError(refreshFailureMessage(connection.label, error));
-      await load();
+      setActionError(refreshFailureMessage(connection, error));
     } finally {
-      setBusyId(null);
+      setRefreshingIds((current) => {
+        const next = new Set(current);
+        next.delete(connection.id);
+        return next;
+      });
     }
   }
 
@@ -198,7 +204,7 @@ export function DashboardPage() {
     return <p className="loading-line">Opening your ledger…</p>;
   }
 
-  if (loadError || !data) {
+  if (!data) {
     return (
       <div className="pt-10">
         <Alert variant="destructive" role="alert">
@@ -239,6 +245,16 @@ export function DashboardPage() {
         <Link to="/app/providers">See what each connection supports</Link>.
       </Alert>
 
+      {loadError ? (
+        <Alert variant="destructive" className="mt-6" role="alert">
+          {loadError}
+          <div className="btn-row mt-3">
+            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
       {actionError ? (
         <Alert variant="destructive" className="mt-6" role="alert">
           {actionError}
@@ -454,7 +470,7 @@ export function DashboardPage() {
           <div className="ledger mt-6">
             {activeConnections.map((connection) => {
               const usage = usageSummary(connection);
-              const refreshing = busyId === `refresh:${connection.id}`;
+              const refreshing = refreshingIds.has(connection.id);
               return (
                 <article
                   className="ledger-row"

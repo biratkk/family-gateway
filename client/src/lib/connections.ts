@@ -12,6 +12,13 @@ export async function refreshConnectionSnapshot(
   return result.connection;
 }
 
-export function refreshFailureMessage(connectionLabel: string, error: unknown): string {
-  return `Could not refresh ${connectionLabel}. The last verified snapshot was kept. ${errorMessage(error)}`;
+export function replaceConnection(connections: ConnectionView[], updated: ConnectionView): ConnectionView[] {
+  return connections.map((connection) => (connection.id === updated.id ? updated : connection));
+}
+
+export function refreshFailureMessage(connection: ConnectionView, error: unknown): string {
+  const kept = connection.usage.needsRefresh
+    ? 'This connection has no verified figures yet, so stored figures stay hidden.'
+    : 'The last verified snapshot was kept.';
+  return `Could not refresh ${connection.label}. ${kept} ${errorMessage(error)}`;
 }
