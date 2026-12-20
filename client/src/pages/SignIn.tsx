@@ -196,7 +196,9 @@ export function SignInPage() {
         ) : null}
 
         <p className="small muted mt-6">
-          <Link to="/">Back to overview</Link>
+          <Link className="back-link__link" to="/">
+            Back to overview
+          </Link>
         </p>
       </div>
     </div>
