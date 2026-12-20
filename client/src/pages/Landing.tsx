@@ -123,7 +123,7 @@ const HOUSE_RULES = [
   },
   {
     title: 'Decisions are recorded',
-    body: 'Every decline or cancellation records who decided and when.',
+    body: 'Every request you decline or cancel records who decided and when.',
   },
 ];
 

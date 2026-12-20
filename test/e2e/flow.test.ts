@@ -260,7 +260,7 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
     'Credentials stay private',
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
-    'Every decline or cancellation records who decided and when.',
+    'Every request you decline or cancel records who decided and when.',
     'Family Gateway never pools subscription logins.',
     'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off until verified.',
     'House rules',

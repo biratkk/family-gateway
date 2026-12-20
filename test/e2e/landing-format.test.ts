@@ -231,7 +231,7 @@ test('landing follows the centered editorial format without copying the referenc
     assert.equal(/[.!?]$/.test(rule.title), false, `${rule.title} heading has no trailing punctuation`);
   }
   const decisionRule = ruleData.find((rule) => rule.title === 'Decisions are recorded');
-  assert.match(decisionRule?.body ?? '', /^Every decline or cancellation records who decided and when\.$/, 'decision heading and copy align');
+  assert.match(decisionRule?.body ?? '', /^Every request you decline or cancel records who decided and when\.$/, 'decision heading and copy qualify user-initiated actions');
 
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
@@ -250,7 +250,7 @@ test('landing follows the centered editorial format without copying the referenc
     'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
     'Credentials stay private',
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
-    'Every decline or cancellation records who decided and when.',
+    'Every request you decline or cancel records who decided and when.',
   ]) {
     assert.ok(bodyText.includes(expected), `landing copy retains honest limitation: ${expected}`);
   }
