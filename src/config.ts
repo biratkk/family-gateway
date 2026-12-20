@@ -1,3 +1,5 @@
+import type { DatabaseConfig, DatabaseSslMode } from './db/app-db.ts';
+
 export type AppEnv = 'development' | 'test' | 'production';
 
 export interface OidcConfig {
@@ -37,7 +39,7 @@ export interface Config {
   env: AppEnv;
   port: number;
   host: string;
-  databasePath: string;
+  database: DatabaseConfig;
   appBaseUrl: string;
   sessionCookieName: string;
   sessionTtlHours: number;
@@ -137,10 +139,73 @@ function parseEncryptionKey(raw: string | undefined): Buffer {
   return key;
 }
 
+const DATABASE_SSL_MODES: readonly DatabaseSslMode[] = ['disable', 'require', 'verify-full'];
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function parseSslMode(env: NodeJS.ProcessEnv, url: URL, appEnv: AppEnv): DatabaseSslMode {
+  const explicit = env.DATABASE_SSL_MODE?.trim().toLowerCase();
+  if (explicit) {
+    if (!(DATABASE_SSL_MODES as readonly string[]).includes(explicit)) {
+      throw new ConfigError('DATABASE_SSL_MODE must be disable, require, or verify-full.');
+    }
+    const mode = explicit as DatabaseSslMode;
+    if (appEnv === 'production' && mode === 'disable' && !LOOPBACK_HOSTS.has(url.hostname)) {
+      throw new ConfigError('DATABASE_SSL_MODE=disable is not allowed for non-loopback PostgreSQL in production.');
+    }
+    return mode;
+  }
+  const fromUrl = url.searchParams.get('sslmode')?.trim().toLowerCase();
+  if (fromUrl) {
+    if (fromUrl === 'disable') return parseSslMode({ ...env, DATABASE_SSL_MODE: 'disable' }, url, appEnv);
+    if (fromUrl === 'verify-ca' || fromUrl === 'verify-full') return 'verify-full';
+    if (fromUrl === 'prefer' || fromUrl === 'allow' || fromUrl === 'require' || fromUrl === 'no-verify') return 'require';
+    throw new ConfigError('DATABASE_URL contains an unsupported sslmode value.');
+  }
+  return appEnv === 'production' ? 'require' : 'disable';
+}
+
+function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseConfig {
+  const rawUrl = env.DATABASE_URL?.trim();
+  if (!rawUrl) {
+    if (appEnv === 'production') {
+      throw new ConfigError(
+        'DATABASE_URL is required when NODE_ENV=production. Use PostgreSQL; local SQLite files are not a durable production database.',
+      );
+    }
+    return { driver: 'sqlite', path: env.DATABASE_PATH ?? './data/family-gateway.sqlite' };
+  }
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new ConfigError('DATABASE_URL must be a valid postgres:// or postgresql:// connection URL.');
+  }
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
+    throw new ConfigError('DATABASE_URL must use the postgres:// or postgresql:// scheme.');
+  }
+  if (!url.hostname || !url.pathname || url.pathname === '/') {
+    throw new ConfigError('DATABASE_URL must include a host and database name.');
+  }
+  return {
+    driver: 'postgres',
+    url: rawUrl,
+    sslMode: parseSslMode(env, url, appEnv),
+    poolMax: parsePositiveInt('DATABASE_POOL_MAX', env.DATABASE_POOL_MAX, 10),
+    connectionTimeoutMs: parsePositiveInt('DATABASE_CONNECT_TIMEOUT_MS', env.DATABASE_CONNECT_TIMEOUT_MS, 10_000),
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const appEnv = (env.NODE_ENV ?? 'development') as AppEnv;
   if (!['development', 'test', 'production'].includes(appEnv)) {
     throw new ConfigError(`NODE_ENV must be development, test, or production (got "${appEnv}").`);
+  }
+  const database = parseDatabaseConfig(env, appEnv);
+  const opencodePilot = parseOpenCodePilotConfig(env);
+  if (opencodePilot.enabled && database.driver === 'postgres') {
+    throw new ConfigError(
+      'OPENCODE_PILOT_ENABLED is not supported with PostgreSQL. The pilot fails closed on PostgreSQL; leave OPENCODE_PILOT_ENABLED=false.',
+    );
   }
   const port = parsePositiveInt('PORT', env.PORT, 3000);
   const appBaseUrl = (env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
@@ -188,7 +253,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     env: appEnv,
     port,
     host: env.HOST ?? '127.0.0.1',
-    databasePath: env.DATABASE_PATH ?? './data/family-gateway.sqlite',
+    database,
     appBaseUrl,
     sessionCookieName: 'fg_session',
     sessionTtlHours: parsePositiveInt('SESSION_TTL_HOURS', env.SESSION_TTL_HOURS, 24 * 14),
@@ -222,7 +287,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       aiCallsPerMinute: parsePositiveInt('RATE_LIMIT_AI_CALLS_PER_MINUTE', env.RATE_LIMIT_AI_CALLS_PER_MINUTE, 60),
       aiTokensPerMinute: parsePositiveInt('RATE_LIMIT_AI_TOKENS_PER_MINUTE', env.RATE_LIMIT_AI_TOKENS_PER_MINUTE, 500_000),
     },
-    opencodePilot: parseOpenCodePilotConfig(env),
+    opencodePilot,
     trustProxy: parseBool(env.TRUST_PROXY, false),
     maxBodyBytes,
     clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',

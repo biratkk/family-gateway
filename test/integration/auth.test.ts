@@ -83,10 +83,10 @@ test('first sign-in creates one account and later sign-ins return to the same ac
   assert.equal(secondSession.user!.id, firstId, 'same Google subject maps to the same Family Gateway account');
   assert.equal(secondSession.user!.email, 'grace.hopper@example.test');
 
-  const count = harness.db.prepare("SELECT COUNT(*) AS n FROM users WHERE oidc_subject = 'google-sub-grace'").get() as {
-    n: number;
-  };
-  assert.equal(count.n, 1);
+  const count = await harness.db.get<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM users WHERE oidc_subject = 'google-sub-grace'",
+  );
+  assert.equal(count?.n, 1);
 
   provider.user = { sub: 'google-sub-other', email: 'other@example.test', email_verified: true, name: 'Other Person' };
   const third = new BrowserSession(harness.app);
@@ -225,8 +225,8 @@ test('Google authorization start and callback routes are rate limited per client
     assert.equal(blockedStart.statusCode, 429);
     assert.equal((blockedStart.json() as { error: { code: string } }).error.code, 'rate_limited');
     assert.equal(blockedStart.headers['retry-after'], '60');
-    const stateCount = limited.db.prepare('SELECT COUNT(*) AS n FROM oidc_states').get() as { n: number };
-    assert.equal(stateCount.n, 2, 'rate-limited authorization starts create no OIDC state rows');
+    const stateCount = await limited.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM oidc_states');
+    assert.equal(stateCount?.n, 2, 'rate-limited authorization starts create no OIDC state rows');
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const callback = await limited.app.inject({ method: 'GET', url: '/auth/callback' });
@@ -248,6 +248,7 @@ test('Google authorization start and callback routes are rate limited per client
 test('production requires https for configured and discovered OIDC endpoints', async () => {
   const base = {
     NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://test:test@db.example.test/family_gateway',
     APP_BASE_URL: 'https://gateway.example',
     OIDC_CLIENT_ID: 'client-id',
     OIDC_CLIENT_SECRET: 'client-secret',
@@ -335,6 +336,7 @@ test('production OIDC discovery and token requests reject redirects', async () =
 
   const redirectingDiscovery = makeTestConfig({
     NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://test:test@db.example.test/family_gateway',
     APP_BASE_URL: 'https://gateway.example',
     OIDC_CLIENT_ID: 'client-id',
     OIDC_CLIENT_SECRET: 'client-secret',
@@ -349,6 +351,7 @@ test('production OIDC discovery and token requests reject redirects', async () =
   seen.length = 0;
   const production = makeTestConfig({
     NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://test:test@db.example.test/family_gateway',
     APP_BASE_URL: 'https://gateway.example',
     OIDC_CLIENT_ID: 'client-id',
     OIDC_CLIENT_SECRET: 'client-secret',
@@ -409,7 +412,11 @@ test('blank optional OIDC settings fall back to the defaults', () => {
 });
 
 test('production requires valid https provider base URLs', () => {
-  const base = { NODE_ENV: 'production', APP_BASE_URL: 'https://gateway.example' };
+  const base = {
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://test:test@db.example.test/family_gateway',
+    APP_BASE_URL: 'https://gateway.example',
+  };
   const targets = [
     ['OPENROUTER_BASE_URL', 'openrouterBaseUrl'],
     ['ANTHROPIC_BASE_URL', 'anthropicBaseUrl'],

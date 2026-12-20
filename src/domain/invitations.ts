@@ -1,4 +1,5 @@
-import { inImmediateTransaction, type Db } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
+import { rowOrder } from '../db/app-db.ts';
 import { newId, randomToken, sha256Hex } from '../lib/crypto.ts';
 import { conflict, forbidden, notFound } from '../lib/errors.ts';
 import { addDays, type Clock } from '../lib/time.ts';
@@ -53,42 +54,41 @@ function statusOf(row: Pick<InvitationRow, 'accepted_at' | 'revoked_at' | 'expir
   return 'pending';
 }
 
-export function createInvitation(
+export async function createInvitation(
   db: Db,
   groupId: string,
   actorId: string,
   rawEmail: unknown,
   clock: Clock,
-): CreatedInvitation {
+): Promise<CreatedInvitation> {
   const email = normalizeEmail(rawEmail);
   const token = randomToken(32);
   const now = clock.now();
   const nowIso = now.toISOString();
   const expiresAt = addDays(now, INVITATION_TTL_DAYS).toISOString();
-  return inImmediateTransaction(db, () => {
-    requireOwner(db, groupId, actorId);
-    const existingMember = db
-      .prepare(
-        `SELECT 1 AS ok FROM memberships m JOIN users u ON u.id = m.user_id
-         WHERE m.group_id = ? AND lower(u.email) = ?`,
-      )
-      .get(groupId, email);
+  return db.transaction(async (tx) => {
+    await requireOwner(tx, groupId, actorId);
+    const existingMember = await tx.get(
+      `SELECT 1 AS ok FROM memberships m JOIN users u ON u.id = m.user_id
+       WHERE m.group_id = ? AND lower(u.email) = ?`,
+      [groupId, email],
+    );
     if (existingMember) throw conflict('already_member', 'That person is already a member of this group.');
-    const existingInvite = db
-      .prepare(
-        `SELECT id FROM invitations
-         WHERE group_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
-      )
-      .get(groupId, email, nowIso);
+    const existingInvite = await tx.get(
+      `SELECT id FROM invitations
+       WHERE group_id = ? AND email = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
+      [groupId, email, nowIso],
+    );
     if (existingInvite) {
       throw conflict('invitation_exists', 'An active invitation already exists for that email address. Revoke it first.');
     }
     const id = newId('inv');
-    db.prepare(
+    await tx.run(
       `INSERT INTO invitations (id, group_id, email, token_hash, created_by, created_at, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, groupId, email, sha256Hex(token), actorId, nowIso, expiresAt);
-    recordAudit(db, {
+      [id, groupId, email, sha256Hex(token), actorId, nowIso, expiresAt],
+    );
+    await recordAudit(tx, {
       groupId,
       actorId,
       action: 'invitation.created',
@@ -111,15 +111,19 @@ export function createInvitation(
   });
 }
 
-export function listInvitations(db: Db, groupId: string, actorId: string, clock: Clock): InvitationSummary[] {
-  requireOwner(db, groupId, actorId);
+export async function listInvitations(
+  db: Db,
+  groupId: string,
+  actorId: string,
+  clock: Clock,
+): Promise<InvitationSummary[]> {
+  await requireOwner(db, groupId, actorId);
   const now = clock.now();
-  const rows = db
-    .prepare(
-      `SELECT id, group_id, email, created_by, created_at, expires_at, revoked_at, accepted_at
-       FROM invitations WHERE group_id = ? ORDER BY created_at DESC, rowid DESC`,
-    )
-    .all(groupId) as unknown as InvitationRow[];
+  const rows = await db.all<InvitationRow>(
+    `SELECT id, group_id, email, created_by, created_at, expires_at, revoked_at, accepted_at
+     FROM invitations WHERE group_id = ? ORDER BY created_at DESC, ${rowOrder(db, 'invitations')} DESC`,
+    [groupId],
+  );
   return rows.map((row) => ({
     id: row.id,
     email: row.email,
@@ -131,30 +135,29 @@ export function listInvitations(db: Db, groupId: string, actorId: string, clock:
   }));
 }
 
-export function revokeInvitation(
+export async function revokeInvitation(
   db: Db,
   groupId: string,
   invitationId: string,
   actorId: string,
   clock: Clock,
-): InvitationSummary {
+): Promise<InvitationSummary> {
   const now = clock.now();
   const nowIso = now.toISOString();
-  return inImmediateTransaction(db, () => {
-    requireOwner(db, groupId, actorId);
-    const row = db
-      .prepare(
-        `SELECT id, group_id, email, created_by, created_at, expires_at, revoked_at, accepted_at
-         FROM invitations WHERE id = ? AND group_id = ?`,
-      )
-      .get(invitationId, groupId) as InvitationRow | undefined;
+  return db.transaction(async (tx) => {
+    await requireOwner(tx, groupId, actorId);
+    const row = await tx.get<InvitationRow>(
+      `SELECT id, group_id, email, created_by, created_at, expires_at, revoked_at, accepted_at
+       FROM invitations WHERE id = ? AND group_id = ?`,
+      [invitationId, groupId],
+    );
     if (!row) throw notFound('That invitation does not exist.');
     const status = statusOf(row, now);
     if (status === 'accepted') throw conflict('invitation_accepted', 'This invitation was already accepted.');
     if (status === 'revoked') throw conflict('invitation_revoked', 'This invitation was already revoked.');
     if (status === 'expired') throw conflict('invitation_expired', 'This invitation has already expired.');
-    db.prepare('UPDATE invitations SET revoked_at = ? WHERE id = ?').run(nowIso, row.id);
-    recordAudit(db, {
+    await tx.run('UPDATE invitations SET revoked_at = ? WHERE id = ?', [nowIso, row.id]);
+    await recordAudit(tx, {
       groupId,
       actorId,
       action: 'invitation.revoked',
@@ -175,28 +178,29 @@ export function revokeInvitation(
   });
 }
 
-export function findInvitationByToken(db: Db, token: string, clock: Clock): PublicInvitation | null {
+export async function findInvitationByToken(
+  db: Db,
+  token: string,
+  clock: Clock,
+): Promise<PublicInvitation | null> {
   if (token.length < 16 || token.length > 200) return null;
-  const row = db
-    .prepare(
-      `SELECT i.email, i.created_at, i.expires_at, i.revoked_at, i.accepted_at,
-              g.name AS group_name, u.name AS inviter_name
-       FROM invitations i
-       JOIN groups g ON g.id = i.group_id
-       JOIN users u ON u.id = i.created_by
-       WHERE i.token_hash = ?`,
-    )
-    .get(sha256Hex(token)) as
-    | {
-        email: string;
-        created_at: string;
-        expires_at: string;
-        revoked_at: string | null;
-        accepted_at: string | null;
-        group_name: string;
-        inviter_name: string;
-      }
-    | undefined;
+  const row = await db.get<{
+    email: string;
+    created_at: string;
+    expires_at: string;
+    revoked_at: string | null;
+    accepted_at: string | null;
+    group_name: string;
+    inviter_name: string;
+  }>(
+    `SELECT i.email, i.created_at, i.expires_at, i.revoked_at, i.accepted_at,
+            g.name AS group_name, u.name AS inviter_name
+     FROM invitations i
+     JOIN groups g ON g.id = i.group_id
+     JOIN users u ON u.id = i.created_by
+     WHERE i.token_hash = ?`,
+    [sha256Hex(token)],
+  );
   if (!row) return null;
   return {
     groupName: row.group_name,
@@ -211,26 +215,23 @@ export function findInvitationByToken(db: Db, token: string, clock: Clock): Publ
   };
 }
 
-export function acceptInvitation(
+export async function acceptInvitation(
   db: Db,
   token: string,
   user: { id: string; email: string; name: string },
   clock: Clock,
-): { groupId: string; groupName: string } {
+): Promise<{ groupId: string; groupName: string }> {
   const now = clock.now();
   const nowIso = now.toISOString();
-  return inImmediateTransaction(db, () => {
+  return db.transaction(async (tx) => {
     if (token.length < 16 || token.length > 200) throw notFound('This invitation link is not valid.');
-    const row = db
-      .prepare(
-        `SELECT i.id, i.group_id, i.email, i.created_by, i.created_at, i.expires_at, i.revoked_at, i.accepted_at,
-                g.name AS group_name, g.owner_id
-         FROM invitations i JOIN groups g ON g.id = i.group_id
-         WHERE i.token_hash = ?`,
-      )
-      .get(sha256Hex(token)) as
-      | (InvitationRow & { group_name: string; owner_id: string })
-      | undefined;
+    const row = await tx.get<InvitationRow & { group_name: string; owner_id: string }>(
+      `SELECT i.id, i.group_id, i.email, i.created_by, i.created_at, i.expires_at, i.revoked_at, i.accepted_at,
+              g.name AS group_name, g.owner_id
+       FROM invitations i JOIN groups g ON g.id = i.group_id
+       WHERE i.token_hash = ?`,
+      [sha256Hex(token)],
+    );
     if (!row) throw notFound('This invitation link is not valid.');
     const status = statusOf(row, now);
     if (status === 'accepted') throw conflict('invitation_used', 'This invitation was already accepted.');
@@ -243,15 +244,22 @@ export function acceptInvitation(
         'This invitation was sent to a different email address. Sign in with the invited account to accept it.',
       );
     }
-    const already = db.prepare('SELECT 1 AS ok FROM memberships WHERE group_id = ? AND user_id = ?').get(row.group_id, user.id);
+    const already = await tx.get('SELECT 1 AS ok FROM memberships WHERE group_id = ? AND user_id = ?', [
+      row.group_id,
+      user.id,
+    ]);
     if (already) throw conflict('already_member', 'You are already a member of this group.');
-    db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(
+    await tx.run("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", [
       row.group_id,
       user.id,
       nowIso,
+    ]);
+    const accepted = await tx.run(
+      'UPDATE invitations SET accepted_at = ?, accepted_by = ? WHERE id = ? AND accepted_at IS NULL AND revoked_at IS NULL',
+      [nowIso, user.id, row.id],
     );
-    db.prepare('UPDATE invitations SET accepted_at = ?, accepted_by = ? WHERE id = ?').run(nowIso, user.id, row.id);
-    recordAudit(db, {
+    if (accepted.changes !== 1) throw conflict('invitation_used', 'This invitation was already accepted.');
+    await recordAudit(tx, {
       groupId: row.group_id,
       actorId: user.id,
       action: 'invitation.accepted',
@@ -259,7 +267,7 @@ export function acceptInvitation(
       subjectId: row.id,
       at: nowIso,
     });
-    recordAudit(db, {
+    await recordAudit(tx, {
       groupId: row.group_id,
       actorId: user.id,
       action: 'member.joined',
@@ -268,7 +276,7 @@ export function acceptInvitation(
       metadata: { name: user.name },
       at: nowIso,
     });
-    notify(db, {
+    await notify(tx, {
       userId: row.owner_id,
       kind: 'group.member_joined',
       title: `${user.name} joined ${row.group_name}`,
@@ -276,7 +284,7 @@ export function acceptInvitation(
       link: `/app/groups/${row.group_id}`,
       at: nowIso,
     });
-    notify(db, {
+    await notify(tx, {
       userId: user.id,
       kind: 'group.joined',
       title: `You joined ${row.group_name}`,

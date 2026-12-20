@@ -1,6 +1,7 @@
 import type { Config, OpenCodePilotTierAlias } from '../config.ts';
 import type { AppContext } from '../context.ts';
-import { inImmediateTransaction, type Db } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
+import { rowOrder } from '../db/app-db.ts';
 import { decryptSecret, newId, randomToken, sha256Hex } from '../lib/crypto.ts';
 import { AppError, badRequest, conflict, notFound, unauthorized } from '../lib/errors.ts';
 import { requireTrimmedString } from '../lib/validate.ts';
@@ -104,9 +105,9 @@ const CREDENTIAL_SELECT = `
   LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
 `;
 
-export function opencodePilotInfo(config: Config): OpenCodePilotInfo {
+export function opencodePilotInfo(config: Config, db?: Db): OpenCodePilotInfo {
   return {
-    enabled: config.opencodePilot.enabled,
+    enabled: config.opencodePilot.enabled && db?.dialect !== 'postgres',
     experimental: true,
     tierAlias: config.opencodePilot.tierAlias,
     modelSlug: config.opencodePilot.modelSlug,
@@ -118,7 +119,14 @@ export function opencodePilotInfo(config: Config): OpenCodePilotInfo {
   };
 }
 
-export function requireOpenCodePilotEnabled(config: Config): void {
+export function requireOpenCodePilotEnabled(config: Config, db?: Db): void {
+  if (db?.dialect === 'postgres') {
+    throw new AppError(
+      403,
+      'opencode_pilot_disabled',
+      'The experimental OpenCode pilot is disabled and fails closed on PostgreSQL deployments.',
+    );
+  }
   if (!config.opencodePilot.enabled) {
     throw new AppError(
       403,
@@ -135,9 +143,10 @@ function connectionStatusOf(row: CredentialRow): OpenCodeCredentialView['connect
   return 'missing';
 }
 
-function credentialUsable(row: CredentialRow, config: Config): boolean {
+function credentialUsable(row: CredentialRow, config: Config, db?: Db): boolean {
   const pilot = config.opencodePilot;
   return (
+    db?.dialect !== 'postgres' &&
     pilot.enabled &&
     row.revoked_at === null &&
     row.tool === 'opencode' &&
@@ -149,7 +158,7 @@ function credentialUsable(row: CredentialRow, config: Config): boolean {
   );
 }
 
-function toView(row: CredentialRow, config: Config): OpenCodeCredentialView {
+function toView(row: CredentialRow, config: Config, db?: Db): OpenCodeCredentialView {
   return {
     id: row.id,
     tool: 'opencode',
@@ -161,36 +170,36 @@ function toView(row: CredentialRow, config: Config): OpenCodeCredentialView {
     modelSlug: row.model_slug,
     tierAlias: row.tier_alias,
     status: row.revoked_at ? 'revoked' : 'active',
-    usable: credentialUsable(row, config),
+    usable: credentialUsable(row, config, db),
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     revokedAt: row.revoked_at,
   };
 }
 
-function getOwnedCredentialRow(db: Db, userId: string, credentialId: string): CredentialRow {
-  const row = db
-    .prepare(`${CREDENTIAL_SELECT} WHERE gc.id = ? AND gc.user_id = ? AND gc.tool = 'opencode'`)
-    .get(credentialId, userId) as CredentialRow | undefined;
+async function getOwnedCredentialRow(db: Db, userId: string, credentialId: string): Promise<CredentialRow> {
+  const row = await db.get<CredentialRow>(
+    `${CREDENTIAL_SELECT} WHERE gc.id = ? AND gc.user_id = ? AND gc.tool = 'opencode'`,
+    [credentialId, userId],
+  );
   if (!row) throw notFound('That OpenCode credential does not exist.');
   return row;
 }
 
-export function listOpenCodeCredentials(ctx: AppContext, userId: string): OpenCodeCredentialView[] {
-  const rows = ctx.db
-    .prepare(
-      `${CREDENTIAL_SELECT} WHERE gc.user_id = ? AND gc.tool = 'opencode' ORDER BY gc.created_at DESC, gc.rowid DESC`,
-    )
-    .all(userId) as unknown as CredentialRow[];
-  return rows.map((row) => toView(row, ctx.config));
+export async function listOpenCodeCredentials(ctx: AppContext, userId: string): Promise<OpenCodeCredentialView[]> {
+  const rows = await ctx.db.all<CredentialRow>(
+    `${CREDENTIAL_SELECT} WHERE gc.user_id = ? AND gc.tool = 'opencode' ORDER BY gc.created_at DESC, ${rowOrder(ctx.db, 'gc')} DESC`,
+    [userId],
+  );
+  return rows.map((row) => toView(row, ctx.config, ctx.db));
 }
 
-export function issueOpenCodeCredential(
+export async function issueOpenCodeCredential(
   ctx: AppContext,
   userId: string,
   input: { connectionId?: unknown; name?: unknown },
-): IssuedOpenCodeCredential {
-  requireOpenCodePilotEnabled(ctx.config);
+): Promise<IssuedOpenCodeCredential> {
+  requireOpenCodePilotEnabled(ctx.config, ctx.db);
   const connectionId = requireTrimmedString(input.connectionId, 'OpenRouter connection', 1, 120);
   const name =
     input.name === undefined || input.name === null || input.name === ''
@@ -201,22 +210,19 @@ export function issueOpenCodeCredential(
   const token = `${OPENCODE_TOKEN_PREFIX}${randomToken(32)}`;
   const credentialId = newId('cred');
 
-  const created = inImmediateTransaction(ctx.db, () => {
-    const connection = ctx.db
-      .prepare(
-        `SELECT id, user_id, provider, label, status, credential_ciphertext
-         FROM provider_connections WHERE id = ? AND user_id = ?`,
-      )
-      .get(connectionId, userId) as
-      | {
-          id: string;
-          user_id: string;
-          provider: string;
-          label: string;
-          status: 'active' | 'revoked';
-          credential_ciphertext: string;
-        }
-      | undefined;
+  const created = await ctx.db.transaction(async (tx) => {
+    const connection = await tx.get<{
+      id: string;
+      user_id: string;
+      provider: string;
+      label: string;
+      status: 'active' | 'revoked';
+      credential_ciphertext: string;
+    }>(
+      `SELECT id, user_id, provider, label, status, credential_ciphertext
+       FROM provider_connections WHERE id = ? AND user_id = ?`,
+      [connectionId, userId],
+    );
     if (!connection) throw notFound('That provider connection does not exist.');
     if (connection.provider !== 'openrouter') {
       throw badRequest(
@@ -230,13 +236,11 @@ export function issueOpenCodeCredential(
         'That OpenRouter connection is disconnected. Reconnect it before issuing an OpenCode credential.',
       );
     }
-    ctx.db
-      .prepare(
-        `INSERT INTO gateway_credentials (
-          id, user_id, tool, name, token_hash, token_prefix, connection_id, model_slug, tier_alias, created_at
-        ) VALUES (?, ?, 'opencode', ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    await tx.run(
+      `INSERT INTO gateway_credentials (
+        id, user_id, tool, name, token_hash, token_prefix, connection_id, model_slug, tier_alias, created_at
+      ) VALUES (?, ?, 'opencode', ?, ?, ?, ?, ?, ?, ?)`,
+      [
         credentialId,
         userId,
         name,
@@ -246,8 +250,9 @@ export function issueOpenCodeCredential(
         pilot.modelSlug,
         pilot.tierAlias,
         now,
-      );
-    recordAudit(ctx.db, {
+      ],
+    );
+    await recordAudit(tx, {
       actorId: userId,
       action: 'opencode.credential_issued',
       subjectType: 'gateway_credential',
@@ -255,7 +260,7 @@ export function issueOpenCodeCredential(
       metadata: { connectionId: connection.id, tierAlias: pilot.tierAlias, modelSlug: pilot.modelSlug },
       at: now,
     });
-    return toView(getOwnedCredentialRow(ctx.db, userId, credentialId), ctx.config);
+    return toView(await getOwnedCredentialRow(tx, userId, credentialId), ctx.config, tx);
   });
 
   return {
@@ -271,19 +276,21 @@ export function issueOpenCodeCredential(
   };
 }
 
-export function revokeOpenCodeCredential(
+export async function revokeOpenCodeCredential(
   ctx: AppContext,
   userId: string,
   credentialId: string,
-): OpenCodeCredentialView {
+): Promise<OpenCodeCredentialView> {
   const now = ctx.clock.now().toISOString();
-  const view = inImmediateTransaction(ctx.db, () => {
-    const row = getOwnedCredentialRow(ctx.db, userId, credentialId);
+  const view = await ctx.db.transaction(async (tx) => {
+    const row = await getOwnedCredentialRow(tx, userId, credentialId);
     if (!row.revoked_at) {
-      ctx.db
-        .prepare("UPDATE gateway_credentials SET revoked_at = ? WHERE id = ? AND user_id = ? AND tool = 'opencode'")
-        .run(now, row.id, userId);
-      recordAudit(ctx.db, {
+      await tx.run("UPDATE gateway_credentials SET revoked_at = ? WHERE id = ? AND user_id = ? AND tool = 'opencode'", [
+        now,
+        row.id,
+        userId,
+      ]);
+      await recordAudit(tx, {
         actorId: userId,
         action: 'opencode.credential_revoked',
         subjectType: 'gateway_credential',
@@ -292,7 +299,7 @@ export function revokeOpenCodeCredential(
         at: now,
       });
     }
-    return toView(getOwnedCredentialRow(ctx.db, userId, row.id), ctx.config);
+    return toView(await getOwnedCredentialRow(tx, userId, row.id), ctx.config, tx);
   });
   cancelOpenCodeCallsForCredential(ctx.db, credentialId, 'credential_revoked');
   return view;
@@ -358,28 +365,31 @@ function providerKeyForAuthRow(ctx: AppContext, row: CredentialAuthRow): string 
   return providerApiKey;
 }
 
-export function authenticateOpenCodeCredential(ctx: AppContext, authorization: string | undefined): OpenCodeCaller {
-  requireOpenCodePilotEnabled(ctx.config);
+export async function authenticateOpenCodeCredential(
+  ctx: AppContext,
+  authorization: string | undefined,
+): Promise<OpenCodeCaller> {
+  requireOpenCodePilotEnabled(ctx.config, ctx.db);
   const token = parseBearerToken(authorization);
-  const row = ctx.db
-    .prepare(
-      `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
-              gc.created_at, gc.last_used_at, gc.revoked_at,
-              pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
-              pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
-       FROM gateway_credentials gc
-       LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
-       WHERE gc.token_hash = ?`,
-    )
-    .get(sha256Hex(token)) as CredentialAuthRow | undefined;
+  const row = await ctx.db.get<CredentialAuthRow>(
+    `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
+            gc.created_at, gc.last_used_at, gc.revoked_at,
+            pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
+            pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
+     FROM gateway_credentials gc
+     LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
+     WHERE gc.token_hash = ?`,
+    [sha256Hex(token)],
+  );
   if (!row || row.tool !== 'opencode' || !row.connection_id) {
     throw new AppError(401, 'invalid_gateway_credential', 'That gateway credential is not valid or was revoked.');
   }
   const providerApiKey = providerKeyForAuthRow(ctx, row);
   const now = ctx.clock.now().toISOString();
-  ctx.db
-    .prepare("UPDATE gateway_credentials SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL")
-    .run(now, row.id);
+  await ctx.db.run("UPDATE gateway_credentials SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL", [
+    now,
+    row.id,
+  ]);
   return {
     credentialId: row.id,
     userId: row.user_id,
@@ -390,19 +400,18 @@ export function authenticateOpenCodeCredential(ctx: AppContext, authorization: s
   };
 }
 
-export function assertOpenCodeCallerStillActive(ctx: AppContext, caller: OpenCodeCaller): string {
-  requireOpenCodePilotEnabled(ctx.config);
-  const row = ctx.db
-    .prepare(
-      `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
-              gc.created_at, gc.last_used_at, gc.revoked_at,
-              pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
-              pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
-       FROM gateway_credentials gc
-       LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
-       WHERE gc.id = ?`,
-    )
-    .get(caller.credentialId) as CredentialAuthRow | undefined;
+export async function assertOpenCodeCallerStillActive(ctx: AppContext, caller: OpenCodeCaller): Promise<string> {
+  requireOpenCodePilotEnabled(ctx.config, ctx.db);
+  const row = await ctx.db.get<CredentialAuthRow>(
+    `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
+            gc.created_at, gc.last_used_at, gc.revoked_at,
+            pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
+            pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
+     FROM gateway_credentials gc
+     LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
+     WHERE gc.id = ?`,
+    [caller.credentialId],
+  );
   if (
     !row ||
     row.tool !== 'opencode' ||

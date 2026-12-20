@@ -1,9 +1,11 @@
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
 import { buildApp } from '../../src/app.ts';
 import { OidcClient } from '../../src/auth/oidc.ts';
 import { loadConfig, type Config } from '../../src/config.ts';
 import type { AppContext } from '../../src/context.ts';
-import { openDatabase, type Db } from '../../src/db/index.ts';
+import { openAppDatabase, type Db } from '../../src/db/open-database.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
 import { ManualClock } from '../../src/lib/time.ts';
 import type { MockOidcProvider } from './mock-oidc.ts';
@@ -28,10 +30,18 @@ export function makeTestConfig(env: Record<string, string | undefined> = {}): Co
   });
 }
 
+export type TestBackend = 'sqlite' | 'postgres';
+
+function selectedBackend(explicit?: TestBackend): TestBackend {
+  if (explicit) return explicit;
+  return process.env.TEST_DATABASE_URL ? 'postgres' : 'sqlite';
+}
+
 export async function createHarness(options: {
   oidc?: MockOidcProvider;
   clock?: ManualClock;
   env?: Record<string, string | undefined>;
+  backend?: TestBackend;
 } = {}): Promise<TestHarness> {
   const env: Record<string, string | undefined> = { ...(options.env ?? {}) };
   if (options.oidc) {
@@ -41,8 +51,18 @@ export async function createHarness(options: {
     env.OIDC_DISCOVERY_URL = `${options.oidc.issuer}/.well-known/openid-configuration`;
     env.OIDC_REDIRECT_URI = 'http://localhost:3000/auth/callback';
   }
+  const backend = selectedBackend(options.backend);
+  let schema: string | undefined;
+  if (backend === 'postgres') {
+    const databaseUrl = process.env.TEST_DATABASE_URL;
+    if (!databaseUrl) throw new Error('TEST_DATABASE_URL is required for the PostgreSQL test backend.');
+    schema = `fg_test_${randomBytes(6).toString('hex')}`;
+    env.DATABASE_URL = databaseUrl;
+    env.DATABASE_SSL_MODE = process.env.TEST_DATABASE_SSL_MODE ?? 'disable';
+    delete env.DATABASE_PATH;
+  }
   const config = makeTestConfig(env);
-  const db = openDatabase(':memory:');
+  const db = await openAppDatabase(config.database, { schema });
   const clock = options.clock ?? new ManualClock('2026-12-16T12:00:00Z');
   const ctx: AppContext = {
     config,
@@ -60,7 +80,19 @@ export async function createHarness(options: {
     db,
     close: async () => {
       await app.close();
-      db.close();
+      await db.close();
+      if (schema && process.env.TEST_DATABASE_URL) {
+        const client = new pg.Client({
+          connectionString: process.env.TEST_DATABASE_URL,
+          ssl: false,
+        });
+        await client.connect();
+        try {
+          await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        } finally {
+          await client.end();
+        }
+      }
     },
   };
 }

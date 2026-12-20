@@ -47,6 +47,36 @@ function safeErrorName(error: unknown): string {
   return 'unknown';
 }
 
+interface StateRow {
+  code_verifier: string;
+  nonce: string;
+  return_to: string;
+  expires_at: string;
+}
+
+async function consumeOidcState(ctx: AppContext, stateHash: string): Promise<StateRow | null> {
+  return ctx.db.transaction(async (tx) => {
+    const row = await tx.get<StateRow>(
+      'SELECT code_verifier, nonce, return_to, expires_at FROM oidc_states WHERE state_hash = ?',
+      [stateHash],
+    );
+    await tx.run('DELETE FROM oidc_states WHERE state_hash = ?', [stateHash]);
+    if (!row || Date.parse(row.expires_at) <= ctx.clock.now().getTime()) return null;
+    return row;
+  });
+}
+
+async function replaceSession(
+  ctx: AppContext,
+  userId: string,
+  previousToken: string | undefined,
+): Promise<{ token: string }> {
+  return ctx.db.transaction(async (tx) => {
+    await destroySession(tx, previousToken);
+    return createSession(tx, userId, ctx.clock, ctx.config.sessionTtlHours);
+  });
+}
+
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/auth/google', async (request, reply) => {
     enforceRateLimit(ctx, `google-auth:${request.ip}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
@@ -62,19 +92,20 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         nonce: state.nonce,
         codeVerifier: state.codeVerifier,
       });
-      ctx.db.prepare('DELETE FROM oidc_states WHERE expires_at <= ?').run(now.toISOString());
-      ctx.db
-        .prepare(
+      await ctx.db.transaction(async (tx) => {
+        await tx.run('DELETE FROM oidc_states WHERE expires_at <= ?', [now.toISOString()]);
+        await tx.run(
           'INSERT INTO oidc_states (state_hash, code_verifier, nonce, return_to, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-        )
-        .run(
-          sha256Hex(state.state),
-          state.codeVerifier,
-          state.nonce,
-          returnTo,
-          now.toISOString(),
-          new Date(now.getTime() + OIDC_STATE_TTL_MS).toISOString(),
+          [
+            sha256Hex(state.state),
+            state.codeVerifier,
+            state.nonce,
+            returnTo,
+            now.toISOString(),
+            new Date(now.getTime() + OIDC_STATE_TTL_MS).toISOString(),
+          ],
         );
+      });
       reply.setCookie(OIDC_STATE_COOKIE, state.state, {
         httpOnly: true,
         sameSite: 'lax',
@@ -102,23 +133,15 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     }
     if (!safeEqual(query.state, stateCookie)) return redirectToSignIn(reply, 'state');
 
-    const stateHash = sha256Hex(query.state);
-    type StateRow = { code_verifier: string; nonce: string; return_to: string; expires_at: string };
-    const storedState = ctx.db
-      .prepare('SELECT code_verifier, nonce, return_to, expires_at FROM oidc_states WHERE state_hash = ?')
-      .get(stateHash) as StateRow | undefined;
-    ctx.db.prepare('DELETE FROM oidc_states WHERE state_hash = ?').run(stateHash);
-    if (!storedState || Date.parse(storedState.expires_at) <= ctx.clock.now().getTime()) {
-      return redirectToSignIn(reply, 'state');
-    }
+    const storedState = await consumeOidcState(ctx, sha256Hex(query.state));
+    if (!storedState) return redirectToSignIn(reply, 'state');
 
     try {
       const idToken = await oidc.exchangeCode({ code: query.code, codeVerifier: storedState.code_verifier });
       const identity: OidcIdentity = await oidc.verifyIdToken(idToken, storedState.nonce);
-      const user = upsertOidcUser(ctx.db, identity, ctx.clock);
+      const user = await upsertOidcUser(ctx.db, identity, ctx.clock);
       const previousToken = request.cookies[ctx.config.sessionCookieName];
-      destroySession(ctx.db, previousToken);
-      const created = createSession(ctx.db, user.id, ctx.clock, ctx.config.sessionTtlHours);
+      const created = await replaceSession(ctx, user.id, previousToken);
       setSessionCookie(reply, ctx, created.token);
       return reply.redirect(sanitizeReturnTo(storedState.return_to));
     } catch (error) {
@@ -141,25 +164,24 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (rawName.length > 80) throw new AppError(400, 'invalid_name', 'Keep the display name under 80 characters.');
     const name = rawName.length > 0 ? rawName : email.split('@')[0]!;
     const identity: OidcIdentity = { issuer: 'dev', subject: email, email, name, avatarUrl: null };
-    const user = upsertOidcUser(ctx.db, identity, ctx.clock);
+    const user = await upsertOidcUser(ctx.db, identity, ctx.clock);
     const previousToken = request.cookies[ctx.config.sessionCookieName];
-    destroySession(ctx.db, previousToken);
-    const created = createSession(ctx.db, user.id, ctx.clock, ctx.config.sessionTtlHours);
+    const created = await replaceSession(ctx, user.id, previousToken);
     setSessionCookie(reply, ctx, created.token);
     return reply.send({ redirectTo: sanitizeReturnTo(body.returnTo) });
   });
 
   app.post('/api/auth/signout', async (request, reply) => {
-    const session = requireMutation(request, ctx);
+    const session = await requireMutation(request, ctx);
     const token = request.cookies[ctx.config.sessionCookieName];
-    destroySession(ctx.db, token);
+    await destroySession(ctx.db, token);
     reply.clearCookie(ctx.config.sessionCookieName, { path: '/' });
     request.log.info({ userId: session.user.id }, 'user signed out');
     return reply.send({ ok: true });
   });
 
   app.get('/api/session', async (request, reply) => {
-    const session = readSession(request, ctx);
+    const session = await readSession(request, ctx);
     reply.header('Cache-Control', 'no-store');
     return reply.send({
       authenticated: Boolean(session),

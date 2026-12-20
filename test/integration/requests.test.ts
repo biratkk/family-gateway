@@ -66,25 +66,24 @@ after(async () => {
   await upstream.close();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   harness.ctx.rateLimiter = new RateLimiter(harness.clock);
   harness.clock.set('2026-12-16T12:00:00.000Z');
-  harness.db.prepare('DELETE FROM requests').run();
+  await harness.db.run('DELETE FROM requests');
 });
 
-function seedPendingRequest(
+async function seedPendingRequest(
   message: string | null = null,
   requesterId = graceId,
   recipientId = adaId,
-): string {
+): Promise<string> {
   const id = `req_fixture_${Math.random().toString(36).slice(2)}`;
-  harness.db
-    .prepare(
-      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
-        total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
-       VALUES (?, ?, ?, ?, ?, 'openrouter', 50, 20000000, 10000000, ?, ?, 'pending', ?, ?)`,
-    )
-    .run(id, groupId, requesterId, recipientId, connectionId, WINDOW_START, WINDOW_END, message, harness.clock.now().toISOString());
+  await harness.db.run(
+    `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+      total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
+     VALUES (?, ?, ?, ?, ?, 'openrouter', 50, 20000000, 10000000, ?, ?, 'pending', ?, ?)`,
+    [id, groupId, requesterId, recipientId, connectionId, WINDOW_START, WINDOW_END, message, harness.clock.now().toISOString()],
+  );
   return id;
 }
 
@@ -134,7 +133,7 @@ test('requests stay blocked with the same provider-wide refusal whether a recipi
     notifications: Array<{ kind: string }>;
   };
   assert.ok(!adaNotifications.notifications.some((n) => n.kind === 'request.created'));
-  const shares = harness.db.prepare('SELECT COUNT(*) AS n FROM shares').get() as { n: number };
+  const shares = (await harness.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM shares'))!;
   assert.equal(shares.n, 0);
 });
 
@@ -177,7 +176,7 @@ test('request inputs are validated and outsiders cannot read or send requests', 
 });
 
 test('the requester can cancel a pending request and the recipient is notified', async () => {
-  const requestId = seedPendingRequest('Could I borrow half?');
+  const requestId = await seedPendingRequest('Could I borrow half?');
   const list = (await grace.request({ method: 'GET', url: `/api/groups/${groupId}/requests` })).json() as {
     requests: Array<{ id: string; status: string; requestedUnits: number; totalAllowanceUnits: number; percent: number; requesterName: string; recipientName: string; providerName: string }>;
   };
@@ -227,12 +226,12 @@ test('the requester can cancel a pending request and the recipient is notified',
   assert.equal(again.statusCode, 409);
   assert.equal((again.json() as { error: { code: string } }).error.code, 'request_not_pending');
 
-  const shares = harness.db.prepare('SELECT COUNT(*) AS n FROM shares').get() as { n: number };
+  const shares = (await harness.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM shares'))!;
   assert.equal(shares.n, 0, 'canceling never creates or changes a share');
 });
 
 test('only the recipient can decline and declining notifies the requester without a share', async () => {
-  const requestId = seedPendingRequest();
+  const requestId = await seedPendingRequest();
   const requesterTries = await grace.request({
     method: 'POST',
     url: `/api/groups/${groupId}/requests/${requestId}/decline`,
@@ -262,12 +261,12 @@ test('only the recipient can decline and declining notifies the requester withou
     csrf: true,
   });
   assert.equal(again.statusCode, 409);
-  const shares = harness.db.prepare('SELECT COUNT(*) AS n FROM shares').get() as { n: number };
+  const shares = (await harness.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM shares'))!;
   assert.equal(shares.n, 0);
 });
 
 test('pending requests expire when their usage window ends and cannot then be canceled', async () => {
-  const requestId = seedPendingRequest();
+  const requestId = await seedPendingRequest();
   harness.clock.set('2026-12-21T00:00:01.000Z');
 
   const list = (await grace.request({ method: 'GET', url: `/api/groups/${groupId}/requests` })).json() as {
@@ -291,9 +290,9 @@ test('pending requests expire when their usage window ends and cannot then be ca
   assert.equal(cancel.statusCode, 409);
   assert.equal((cancel.json() as { error: { code: string } }).error.code, 'request_not_pending');
 
-  const row = harness.db.prepare('SELECT status FROM requests WHERE id = ?').get(requestId) as { status: string };
+  const row = (await harness.db.get<{ status: string }>('SELECT status FROM requests WHERE id = ?', [requestId]))!;
   assert.equal(row.status, 'expired');
-  const shares = harness.db.prepare('SELECT COUNT(*) AS n FROM shares').get() as { n: number };
+  const shares = (await harness.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM shares'))!;
   assert.equal(shares.n, 0);
 
   harness.clock.set('2026-12-16T12:00:00.000Z');
@@ -302,11 +301,15 @@ test('pending requests expire when their usage window ends and cannot then be ca
 test('requests are visible only to current members who are parties, including after removal or leaving', async () => {
   const zoe = await devSignIn(harness.app, 'zoe.third@example.test', 'Zoe Third');
   const zoeId = (await zoe.refreshSession()).user!.id;
-  const addMembership = (userId: string) =>
-    harness.db
-      .prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)")
-      .run(groupId, userId, harness.clock.now().toISOString());
-  addMembership(zoeId);
+  const addMembership = async (userId: string) => {
+    await harness.db.run("DELETE FROM memberships WHERE group_id = ? AND user_id = ?", [groupId, userId]);
+    await harness.db.run("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", [
+      groupId,
+      userId,
+      harness.clock.now().toISOString(),
+    ]);
+  };
+  await addMembership(zoeId);
 
   const listIds = async (browser: BrowserSession, url: string): Promise<string[]> => {
     const response = await browser.request({ method: 'GET', url });
@@ -315,9 +318,9 @@ test('requests are visible only to current members who are parties, including af
   };
 
   try {
-    const graceRequestId = seedPendingRequest('Grace asks Ada.', graceId, adaId);
-    const zoeRequestId = seedPendingRequest('Zoe asks Ada.', zoeId, adaId);
-    recordAudit(harness.db, {
+    const graceRequestId = await seedPendingRequest('Grace asks Ada.', graceId, adaId);
+    const zoeRequestId = await seedPendingRequest('Zoe asks Ada.', zoeId, adaId);
+    await recordAudit(harness.db, {
       groupId,
       actorId: graceId,
       action: 'request.created',
@@ -352,7 +355,7 @@ test('requests are visible only to current members who are parties, including af
 
     const detail = await ada.request({ method: 'GET', url: `/api/groups/${groupId}` });
     assert.equal(detail.statusCode, 200);
-    const member = getGroupForMember(harness.db, groupId, graceId);
+    const member = await getGroupForMember(harness.db, groupId, graceId);
     assert.equal(member.role, 'member');
 
     const removed = await ada.request({
@@ -363,10 +366,10 @@ test('requests are visible only to current members who are parties, including af
     assert.equal(removed.statusCode, 200, removed.body);
     assert.equal((removed.json() as { canceledRequests: number }).canceledRequests, 1);
 
-    const row = harness.db.prepare('SELECT status, decided_by FROM requests WHERE id = ?').get(graceRequestId) as {
-      status: string;
-      decided_by: string | null;
-    };
+    const row = (await harness.db.get<{ status: string; decided_by: string | null }>(
+      'SELECT status, decided_by FROM requests WHERE id = ?',
+      [graceRequestId],
+    ))!;
     assert.equal(row.status, 'canceled');
     assert.equal(row.decided_by, null);
 
@@ -378,10 +381,10 @@ test('requests are visible only to current members who are parties, including af
     const outsiderRead = await eve.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
     assert.equal(outsiderRead.statusCode, 404);
 
-    addMembership(graceId);
+    await addMembership(graceId);
     assert.deepEqual(await listIds(grace, '/api/requests'), [graceRequestId]);
 
-    const secondGraceRequestId = seedPendingRequest('Grace asks again.', graceId, adaId);
+    const secondGraceRequestId = await seedPendingRequest('Grace asks again.', graceId, adaId);
     const left = await grace.request({ method: 'POST', url: `/api/groups/${groupId}/leave`, csrf: true });
     assert.equal(left.statusCode, 200, left.body);
     assert.equal((left.json() as { canceledRequests: number }).canceledRequests, 1);
@@ -390,12 +393,18 @@ test('requests are visible only to current members who are parties, including af
     assert.deepEqual(await listIds(grace, '/api/requests'), [], 'members who leave lose their request history');
     assert.deepEqual(await listIds(ada, `/api/groups/${groupId}/requests`), [graceRequestId, zoeRequestId, secondGraceRequestId].sort());
   } finally {
-    harness.db.prepare("DELETE FROM memberships WHERE group_id = ? AND user_id = ? AND role = 'member'").run(groupId, zoeId);
-    if (!getGroupForMember(harness.db, groupId, adaId)) throw new Error('Owner membership fixture was lost.');
-    harness.db
-      .prepare(
-        "INSERT OR IGNORE INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)",
-      )
-      .run(groupId, graceId, harness.clock.now().toISOString());
+    await harness.db.run("DELETE FROM memberships WHERE group_id = ? AND user_id = ? AND role = 'member'", [groupId, zoeId]);
+    await getGroupForMember(harness.db, groupId, adaId);
+    const existing = await harness.db.get('SELECT 1 AS ok FROM memberships WHERE group_id = ? AND user_id = ?', [
+      groupId,
+      graceId,
+    ]);
+    if (!existing) {
+      await harness.db.run("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", [
+        groupId,
+        graceId,
+        harness.clock.now().toISOString(),
+      ]);
+    }
   }
 });

@@ -19,20 +19,20 @@ function bodyOf(request: { body?: unknown }): Record<string, unknown> {
 
 export function registerOpenCodeRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/api/tools/opencode', async (request, reply) => {
-    const session = requireSession(request, ctx);
+    const session = await requireSession(request, ctx);
     reply.header('Cache-Control', 'no-store');
     return {
-      pilot: opencodePilotInfo(ctx.config),
-      credentials: listOpenCodeCredentials(ctx, session.user.id),
+      pilot: opencodePilotInfo(ctx.config, ctx.db),
+      credentials: await listOpenCodeCredentials(ctx, session.user.id),
     };
   });
 
   app.post('/api/tools/opencode/credentials', async (request, reply) => {
-    const session = requireMutation(request, ctx);
+    const session = await requireMutation(request, ctx);
     enforceMutationRateLimit(ctx, session.user.id, reply);
     enforceRateLimit(ctx, `opencode-issue:${session.user.id}`, 10, 60_000, reply);
     const body = bodyOf(request);
-    const issued = issueOpenCodeCredential(ctx, session.user.id, {
+    const issued = await issueOpenCodeCredential(ctx, session.user.id, {
       connectionId: body.connectionId,
       name: body.name,
     });
@@ -41,16 +41,16 @@ export function registerOpenCodeRoutes(app: FastifyInstance, ctx: AppContext): v
   });
 
   app.post('/api/tools/opencode/credentials/:credentialId/revoke', async (request, reply) => {
-    const session = requireMutation(request, ctx);
+    const session = await requireMutation(request, ctx);
     enforceMutationRateLimit(ctx, session.user.id, reply);
     const { credentialId } = request.params as { credentialId: string };
-    const credential = revokeOpenCodeCredential(ctx, session.user.id, credentialId);
+    const credential = await revokeOpenCodeCredential(ctx, session.user.id, credentialId);
     reply.header('Cache-Control', 'no-store');
     return reply.send({ credential });
   });
 
   app.get('/api/tools/opencode/v1/models', async (request, reply) => {
-    const caller = authenticateOpenCodeCredential(ctx, request.headers.authorization);
+    const caller = await authenticateOpenCodeCredential(ctx, request.headers.authorization);
     enforceRateLimit(ctx, `opencode-models:${caller.credentialId}`, 60, 60_000, reply);
     reply.header('Cache-Control', 'no-store');
     return {
@@ -67,7 +67,7 @@ export function registerOpenCodeRoutes(app: FastifyInstance, ctx: AppContext): v
   });
 
   app.post('/api/tools/opencode/v1/chat/completions', async (request, reply) => {
-    const caller = authenticateOpenCodeCredential(ctx, request.headers.authorization);
+    const caller = await authenticateOpenCodeCredential(ctx, request.headers.authorization);
     enforceRateLimit(
       ctx,
       `opencode-calls:${caller.credentialId}`,

@@ -1,5 +1,6 @@
 import type { AppContext } from '../context.ts';
-import { inImmediateTransaction, type Db } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
+import { rowOrder } from '../db/app-db.ts';
 import { newId } from '../lib/crypto.ts';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../lib/errors.ts';
 import { weekWindow, type Clock } from '../lib/time.ts';
@@ -88,8 +89,8 @@ function toSummary(row: RequestRow): RequestSummary {
   };
 }
 
-function readRequest(db: Db, requestId: string): RequestRow | undefined {
-  return db.prepare(`${REQUEST_SELECT} WHERE r.id = ?`).get(requestId) as RequestRow | undefined;
+async function readRequest(db: Db, requestId: string): Promise<RequestRow | undefined> {
+  return db.get<RequestRow>(`${REQUEST_SELECT} WHERE r.id = ?`, [requestId]);
 }
 
 export function calculateRequestedUnits(totalAllowanceUnits: number, percent: number): number {
@@ -98,27 +99,28 @@ export function calculateRequestedUnits(totalAllowanceUnits: number, percent: nu
   return Math.floor((totalAllowanceUnits * percent) / 100);
 }
 
-export function expireStaleRequests(db: Db, now: Date): number {
+export async function expireStaleRequests(db: Db, now: Date): Promise<number> {
   const nowIso = now.toISOString();
-  const stale = db
-    .prepare("SELECT id, group_id, requester_id, recipient_id, provider FROM requests WHERE status = 'pending' AND window_end <= ?")
-    .all(nowIso) as unknown as Array<{
-    id: string;
-    group_id: string;
-    requester_id: string;
-    recipient_id: string;
-    provider: ProviderId;
-  }>;
-  if (stale.length === 0) return 0;
-  return inImmediateTransaction(db, () => {
+  return db.transaction(async (tx) => {
+    const stale = await tx.all<{
+      id: string;
+      group_id: string;
+      requester_id: string;
+      recipient_id: string;
+      provider: ProviderId;
+    }>(
+      "SELECT id, group_id, requester_id, recipient_id, provider FROM requests WHERE status = 'pending' AND window_end <= ?",
+      [nowIso],
+    );
+    let expiredCount = 0;
     for (const request of stale) {
-      const updated = db
-        .prepare(
-          "UPDATE requests SET status = 'expired', expired_at = ? WHERE id = ? AND status = 'pending'",
-        )
-        .run(nowIso, request.id);
-      if (Number(updated.changes) === 0) continue;
-      recordAudit(db, {
+      const updated = await tx.run(
+        "UPDATE requests SET status = 'expired', expired_at = ? WHERE id = ? AND status = 'pending'",
+        [nowIso, request.id],
+      );
+      if (updated.changes === 0) continue;
+      expiredCount += 1;
+      await recordAudit(tx, {
         groupId: request.group_id,
         actorId: null,
         action: 'request.expired',
@@ -127,7 +129,7 @@ export function expireStaleRequests(db: Db, now: Date): number {
         metadata: { provider: request.provider },
         at: nowIso,
       });
-      notify(db, {
+      await notify(tx, {
         userId: request.requester_id,
         kind: 'request.expired',
         title: 'Your request expired',
@@ -135,7 +137,7 @@ export function expireStaleRequests(db: Db, now: Date): number {
         link: `/app/groups/${request.group_id}`,
         at: nowIso,
       });
-      notify(db, {
+      await notify(tx, {
         userId: request.recipient_id,
         kind: 'request.expired',
         title: 'A request expired unanswered',
@@ -144,7 +146,7 @@ export function expireStaleRequests(db: Db, now: Date): number {
         at: nowIso,
       });
     }
-    return stale.length;
+    return expiredCount;
   });
 }
 
@@ -158,24 +160,24 @@ function sharingUnsupportedError(provider: ProviderId): AppError {
   );
 }
 
-export function createRequest(
+export async function createRequest(
   ctx: AppContext,
   groupId: string,
   requesterId: string,
   input: { recipientId?: unknown; provider?: unknown; percent?: unknown; message?: unknown },
-): RequestSummary {
-  requireMember(ctx.db, groupId, requesterId);
+): Promise<RequestSummary> {
+  await requireMember(ctx.db, groupId, requesterId);
   const recipientId = requireTrimmedString(input.recipientId, 'Recipient', 1, 80);
   if (!isProviderId(input.provider)) throw badRequest('unknown_provider', 'Choose Anthropic, OpenAI, or OpenRouter.');
   const provider = input.provider;
   const percent = requireIntegerInRange(input.percent, 'Percentage', 1, 100);
   const message = optionalTrimmedString(input.message, 'Message', 240);
   if (recipientId === requesterId) throw badRequest('self_request', 'You cannot request allowance from yourself.');
-  requireMember(ctx.db, groupId, recipientId);
+  await requireMember(ctx.db, groupId, recipientId);
 
-  const recipient = ctx.db.prepare('SELECT id, name FROM users WHERE id = ?').get(recipientId) as
-    | { id: string; name: string }
-    | undefined;
+  const recipient = await ctx.db.get<{ id: string; name: string }>('SELECT id, name FROM users WHERE id = ?', [
+    recipientId,
+  ]);
   if (!recipient) throw notFound('That person is not in this group.');
 
   const info = providerInfo(provider);
@@ -183,13 +185,12 @@ export function createRequest(
     throw sharingUnsupportedError(provider);
   }
 
-  const connection = ctx.db
-    .prepare(
-      `SELECT id, sharing_capability FROM provider_connections
-       WHERE user_id = ? AND provider = ? AND status = 'active'
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    )
-    .get(recipientId, provider) as { id: string; sharing_capability: string } | undefined;
+  const connection = await ctx.db.get<{ id: string; sharing_capability: string }>(
+    `SELECT id, sharing_capability FROM provider_connections
+     WHERE user_id = ? AND provider = ? AND status = 'active'
+     ORDER BY created_at DESC, ${rowOrder(ctx.db, 'provider_connections')} DESC LIMIT 1`,
+    [recipientId, provider],
+  );
   if (!connection) {
     throw conflict(
       'no_eligible_connection',
@@ -201,11 +202,12 @@ export function createRequest(
   }
 
   const now = ctx.clock.now();
-  expireStaleRequests(ctx.db, now);
+  await expireStaleRequests(ctx.db, now);
   const window = weekWindow(now);
-  const allowance = ctx.db
-    .prepare('SELECT total_units FROM gateway_allowances WHERE connection_id = ? AND window_start = ?')
-    .get(connection.id, window.start) as { total_units: number } | undefined;
+  const allowance = await ctx.db.get<{ total_units: number }>(
+    'SELECT total_units FROM gateway_allowances WHERE connection_id = ? AND window_start = ?',
+    [connection.id, window.start],
+  );
   if (!allowance || allowance.total_units <= 0) {
     throw conflict(
       'allowance_unknown',
@@ -218,25 +220,22 @@ export function createRequest(
   }
 
   const nowIso = now.toISOString();
-  return inImmediateTransaction(ctx.db, () => {
-    const duplicate = ctx.db
-      .prepare(
-        `SELECT id FROM requests
-         WHERE group_id = ? AND requester_id = ? AND recipient_id = ? AND provider = ? AND window_start = ?
-           AND status = 'pending'`,
-      )
-      .get(groupId, requesterId, recipientId, provider, window.start);
+  return ctx.db.transaction(async (tx) => {
+    const duplicate = await tx.get(
+      `SELECT id FROM requests
+       WHERE group_id = ? AND requester_id = ? AND recipient_id = ? AND provider = ? AND window_start = ?
+         AND status = 'pending'`,
+      [groupId, requesterId, recipientId, provider, window.start],
+    );
     if (duplicate) {
       throw conflict('request_pending', 'You already have a pending request to that member for this provider and window.');
     }
     const id = newId('req');
-    ctx.db
-      .prepare(
-        `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
-          total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      )
-      .run(
+    await tx.run(
+      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+        total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      [
         id,
         groupId,
         requesterId,
@@ -250,9 +249,10 @@ export function createRequest(
         window.end,
         message,
         nowIso,
-      );
-    const requester = ctx.db.prepare('SELECT name FROM users WHERE id = ?').get(requesterId) as { name: string };
-    recordAudit(ctx.db, {
+      ],
+    );
+    const requester = await tx.get<{ name: string }>('SELECT name FROM users WHERE id = ?', [requesterId]);
+    await recordAudit(tx, {
       groupId,
       actorId: requesterId,
       action: 'request.created',
@@ -261,56 +261,54 @@ export function createRequest(
       metadata: { provider, percent },
       at: nowIso,
     });
-    notify(ctx.db, {
+    await notify(tx, {
       userId: recipientId,
       kind: 'request.created',
-      title: `${requester.name} requested ${percent}% of your ${info.name} allowance`,
+      title: `${requester?.name ?? 'A member'} requested ${percent}% of your ${info.name} allowance`,
       body: 'Open the group to review the request. Nothing changes until you approve it.',
       link: `/app/groups/${groupId}`,
       at: nowIso,
     });
-    return toSummary(readRequest(ctx.db, id)!);
+    return toSummary((await readRequest(tx, id))!);
   });
 }
 
-export function listGroupRequests(ctx: AppContext, groupId: string, userId: string): RequestSummary[] {
-  requireMember(ctx.db, groupId, userId);
-  expireStaleRequests(ctx.db, ctx.clock.now());
-  const rows = ctx.db
-    .prepare(
-      `${REQUEST_SELECT} WHERE r.group_id = ? AND (r.requester_id = ? OR r.recipient_id = ?)
-       ORDER BY r.created_at DESC, r.rowid DESC`,
-    )
-    .all(groupId, userId, userId) as unknown as RequestRow[];
+export async function listGroupRequests(ctx: AppContext, groupId: string, userId: string): Promise<RequestSummary[]> {
+  await requireMember(ctx.db, groupId, userId);
+  await expireStaleRequests(ctx.db, ctx.clock.now());
+  const rows = await ctx.db.all<RequestRow>(
+    `${REQUEST_SELECT} WHERE r.group_id = ? AND (r.requester_id = ? OR r.recipient_id = ?)
+     ORDER BY r.created_at DESC, ${rowOrder(ctx.db, 'r')} DESC`,
+    [groupId, userId, userId],
+  );
   return rows.map(toSummary);
 }
 
-export function listRequestsForUser(ctx: AppContext, userId: string): RequestSummary[] {
-  expireStaleRequests(ctx.db, ctx.clock.now());
-  const rows = ctx.db
-    .prepare(
-      `${REQUEST_SELECT}
-       JOIN memberships m ON m.group_id = r.group_id AND m.user_id = ?
-       WHERE r.requester_id = ? OR r.recipient_id = ?
-       ORDER BY r.created_at DESC, r.rowid DESC`,
-    )
-    .all(userId, userId, userId) as unknown as RequestRow[];
+export async function listRequestsForUser(ctx: AppContext, userId: string): Promise<RequestSummary[]> {
+  await expireStaleRequests(ctx.db, ctx.clock.now());
+  const rows = await ctx.db.all<RequestRow>(
+    `${REQUEST_SELECT}
+     JOIN memberships m ON m.group_id = r.group_id AND m.user_id = ?
+     WHERE r.requester_id = ? OR r.recipient_id = ?
+     ORDER BY r.created_at DESC, ${rowOrder(ctx.db, 'r')} DESC`,
+    [userId, userId, userId],
+  );
   return rows.map(toSummary);
 }
 
-function decide(
+async function decide(
   ctx: AppContext,
   groupId: string,
   requestId: string,
   actorId: string,
   action: 'canceled' | 'declined',
-): RequestSummary {
-  requireMember(ctx.db, groupId, actorId);
+): Promise<RequestSummary> {
+  await requireMember(ctx.db, groupId, actorId);
   const now = ctx.clock.now();
-  expireStaleRequests(ctx.db, now);
+  await expireStaleRequests(ctx.db, now);
   const nowIso = now.toISOString();
-  return inImmediateTransaction(ctx.db, () => {
-    const row = readRequest(ctx.db, requestId);
+  return ctx.db.transaction(async (tx) => {
+    const row = await readRequest(tx, requestId);
     if (!row || row.group_id !== groupId) throw notFound('That request does not exist in this group.');
     if (action === 'canceled' && row.requester_id !== actorId) {
       throw forbidden('Only the member who sent a request can cancel it.');
@@ -321,13 +319,14 @@ function decide(
     if (row.status !== 'pending') {
       throw conflict('request_not_pending', `This request is already ${row.status}.`);
     }
-    const updated = ctx.db
-      .prepare("UPDATE requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'")
-      .run(action, nowIso, actorId, requestId);
-    if (Number(updated.changes) === 0) throw conflict('request_not_pending', 'This request is no longer pending.');
+    const updated = await tx.run(
+      "UPDATE requests SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'",
+      [action, nowIso, actorId, requestId],
+    );
+    if (updated.changes === 0) throw conflict('request_not_pending', 'This request is no longer pending.');
     const otherId = action === 'canceled' ? row.recipient_id : row.requester_id;
     const link = `/app/groups/${groupId}`;
-    recordAudit(ctx.db, {
+    await recordAudit(tx, {
       groupId,
       actorId,
       action: `request.${action}`,
@@ -336,7 +335,7 @@ function decide(
       metadata: { provider: row.provider, percent: row.percent },
       at: nowIso,
     });
-    notify(ctx.db, {
+    await notify(tx, {
       userId: otherId,
       kind: `request.${action}`,
       title: action === 'canceled' ? 'A request was canceled' : 'Your request was declined',
@@ -347,14 +346,24 @@ function decide(
       link,
       at: nowIso,
     });
-    return toSummary(readRequest(ctx.db, requestId)!);
+    return toSummary((await readRequest(tx, requestId))!);
   });
 }
 
-export function cancelRequest(ctx: AppContext, groupId: string, requestId: string, actorId: string): RequestSummary {
+export async function cancelRequest(
+  ctx: AppContext,
+  groupId: string,
+  requestId: string,
+  actorId: string,
+): Promise<RequestSummary> {
   return decide(ctx, groupId, requestId, actorId, 'canceled');
 }
 
-export function declineRequest(ctx: AppContext, groupId: string, requestId: string, actorId: string): RequestSummary {
+export async function declineRequest(
+  ctx: AppContext,
+  groupId: string,
+  requestId: string,
+  actorId: string,
+): Promise<RequestSummary> {
   return decide(ctx, groupId, requestId, actorId, 'declined');
 }

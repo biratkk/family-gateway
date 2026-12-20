@@ -36,6 +36,7 @@ function defaultChatReply(): PilotReply {
 before(async () => {
   upstream = await startMockOpenCodeUpstream();
   harness = await createHarness({
+    backend: 'sqlite',
     env: {
       AUTH_DEV_MODE: 'true',
       OPENCODE_PILOT_ENABLED: 'true',
@@ -109,23 +110,25 @@ function chatRequests() {
   return upstream.requests.filter((request) => request.path === '/openrouter/chat/completions');
 }
 
-async function waitForCondition(check: () => boolean, message: string, timeoutMs = 2_000): Promise<void> {
+async function waitForCondition(check: () => boolean | Promise<boolean>, message: string, timeoutMs = 2_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (check()) return;
+    if (await check()) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(message);
 }
 
-function latestUsageEvent(credentialId: string): Record<string, unknown> | undefined {
-  return harness.db
-    .prepare('SELECT * FROM usage_events WHERE credential_id = ? ORDER BY rowid DESC LIMIT 1')
-    .get(credentialId) as Record<string, unknown> | undefined;
+async function latestUsageEvent(credentialId: string): Promise<Record<string, unknown> | undefined> {
+  return harness.db.get<Record<string, unknown>>(
+    'SELECT * FROM usage_events WHERE credential_id = ? ORDER BY rowid DESC LIMIT 1',
+    [credentialId],
+  );
 }
 
 test('OpenCode pilot is disabled by default and exposes an explicit experimental status when enabled', async () => {
   const disabled = await createHarness({
+    backend: 'sqlite',
     env: {
       AUTH_DEV_MODE: 'true',
       OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
@@ -222,9 +225,10 @@ test('OpenCode credential is issued once, stored only as a hash, and bound to an
   assert.equal(issued.setup.experimental, true);
   assert.match(issued.setup.warning, PILOT_WARNING_PATTERN);
 
-  const row = harness.db
-    .prepare('SELECT * FROM gateway_credentials WHERE id = ?')
-    .get(issued.credential.id) as Record<string, unknown>;
+  const row = (await harness.db.get<Record<string, unknown>>(
+    'SELECT * FROM gateway_credentials WHERE id = ?',
+    [issued.credential.id],
+  ))!;
   assert.equal(row.token_hash, sha256Hex(issued.token));
   assert.notEqual(row.token_hash, issued.token);
   assert.equal(row.token_prefix, issued.token.slice(0, 13));
@@ -300,9 +304,10 @@ test('owner revoke, disconnect, disabled pilot, outdated settings, and invalid t
     csrf: true,
   });
   assert.equal(notOwner.statusCode, 404);
-  const stillActive = harness.db
-    .prepare('SELECT revoked_at FROM gateway_credentials WHERE id = ?')
-    .get(issued.credential.id) as { revoked_at: string | null };
+  const stillActive = (await harness.db.get<{ revoked_at: string | null }>(
+    'SELECT revoked_at FROM gateway_credentials WHERE id = ?',
+    [issued.credential.id],
+  ))!;
   assert.equal(stillActive.revoked_at, null);
 
   const revoked = await ada.request({
@@ -332,9 +337,10 @@ test('owner revoke, disconnect, disabled pilot, outdated settings, and invalid t
     csrf: true,
   });
   assert.equal(disconnect.statusCode, 200, disconnect.body);
-  const boundRow = harness.db
-    .prepare('SELECT revoked_at FROM gateway_credentials WHERE id = ?')
-    .get(secondIssue.credential.id) as { revoked_at: string | null };
+  const boundRow = (await harness.db.get<{ revoked_at: string | null }>(
+    'SELECT revoked_at FROM gateway_credentials WHERE id = ?',
+    [secondIssue.credential.id],
+  ))!;
   assert.ok(boundRow.revoked_at, 'disconnecting the provider connection revokes its bound credential');
   const afterDisconnect = await chat(secondIssue.token, payload);
   assert.equal(afterDisconnect.statusCode, 403);
@@ -385,9 +391,10 @@ test('revocation and connection state are rechecked immediately before upstream 
   const { connection } = await connectOpenRouter(ada, 'Predispatch key');
   const issued = await issueCredential(ada, connection.id);
   const payload = { model: 'standard', messages: [{ role: 'user', content: 'hello' }] };
-  const credentialRow = harness.db
-    .prepare('SELECT user_id FROM gateway_credentials WHERE id = ?')
-    .get(issued.credential.id) as { user_id: string };
+  const credentialRow = (await harness.db.get<{ user_id: string }>(
+    'SELECT user_id FROM gateway_credentials WHERE id = ?',
+    [issued.credential.id],
+  ))!;
 
   function armTokenConsume(callback: () => void): void {
     const limiter = new RateLimiter(harness.clock);
@@ -406,7 +413,7 @@ test('revocation and connection state are rechecked immediately before upstream 
 
   upstream.requests.length = 0;
   armTokenConsume(() => {
-    revokeOpenCodeCredential(harness.ctx, credentialRow.user_id, issued.credential.id);
+    void revokeOpenCodeCredential(harness.ctx, credentialRow.user_id, issued.credential.id);
   });
   const revoked = await chat(issued.token, payload);
   assert.equal(revoked.statusCode, 403);
@@ -415,7 +422,7 @@ test('revocation and connection state are rechecked immediately before upstream 
 
   const disconnectedIssue = await issueCredential(ada, connection.id);
   armTokenConsume(() => {
-    disconnectProvider(harness.ctx, credentialRow.user_id, connection.id);
+    void disconnectProvider(harness.ctx, credentialRow.user_id, connection.id);
   });
   const disconnected = await chat(disconnectedIssue.token, payload);
   assert.equal(disconnected.statusCode, 403);
@@ -425,11 +432,10 @@ test('revocation and connection state are rechecked immediately before upstream 
   const { connection: secondConnection } = await connectOpenRouter(ada, 'Direct connection cutoff');
   const secondIssue = await issueCredential(ada, secondConnection.id);
   armTokenConsume(() => {
-    harness.db
-      .prepare(
-        "UPDATE provider_connections SET status = 'revoked', credential_ciphertext = '', credential_iv = '', credential_tag = '' WHERE id = ?",
-      )
-      .run(secondConnection.id);
+    void harness.db.run(
+      "UPDATE provider_connections SET status = 'revoked', credential_ciphertext = '', credential_iv = '', credential_tag = '' WHERE id = ?",
+      [secondConnection.id],
+    );
   });
   const unavailable = await chat(secondIssue.token, payload);
   assert.equal(unavailable.statusCode, 403);
@@ -512,7 +518,7 @@ test('chat completions constrain models, body fields, upstream headers, and reco
   assert.equal((upstreamBody.tools as unknown[]).length, 1);
   assert.ok(!upstreamCall.bodyText.includes(apiKey), 'provider key is never sent in the request body');
 
-  const usage = latestUsageEvent(issued.credential.id);
+  const usage = await latestUsageEvent(issued.credential.id);
   assert.ok(usage);
   assert.equal(usage.provider, 'openrouter');
   assert.equal(usage.model, PILOT_SLUG);
@@ -526,9 +532,10 @@ test('chat completions constrain models, body fields, upstream headers, and reco
   assert.ok(!usageText.includes('Prompt secret alpha'), 'prompt text is not stored in usage events');
   assert.ok(!usageText.includes('Be brief.'), 'system prompt is not stored in usage events');
   assert.ok(!usageText.includes('Mock reply.'), 'response text is not stored in usage events');
-  const credentialRow = harness.db
-    .prepare('SELECT last_used_at FROM gateway_credentials WHERE id = ?')
-    .get(issued.credential.id) as { last_used_at: string | null };
+  const credentialRow = (await harness.db.get<{ last_used_at: string | null }>(
+    'SELECT last_used_at FROM gateway_credentials WHERE id = ?',
+    [issued.credential.id],
+  ))!;
   assert.ok(credentialRow.last_used_at);
 
   upstream.requests.length = 0;
@@ -656,10 +663,10 @@ test('streaming chat completions pass SSE chunks and tool round-trips through an
   assert.equal((body.tools as unknown[]).length, 2);
 
   await waitForCondition(
-    () => latestUsageEvent(issued.credential.id)?.status === 'completed',
+    async () => (await latestUsageEvent(issued.credential.id))?.status === 'completed',
     'streamed usage event should be recorded',
   );
-  const usage = latestUsageEvent(issued.credential.id)!;
+  const usage = (await latestUsageEvent(issued.credential.id))!;
   assert.equal(usage.prompt_tokens, 20);
   assert.equal(usage.completion_tokens, 9);
   assert.equal(usage.model, PILOT_SLUG);
@@ -703,7 +710,7 @@ test('output caps are always bounded for upstream calls, conflicts are rejected,
   const secondBody = chatRequests()[1]!.bodyJson as Record<string, unknown>;
   assert.equal(secondBody.max_completion_tokens, 100);
   assert.equal(secondBody.max_tokens, undefined);
-  const usage = latestUsageEvent(issued.credential.id)!;
+  const usage = (await latestUsageEvent(issued.credential.id))!;
   assert.equal(usage.prompt_tokens, null);
   assert.equal(usage.completion_tokens, null);
   assert.equal(usage.cost_source, 'gateway_estimate');
@@ -748,8 +755,8 @@ test('upstream redirects are rejected without contacting the redirected host', a
     assert.ok(!redirected.body.includes(redirectTarget.baseUrl));
     assert.equal(redirectTarget.requests.length, 0, 'redirected host receives no request');
     assert.equal(chatRequests().length, 1);
-    assert.equal(latestUsageEvent(issued.credential.id)?.status, 'failed');
-    assert.equal(latestUsageEvent(issued.credential.id)?.error_code, 'provider_redirect_rejected');
+    assert.equal((await latestUsageEvent(issued.credential.id))?.status, 'failed');
+    assert.equal((await latestUsageEvent(issued.credential.id))?.error_code, 'provider_redirect_rejected');
 
     upstream.requests.length = 0;
     upstream.onKey = () => ({
@@ -770,10 +777,10 @@ test('upstream redirects are rejected without contacting the redirected host', a
     assert.equal(keyRedirect.statusCode, 502);
     assert.equal((keyRedirect.json() as { error: { code: string } }).error.code, 'provider_redirect_rejected');
     assert.equal(redirectTarget.requests.length, 0, 'verification redirect never reaches the redirected host');
-    const saved = harness.db
-      .prepare("SELECT COUNT(*) AS count FROM provider_connections WHERE label = 'Redirect key'")
-      .get() as { count: number };
-    assert.equal(saved.count, 0);
+    const saved = await harness.db.get<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM provider_connections WHERE label = 'Redirect key'",
+    );
+    assert.equal(saved?.count, 0);
   } finally {
     await redirectTarget.close();
   }
@@ -803,8 +810,8 @@ test('upstream errors are mapped safely without echoing provider bodies or falli
   assert.equal(firstBody.model, PILOT_SLUG);
   assert.equal('models' in firstBody, false);
   assert.equal('provider' in firstBody, false);
-  assert.equal(latestUsageEvent(issued.credential.id)?.status, 'failed');
-  assert.equal(latestUsageEvent(issued.credential.id)?.error_code, 'provider_rate_limited');
+  assert.equal((await latestUsageEvent(issued.credential.id))?.status, 'failed');
+  assert.equal((await latestUsageEvent(issued.credential.id))?.error_code, 'provider_rate_limited');
 
   upstream.onChat = () => ({ status: 401, body: { error: { message: 'bad key detail' } } });
   const rejectedKey = await chat(issued.token, {
@@ -815,8 +822,8 @@ test('upstream errors are mapped safely without echoing provider bodies or falli
   assert.equal((rejectedKey.json() as { error: { code: string } }).error.code, 'provider_error');
   assert.ok(!rejectedKey.body.includes('bad key detail'));
   assert.equal(chatRequests().length, 2);
-  assert.equal(latestUsageEvent(issued.credential.id)?.status, 'failed');
-  assert.equal(latestUsageEvent(issued.credential.id)?.error_code, 'provider_error');
+  assert.equal((await latestUsageEvent(issued.credential.id))?.status, 'failed');
+  assert.equal((await latestUsageEvent(issued.credential.id))?.error_code, 'provider_error');
 });
 
 test('provider-reported usage reconciles the preflight token budget entry', async () => {
@@ -846,7 +853,7 @@ test('provider-reported usage reconciles the preflight token budget entry', asyn
     const first = await chat(issued.token, payload);
     assert.equal(first.statusCode, 200, first.body);
     assert.equal(chatRequests().length, 1);
-    const usage = latestUsageEvent(issued.credential.id)!;
+    const usage = (await latestUsageEvent(issued.credential.id))!;
     assert.equal(usage.prompt_tokens, 500);
     assert.equal(usage.completion_tokens, 400);
 
@@ -863,6 +870,7 @@ test('provider-reported usage reconciles the preflight token budget entry', asyn
 test('reported usage crossing the token rate window is accounted in the completion window', async () => {
   const clock = new ManualClock('2026-12-16T12:00:00Z');
   const crossed = await createHarness({
+    backend: 'sqlite',
     clock,
     env: {
       AUTH_DEV_MODE: 'true',
@@ -958,6 +966,7 @@ test('reported usage crossing the token rate window is accounted in the completi
 
 test('AI call and token rate limits reject before contacting OpenRouter', async () => {
   const limited = await createHarness({
+    backend: 'sqlite',
     env: {
       AUTH_DEV_MODE: 'true',
       OPENCODE_PILOT_ENABLED: 'true',

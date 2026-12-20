@@ -1,4 +1,4 @@
-import type { Db } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
 import { randomToken, sha256Hex } from '../lib/crypto.ts';
 import type { Clock } from '../lib/time.ts';
 
@@ -32,18 +32,25 @@ export interface CreatedSession {
   session: SessionContext;
 }
 
-export function createSession(db: Db, userId: string, clock: Clock, ttlHours: number): CreatedSession {
+export async function createSession(
+  db: Db,
+  userId: string,
+  clock: Clock,
+  ttlHours: number,
+): Promise<CreatedSession> {
   const token = randomToken(32);
   const sessionId = sha256Hex(token);
   const csrfToken = randomToken(24);
   const now = clock.now();
   const expiresAt = new Date(now.getTime() + ttlHours * 60 * 60 * 1000).toISOString();
-  db.prepare(
+  await db.run(
     'INSERT INTO sessions (id, user_id, csrf_token, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(sessionId, userId, csrfToken, now.toISOString(), expiresAt, now.toISOString());
-  const user = db.prepare('SELECT id, email, name, avatar_url FROM users WHERE id = ?').get(userId) as
-    | { id: string; email: string; name: string; avatar_url: string | null }
-    | undefined;
+    [sessionId, userId, csrfToken, now.toISOString(), expiresAt, now.toISOString()],
+  );
+  const user = await db.get<{ id: string; email: string; name: string; avatar_url: string | null }>(
+    'SELECT id, email, name, avatar_url FROM users WHERE id = ?',
+    [userId],
+  );
   if (!user) throw new Error('Session user not found.');
   return {
     token,
@@ -56,24 +63,23 @@ export function createSession(db: Db, userId: string, clock: Clock, ttlHours: nu
   };
 }
 
-export function getSession(db: Db, token: string | undefined, clock: Clock): SessionContext | null {
+export async function getSession(db: Db, token: string | undefined, clock: Clock): Promise<SessionContext | null> {
   if (!token) return null;
   const sessionId = sha256Hex(token);
-  const row = db
-    .prepare(
-      `SELECT s.id, s.csrf_token, s.expires_at, s.last_seen_at, u.id AS user_id, u.email, u.name, u.avatar_url
-       FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.id = ?`,
-    )
-    .get(sessionId) as SessionRow | undefined;
+  const row = await db.get<SessionRow>(
+    `SELECT s.id, s.csrf_token, s.expires_at, s.last_seen_at, u.id AS user_id, u.email, u.name, u.avatar_url
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.id = ?`,
+    [sessionId],
+  );
   if (!row) return null;
   const now = clock.now();
   if (Date.parse(row.expires_at) <= now.getTime()) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    await db.run('DELETE FROM sessions WHERE id = ?', [sessionId]);
     return null;
   }
   if (now.getTime() - Date.parse(row.last_seen_at) > 5 * 60 * 1000) {
-    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(now.toISOString(), sessionId);
+    await db.run('UPDATE sessions SET last_seen_at = ? WHERE id = ?', [now.toISOString(), sessionId]);
   }
   return {
     sessionId: row.id,
@@ -83,11 +89,11 @@ export function getSession(db: Db, token: string | undefined, clock: Clock): Ses
   };
 }
 
-export function destroySession(db: Db, token: string | undefined): void {
+export async function destroySession(db: Db, token: string | undefined): Promise<void> {
   if (!token) return;
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(sha256Hex(token));
+  await db.run('DELETE FROM sessions WHERE id = ?', [sha256Hex(token)]);
 }
 
-export function purgeExpiredSessions(db: Db, clock: Clock): void {
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(clock.now().toISOString());
+export async function purgeExpiredSessions(db: Db, clock: Clock): Promise<void> {
+  await db.run('DELETE FROM sessions WHERE expires_at <= ?', [clock.now().toISOString()]);
 }

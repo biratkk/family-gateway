@@ -7,7 +7,6 @@ import { registerProviderRoutes } from './routes/providers.ts';
 import { registerRequestRoutes } from './routes/requests.ts';
 import { registerOpenCodeRoutes } from './routes/opencode.ts';
 import { registerClientServing } from './static.ts';
-import { flushPendingWalTruncation } from './db/index.ts';
 import { AppError } from './lib/errors.ts';
 
 export interface BuildAppOptions {
@@ -34,7 +33,7 @@ export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): 
   await app.register(cookie);
 
   app.addHook('onRequest', async () => {
-    flushPendingWalTruncation(ctx.db);
+    await ctx.db.flushPendingCleanup?.();
   });
 
   app.addHook('onSend', async (_request, reply, payload) => {

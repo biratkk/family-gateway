@@ -4,13 +4,13 @@ import { safeEqual } from '../lib/crypto.ts';
 import { forbidden, tooManyRequests, unauthorized } from '../lib/errors.ts';
 import { getSession, type SessionContext } from './sessions.ts';
 
-export function readSession(request: FastifyRequest, ctx: AppContext): SessionContext | null {
+export async function readSession(request: FastifyRequest, ctx: AppContext): Promise<SessionContext | null> {
   const token = request.cookies[ctx.config.sessionCookieName];
   return getSession(ctx.db, token, ctx.clock);
 }
 
-export function requireSession(request: FastifyRequest, ctx: AppContext): SessionContext {
-  const session = readSession(request, ctx);
+export async function requireSession(request: FastifyRequest, ctx: AppContext): Promise<SessionContext> {
+  const session = await readSession(request, ctx);
   if (!session) throw unauthorized();
   return session;
 }
@@ -22,8 +22,8 @@ export function requireCsrf(request: FastifyRequest, session: SessionContext): v
   }
 }
 
-export function requireMutation(request: FastifyRequest, ctx: AppContext): SessionContext {
-  const session = requireSession(request, ctx);
+export async function requireMutation(request: FastifyRequest, ctx: AppContext): Promise<SessionContext> {
+  const session = await requireSession(request, ctx);
   requireCsrf(request, session);
   return session;
 }

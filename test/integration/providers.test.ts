@@ -86,16 +86,17 @@ test('OpenRouter connection reports a real provider limit, spend, and reset when
   assert.ok(upstreamCall);
   assert.equal(upstreamCall.authorization, `Bearer ${OPENROUTER_KEY}`);
 
-  const row = harness.db
-    .prepare('SELECT credential_ciphertext, credential_iv, credential_tag, credential_hint, sharing_capability, tracking_capability FROM provider_connections WHERE id = ?')
-    .get(connection.id) as {
+  const row = (await harness.db.get<{
     credential_ciphertext: string;
     credential_iv: string;
     credential_tag: string;
     credential_hint: string;
     sharing_capability: string;
     tracking_capability: string;
-  };
+  }>(
+    'SELECT credential_ciphertext, credential_iv, credential_tag, credential_hint, sharing_capability, tracking_capability FROM provider_connections WHERE id = ?',
+    [connection.id],
+  ))!;
   assert.ok(!row.credential_ciphertext.includes(OPENROUTER_KEY));
   assert.notEqual(row.credential_ciphertext, OPENROUTER_KEY);
   assert.equal(
@@ -153,9 +154,10 @@ test('OpenRouter missing spend stays unknown and reset estimates are labelled as
   assert.equal(usage.source, 'provider_reported');
   assert.match(usage.note, /did not report spend for this key/);
   assert.match(usage.note, /reset time is estimated/);
-  const row = harness.db
-    .prepare('SELECT provider_used_units, provider_remaining_units FROM provider_connections WHERE id = ?')
-    .get(connection.id) as { provider_used_units: number | null; provider_remaining_units: number | null };
+  const row = (await harness.db.get<{ provider_used_units: number | null; provider_remaining_units: number | null }>(
+    'SELECT provider_used_units, provider_remaining_units FROM provider_connections WHERE id = ?',
+    [connection.id],
+  ))!;
   assert.equal(row.provider_used_units, null);
   assert.equal(row.provider_remaining_units, null);
 });
@@ -245,17 +247,16 @@ test('a refresh cannot update a connection disconnected while the provider reque
   assert.equal(refresh.statusCode, 409);
   assert.equal((refresh.json() as { error: { code: string } }).error.code, 'connection_revoked');
 
-  const row = harness.db
-    .prepare(
-      'SELECT status, provider_limit_units, provider_used_units, refresh_version, credential_ciphertext FROM provider_connections WHERE id = ?',
-    )
-    .get(created.connection.id) as {
+  const row = (await harness.db.get<{
     status: string;
     provider_limit_units: number;
     provider_used_units: number;
     refresh_version: number;
     credential_ciphertext: string;
-  };
+  }>(
+    'SELECT status, provider_limit_units, provider_used_units, refresh_version, credential_ciphertext FROM provider_connections WHERE id = ?',
+    [created.connection.id],
+  ))!;
   assert.equal(row.status, 'revoked');
   assert.equal(row.provider_limit_units, 10_000_000, 'the in-flight refresh does not update the revoked row');
   assert.equal(row.provider_used_units, 5_000_000);
@@ -319,9 +320,10 @@ test('an older refresh response cannot overwrite a newer refresh snapshot', asyn
   assert.equal(connection.usage.usedUnits, 2_000_000);
   assert.equal(connection.usage.remainingUnits, 6_000_000);
   assert.equal(connection.usage.resetCadence, 'weekly');
-  const row = harness.db
-    .prepare('SELECT refresh_version FROM provider_connections WHERE id = ?')
-    .get(created.connection.id) as { refresh_version: number };
+  const row = (await harness.db.get<{ refresh_version: number }>(
+    'SELECT refresh_version FROM provider_connections WHERE id = ?',
+    [created.connection.id],
+  ))!;
   assert.equal(row.refresh_version, 1);
 });
 
@@ -332,15 +334,14 @@ test('OpenRouter rows without balance provenance stay unverified until refreshed
   });
   const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-legacy-provenance-444444', label: 'Legacy key' }))
     .json() as { connection: ConnectionView };
-  harness.db
-    .prepare(
-      `UPDATE provider_connections
-       SET provider_meta_json = ?, provider_limit_units = 20000000, provider_used_units = 5000000,
-           provider_remaining_units = 15000000, provider_reset_at = '2026-12-21T00:00:00.000Z',
-           provider_limit_source = 'reported'
-       WHERE id = ?`,
-    )
-    .run(JSON.stringify({ resetCadence: 'weekly' }), created.connection.id);
+  await harness.db.run(
+    `UPDATE provider_connections
+     SET provider_meta_json = ?, provider_limit_units = 20000000, provider_used_units = 5000000,
+         provider_remaining_units = 15000000, provider_reset_at = '2026-12-21T00:00:00.000Z',
+         provider_limit_source = 'reported'
+     WHERE id = ?`,
+    [JSON.stringify({ resetCadence: 'weekly' }), created.connection.id],
+  );
 
   const listed = (await ada.request({ method: 'GET', url: '/api/providers' })).json() as { connections: ConnectionView[] };
   const unverified = listed.connections.find((item) => item.id === created.connection.id)!;
@@ -371,16 +372,16 @@ test('OpenRouter rows without balance provenance stay unverified until refreshed
   assert.equal(verified.usedUnits, 10_000_000);
   assert.equal(verified.remainingUnits, 20_000_000);
   assert.equal(verified.source, 'provider_reported');
-  const meta = JSON.parse(
-    (harness.db.prepare('SELECT provider_meta_json FROM provider_connections WHERE id = ?').get(created.connection.id) as {
-      provider_meta_json: string;
-    }).provider_meta_json,
-  ) as { balanceProvenance?: number };
+  const metaRow = await harness.db.get<{ provider_meta_json: string }>(
+    'SELECT provider_meta_json FROM provider_connections WHERE id = ?',
+    [created.connection.id],
+  );
+  const meta = JSON.parse(metaRow!.provider_meta_json) as { balanceProvenance?: number };
   assert.equal(meta.balanceProvenance, OPENROUTER_BALANCE_PROVENANCE);
 });
 
 test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {
-  const before = (harness.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n;
+  const before = (await harness.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM provider_connections'))!.n;
 
   upstream.openRouter = () => ({ status: 401, body: { error: { message: 'No auth' } } });
   const rejected = await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-rejected-secret-000000' });
@@ -408,7 +409,7 @@ test('rejected keys, upstream errors, and unreachable providers save nothing and
   });
   assert.equal(withCsrf.statusCode, 403);
 
-  const afterCount = (harness.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n;
+  const afterCount = (await harness.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM provider_connections'))!.n;
   assert.equal(afterCount, before);
 
   const broken = await createHarness({ env: { AUTH_DEV_MODE: 'true', OPENROUTER_BASE_URL: 'http://127.0.0.1:1' } });
@@ -422,7 +423,7 @@ test('rejected keys, upstream errors, and unreachable providers save nothing and
     });
     assert.equal(response.statusCode, 502);
     assert.equal((response.json() as { error: { code: string } }).error.code, 'provider_unreachable');
-    assert.equal((broken.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n, 0);
+    assert.equal((await broken.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM provider_connections'))!.n, 0);
   } finally {
     await broken.close();
   }
@@ -518,38 +519,35 @@ test('connections are private to their owner and can be refreshed', async () => 
   assert.equal(stored.usage.remainingUnits, 8_000_000, 'a failed refresh keeps the last verified snapshot');
 });
 
-function seedCommitments(connectionId: string, recipientId: string, requesterId: string) {
+async function seedCommitments(connectionId: string, recipientId: string, requesterId: string) {
   const now = harness.clock.now().toISOString();
   const windowStart = '2026-12-14T00:00:00.000Z';
   const windowEnd = '2026-12-21T00:00:00.000Z';
   const groupId = `grp_test_${Math.random().toString(36).slice(2)}`;
-  harness.db.prepare("INSERT INTO groups (id, name, owner_id, created_at) VALUES (?, 'Fixture House', ?, ?)").run(groupId, recipientId, now);
-  harness.db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(groupId, recipientId, now);
-  harness.db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(groupId, requesterId, now);
+  await harness.db.run("INSERT INTO groups (id, name, owner_id, created_at) VALUES (?, 'Fixture House', ?, ?)", [groupId, recipientId, now]);
+  await harness.db.run("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", [groupId, recipientId, now]);
+  await harness.db.run("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)", [groupId, requesterId, now]);
   const requestId = `req_test_${Math.random().toString(36).slice(2)}`;
-  harness.db
-    .prepare(
-      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
-        total_allowance_units, requested_units, window_start, window_end, status, created_at)
-       VALUES (?, ?, ?, ?, ?, 'openrouter', 10, 1000000, 100000, ?, ?, 'approved', ?)`,
-    )
-    .run(requestId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now);
+  await harness.db.run(
+    `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+      total_allowance_units, requested_units, window_start, window_end, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'openrouter', 10, 1000000, 100000, ?, ?, 'approved', ?)`,
+    [requestId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now],
+  );
   const shareId = `shr_test_${Math.random().toString(36).slice(2)}`;
-  harness.db
-    .prepare(
-      `INSERT INTO shares (id, request_id, group_id, requester_id, recipient_id, recipient_connection_id, provider,
-        window_start, window_end, granted_units, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'openrouter', ?, ?, 100000, 'active', ?, ?)`,
-    )
-    .run(shareId, requestId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now, now);
+  await harness.db.run(
+    `INSERT INTO shares (id, request_id, group_id, requester_id, recipient_id, recipient_connection_id, provider,
+      window_start, window_end, granted_units, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'openrouter', ?, ?, 100000, 'active', ?, ?)`,
+    [shareId, requestId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now, now],
+  );
   const pendingId = `req_test_${Math.random().toString(36).slice(2)}`;
-  harness.db
-    .prepare(
-      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
-        total_allowance_units, requested_units, window_start, window_end, status, created_at)
-       VALUES (?, ?, ?, ?, ?, 'openrouter', 5, 1000000, 50000, ?, ?, 'pending', ?)`,
-    )
-    .run(pendingId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now);
+  await harness.db.run(
+    `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+      total_allowance_units, requested_units, window_start, window_end, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'openrouter', 5, 1000000, 50000, ?, ?, 'pending', ?)`,
+    [pendingId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now],
+  );
   return { groupId, requestId, shareId, pendingId };
 }
 
@@ -560,7 +558,7 @@ test('disconnecting a provider revokes active shares, cancels pending requests, 
   };
   const adaSession = (await ada.request({ method: 'GET', url: '/api/session' })).json() as { user: { id: string } };
   const eveSession = (await eve.request({ method: 'GET', url: '/api/session' })).json() as { user: { id: string } };
-  const fixture = seedCommitments(created.connection.id, adaSession.user.id, eveSession.user.id);
+  const fixture = await seedCommitments(created.connection.id, adaSession.user.id, eveSession.user.id);
 
   const disconnected = await ada.request({
     method: 'POST',
@@ -574,16 +572,15 @@ test('disconnecting a provider revokes active shares, cancels pending requests, 
   assert.equal(result.revokedShares, 1);
   assert.equal(result.canceledRequests, 1);
 
-  const wiped = harness.db
-    .prepare(
-      'SELECT credential_ciphertext, credential_iv, credential_tag, credential_hint FROM provider_connections WHERE id = ?',
-    )
-    .get(created.connection.id) as {
+  const wiped = (await harness.db.get<{
     credential_ciphertext: string;
     credential_iv: string;
     credential_tag: string;
     credential_hint: string;
-  };
+  }>(
+    'SELECT credential_ciphertext, credential_iv, credential_tag, credential_hint FROM provider_connections WHERE id = ?',
+    [created.connection.id],
+  ))!;
   assert.deepEqual(
     { ciphertext: wiped.credential_ciphertext, iv: wiped.credential_iv, tag: wiped.credential_tag },
     { ciphertext: '', iv: '', tag: '' },
@@ -599,13 +596,12 @@ test('disconnecting a provider revokes active shares, cancels pending requests, 
     'no credential remains to decrypt after disconnecting',
   );
 
-  const share = harness.db.prepare('SELECT status FROM shares WHERE id = ?').get(fixture.shareId) as { status: string };
+  const share = (await harness.db.get<{ status: string }>('SELECT status FROM shares WHERE id = ?', [fixture.shareId]))!;
   assert.equal(share.status, 'revoked');
-  const pending = harness.db.prepare('SELECT status, decided_at, decided_by FROM requests WHERE id = ?').get(fixture.pendingId) as {
-    status: string;
-    decided_at: string | null;
-    decided_by: string | null;
-  };
+  const pending = (await harness.db.get<{ status: string; decided_at: string | null; decided_by: string | null }>(
+    'SELECT status, decided_at, decided_by FROM requests WHERE id = ?',
+    [fixture.pendingId],
+  ))!;
   assert.equal(pending.status, 'canceled');
   assert.ok(pending.decided_at);
   assert.equal(pending.decided_by, adaSession.user.id);
@@ -637,15 +633,15 @@ test('removing or leaving a group stops that group’s shares and pending reques
   const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-leave-key-444444' })).json() as {
     connection: ConnectionView;
   };
-  const fixture = seedCommitments(created.connection.id, adaSession.user.id, eveSession.user.id);
+  const fixture = await seedCommitments(created.connection.id, adaSession.user.id, eveSession.user.id);
 
   const leave = await eve.request({ method: 'POST', url: `/api/groups/${fixture.groupId}/leave`, csrf: true });
   assert.equal(leave.statusCode, 200, leave.body);
   const leaveResult = leave.json() as { revokedShares: number; canceledRequests: number };
   assert.equal(leaveResult.revokedShares, 1);
   assert.equal(leaveResult.canceledRequests, 1);
-  const share = harness.db.prepare('SELECT status FROM shares WHERE id = ?').get(fixture.shareId) as { status: string };
+  const share = (await harness.db.get<{ status: string }>('SELECT status FROM shares WHERE id = ?', [fixture.shareId]))!;
   assert.equal(share.status, 'revoked');
-  const pending = harness.db.prepare('SELECT status FROM requests WHERE id = ?').get(fixture.pendingId) as { status: string };
+  const pending = (await harness.db.get<{ status: string }>('SELECT status FROM requests WHERE id = ?', [fixture.pendingId]))!;
   assert.equal(pending.status, 'canceled');
 });

@@ -1,4 +1,4 @@
-import type { Db } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
 
 export type OpenCodeCancelReason =
   | 'downstream_closed'

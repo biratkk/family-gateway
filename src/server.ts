@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { loadConfig } from './config.ts';
-import { openDatabase, type Db } from './db/index.ts';
+import { openAppDatabase, type Db } from './db/open-database.ts';
 import { DatabaseWriterLockError, HardlinkedDatabaseError } from './db/writer-lock.ts';
 import { buildApp } from './app.ts';
 import { OidcClient } from './auth/oidc.ts';
@@ -24,7 +24,7 @@ if (!config.oidc && !config.authDevMode) {
 
 let db: Db;
 try {
-  db = openDatabase(config.databasePath, { rejectHardlinkedFiles: config.opencodePilot.enabled });
+  db = await openAppDatabase(config.database, { rejectHardlinkedFiles: config.opencodePilot.enabled });
 } catch (error) {
   console.error(
     error instanceof DatabaseWriterLockError || error instanceof HardlinkedDatabaseError ? error.message : error,
@@ -47,7 +47,7 @@ try {
 } catch (error) {
   console.error(error);
   try {
-    db.close();
+    await db.close();
   } catch {
     // The database may already be closed during startup failure.
   }
@@ -67,7 +67,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
     app.log.error(error);
   }
   try {
-    db.close();
+    await db.close();
   } catch (error) {
     exitCode = 1;
     app.log.error(error);
@@ -80,7 +80,7 @@ process.once('SIGINT', () => void shutdown('SIGINT'));
 
 try {
   await app.listen({ port: config.port, host: config.host });
-  app.log.info({ env: config.env, port: config.port }, 'Family Gateway listening');
+  app.log.info({ env: config.env, port: config.port, database: config.database.driver }, 'Family Gateway listening');
 } catch (error) {
   app.log.error(error);
   try {
@@ -89,7 +89,7 @@ try {
     // The server may not have started listening.
   }
   try {
-    db.close();
+    await db.close();
   } catch {
     // The database may already be closed during startup failure.
   }

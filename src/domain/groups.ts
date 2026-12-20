@@ -1,4 +1,5 @@
-import { inImmediateTransaction, type Db } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
+import { rowOrder } from '../db/app-db.ts';
 import { newId } from '../lib/crypto.ts';
 import { conflict, forbidden, notFound } from '../lib/errors.ts';
 import type { Clock } from '../lib/time.ts';
@@ -50,18 +51,18 @@ interface MemberRow {
   joined_at: string;
 }
 
-export function createGroup(db: Db, ownerId: string, rawName: unknown, clock: Clock): GroupDetail {
+export async function createGroup(db: Db, ownerId: string, rawName: unknown, clock: Clock): Promise<GroupDetail> {
   const name = requireTrimmedString(rawName, 'Group name', 2, 60);
   const id = newId('grp');
   const now = clock.now().toISOString();
-  return inImmediateTransaction(db, () => {
-    db.prepare('INSERT INTO groups (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)').run(id, name, ownerId, now);
-    db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(
+  return db.transaction(async (tx) => {
+    await tx.run('INSERT INTO groups (id, name, owner_id, created_at) VALUES (?, ?, ?, ?)', [id, name, ownerId, now]);
+    await tx.run("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", [
       id,
       ownerId,
       now,
-    );
-    recordAudit(db, {
+    ]);
+    await recordAudit(tx, {
       groupId: id,
       actorId: ownerId,
       action: 'group.created',
@@ -70,26 +71,25 @@ export function createGroup(db: Db, ownerId: string, rawName: unknown, clock: Cl
       metadata: { name },
       at: now,
     });
-    return getGroupForMember(db, id, ownerId);
+    return getGroupForMember(tx, id, ownerId);
   });
 }
 
-export function listGroupsForUser(db: Db, userId: string): GroupSummary[] {
-  const rows = db
-    .prepare(
-      `SELECT g.id, g.name, g.owner_id, g.created_at, m.role,
-              (SELECT COUNT(*) FROM memberships mm WHERE mm.group_id = g.id) AS member_count
-       FROM groups g JOIN memberships m ON m.group_id = g.id AND m.user_id = ?
-       ORDER BY g.created_at DESC, g.rowid DESC`,
-    )
-    .all(userId) as unknown as Array<{
+export async function listGroupsForUser(db: Db, userId: string): Promise<GroupSummary[]> {
+  const rows = await db.all<{
     id: string;
     name: string;
     owner_id: string;
     created_at: string;
     role: MembershipRole;
     member_count: number;
-  }>;
+  }>(
+    `SELECT g.id, g.name, g.owner_id, g.created_at, m.role,
+            (SELECT COUNT(*) FROM memberships mm WHERE mm.group_id = g.id) AS member_count
+     FROM groups g JOIN memberships m ON m.group_id = g.id AND m.user_id = ?
+     ORDER BY g.created_at DESC, ${rowOrder(db, 'g')} DESC`,
+    [userId],
+  );
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -100,42 +100,40 @@ export function listGroupsForUser(db: Db, userId: string): GroupSummary[] {
   }));
 }
 
-export function membershipRole(db: Db, groupId: string, userId: string): MembershipRole | null {
-  const row = db.prepare('SELECT role FROM memberships WHERE group_id = ? AND user_id = ?').get(groupId, userId) as
-    | { role: MembershipRole }
-    | undefined;
+export async function membershipRole(db: Db, groupId: string, userId: string): Promise<MembershipRole | null> {
+  const row = await db.get<{ role: MembershipRole }>(
+    'SELECT role FROM memberships WHERE group_id = ? AND user_id = ?',
+    [groupId, userId],
+  );
   return row?.role ?? null;
 }
 
-export function isMember(db: Db, groupId: string, userId: string): boolean {
-  return membershipRole(db, groupId, userId) !== null;
+export async function isMember(db: Db, groupId: string, userId: string): Promise<boolean> {
+  return (await membershipRole(db, groupId, userId)) !== null;
 }
 
-export function requireMember(db: Db, groupId: string, userId: string): MembershipRole {
-  const role = membershipRole(db, groupId, userId);
+export async function requireMember(db: Db, groupId: string, userId: string): Promise<MembershipRole> {
+  const role = await membershipRole(db, groupId, userId);
   if (!role) throw notFound('That group does not exist, or you are not a member.');
   return role;
 }
 
-export function requireOwner(db: Db, groupId: string, userId: string): void {
-  const role = requireMember(db, groupId, userId);
+export async function requireOwner(db: Db, groupId: string, userId: string): Promise<void> {
+  const role = await requireMember(db, groupId, userId);
   if (role !== 'owner') throw forbidden('Only the group owner can do that.');
 }
 
-export function getGroupForMember(db: Db, groupId: string, userId: string): GroupDetail {
-  const role = requireMember(db, groupId, userId);
-  const group = db.prepare('SELECT id, name, owner_id, created_at FROM groups WHERE id = ?').get(groupId) as
-    | GroupRow
-    | undefined;
+export async function getGroupForMember(db: Db, groupId: string, userId: string): Promise<GroupDetail> {
+  const role = await requireMember(db, groupId, userId);
+  const group = await db.get<GroupRow>('SELECT id, name, owner_id, created_at FROM groups WHERE id = ?', [groupId]);
   if (!group) throw notFound('That group does not exist, or you are not a member.');
-  const memberRows = db
-    .prepare(
-      `SELECT m.user_id, u.email, u.name, m.role, m.joined_at
-       FROM memberships m JOIN users u ON u.id = m.user_id
-       WHERE m.group_id = ?
-       ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.joined_at ASC, u.name ASC`,
-    )
-    .all(groupId) as unknown as MemberRow[];
+  const memberRows = await db.all<MemberRow>(
+    `SELECT m.user_id, u.email, u.name, m.role, m.joined_at
+     FROM memberships m JOIN users u ON u.id = m.user_id
+     WHERE m.group_id = ?
+     ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.joined_at ASC, u.name ASC`,
+    [groupId],
+  );
   return {
     id: group.id,
     name: group.name,
@@ -152,16 +150,21 @@ export function getGroupForMember(db: Db, groupId: string, userId: string): Grou
   };
 }
 
-function cancelPendingRequests(db: Db, groupId: string, userId: string, actorId: string, now: string): number {
-  const pending = db
-    .prepare(
-      `SELECT id, requester_id, recipient_id FROM requests
-       WHERE group_id = ? AND status = 'pending' AND (requester_id = ? OR recipient_id = ?)`,
-    )
-    .all(groupId, userId, userId) as unknown as Array<{ id: string; requester_id: string; recipient_id: string }>;
+async function cancelPendingRequests(
+  db: Db,
+  groupId: string,
+  userId: string,
+  actorId: string,
+  now: string,
+): Promise<number> {
+  const pending = await db.all<{ id: string; requester_id: string; recipient_id: string }>(
+    `SELECT id, requester_id, recipient_id FROM requests
+     WHERE group_id = ? AND status = 'pending' AND (requester_id = ? OR recipient_id = ?)`,
+    [groupId, userId, userId],
+  );
   for (const request of pending) {
     const otherId = request.requester_id === userId ? request.recipient_id : request.requester_id;
-    notify(db, {
+    await notify(db, {
       userId: otherId,
       kind: 'request.canceled',
       title: 'A request was canceled',
@@ -170,52 +173,52 @@ function cancelPendingRequests(db: Db, groupId: string, userId: string, actorId:
       at: now,
     });
   }
-  return Number(releaseMemberCommitments(db, groupId, userId, now).canceledRequests);
+  return (await releaseMemberCommitments(db, groupId, userId, now)).canceledRequests;
 }
 
-function detachGroupLinks(db: Db, groupId: string, userId?: string): void {
+async function detachGroupLinks(db: Db, groupId: string, userId?: string): Promise<void> {
   const link = `/app/groups/${groupId}`;
   if (userId) {
-    db.prepare('UPDATE notifications SET link = NULL WHERE user_id = ? AND link = ?').run(userId, link);
+    await db.run('UPDATE notifications SET link = NULL WHERE user_id = ? AND link = ?', [userId, link]);
     return;
   }
-  db.prepare('UPDATE notifications SET link = NULL WHERE link = ?').run(link);
+  await db.run('UPDATE notifications SET link = NULL WHERE link = ?', [link]);
 }
 
-export function removeMember(
+export async function removeMember(
   db: Db,
   groupId: string,
   actorId: string,
   targetUserId: string,
   clock: Clock,
-): { removed: true; revokedShares: number; canceledRequests: number } {
+): Promise<{ removed: true; revokedShares: number; canceledRequests: number }> {
   const now = clock.now().toISOString();
-  return inImmediateTransaction(db, () => {
-    requireOwner(db, groupId, actorId);
+  return db.transaction(async (tx) => {
+    await requireOwner(tx, groupId, actorId);
     if (targetUserId === actorId) {
       throw conflict('cannot_remove_owner', 'The group owner cannot remove themselves. Transfer or delete the group instead.');
     }
-    const targetRole = membershipRole(db, groupId, targetUserId);
+    const targetRole = await membershipRole(tx, groupId, targetUserId);
     if (!targetRole) throw notFound('That person is not a member of this group.');
     if (targetRole === 'owner') throw forbidden('The group owner cannot be removed.');
-    const group = db.prepare('SELECT name FROM groups WHERE id = ?').get(groupId) as { name: string };
-    const target = db.prepare('SELECT name FROM users WHERE id = ?').get(targetUserId) as { name: string };
-    const revoked = releaseMemberCommitments(db, groupId, targetUserId, now);
-    db.prepare('DELETE FROM memberships WHERE group_id = ? AND user_id = ?').run(groupId, targetUserId);
-    detachGroupLinks(db, groupId, targetUserId);
-    recordAudit(db, {
+    const group = await tx.get<{ name: string }>('SELECT name FROM groups WHERE id = ?', [groupId]);
+    const target = await tx.get<{ name: string }>('SELECT name FROM users WHERE id = ?', [targetUserId]);
+    const revoked = await releaseMemberCommitments(tx, groupId, targetUserId, now);
+    await tx.run('DELETE FROM memberships WHERE group_id = ? AND user_id = ?', [groupId, targetUserId]);
+    await detachGroupLinks(tx, groupId, targetUserId);
+    await recordAudit(tx, {
       groupId,
       actorId,
       action: 'member.removed',
       subjectType: 'user',
       subjectId: targetUserId,
-      metadata: { name: target.name },
+      metadata: { name: target?.name ?? '' },
       at: now,
     });
-    notify(db, {
+    await notify(tx, {
       userId: targetUserId,
       kind: 'group.removed',
-      title: `You were removed from ${group.name}`,
+      title: `You were removed from ${group?.name ?? 'the group'}`,
       body: 'Any pending requests you were part of were canceled, and shared allowances in that group stopped.',
       at: now,
     });
@@ -223,39 +226,40 @@ export function removeMember(
   });
 }
 
-export function leaveGroup(
+export async function leaveGroup(
   db: Db,
   groupId: string,
   userId: string,
   clock: Clock,
-): { left: true; groupDeleted: boolean; revokedShares: number; canceledRequests: number } {
+): Promise<{ left: true; groupDeleted: boolean; revokedShares: number; canceledRequests: number }> {
   const now = clock.now().toISOString();
-  return inImmediateTransaction(db, () => {
-    const role = requireMember(db, groupId, userId);
-    const group = db.prepare('SELECT id, name, owner_id FROM groups WHERE id = ?').get(groupId) as {
-      id: string;
-      name: string;
-      owner_id: string;
-    };
+  return db.transaction(async (tx) => {
+    const role = await requireMember(tx, groupId, userId);
+    const group = await tx.get<{ id: string; name: string; owner_id: string }>(
+      'SELECT id, name, owner_id FROM groups WHERE id = ?',
+      [groupId],
+    );
+    if (!group) throw notFound('That group does not exist, or you are not a member.');
     if (role === 'owner') {
-      const others = db
-        .prepare('SELECT COUNT(*) AS n FROM memberships WHERE group_id = ? AND user_id <> ?')
-        .get(groupId, userId) as { n: number };
-      if (Number(others.n) > 0) {
+      const others = await tx.get<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM memberships WHERE group_id = ? AND user_id <> ?',
+        [groupId, userId],
+      );
+      if (Number(others?.n ?? 0) > 0) {
         throw conflict(
           'owner_must_remove_members',
           'Remove the other members before leaving this group. A group cannot be left without an owner.',
         );
       }
-      db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
-      detachGroupLinks(db, groupId);
+      await tx.run('DELETE FROM groups WHERE id = ?', [groupId]);
+      await detachGroupLinks(tx, groupId);
       return { left: true as const, groupDeleted: true, revokedShares: 0, canceledRequests: 0 };
     }
-    const revoked = releaseMemberCommitments(db, groupId, userId, now);
-    cancelPendingRequests(db, groupId, userId, userId, now);
-    db.prepare('DELETE FROM memberships WHERE group_id = ? AND user_id = ?').run(groupId, userId);
-    detachGroupLinks(db, groupId, userId);
-    recordAudit(db, {
+    const revoked = await releaseMemberCommitments(tx, groupId, userId, now);
+    await cancelPendingRequests(tx, groupId, userId, userId, now);
+    await tx.run('DELETE FROM memberships WHERE group_id = ? AND user_id = ?', [groupId, userId]);
+    await detachGroupLinks(tx, groupId, userId);
+    await recordAudit(tx, {
       groupId,
       actorId: userId,
       action: 'member.left',
@@ -263,7 +267,7 @@ export function leaveGroup(
       subjectId: userId,
       at: now,
     });
-    notify(db, {
+    await notify(tx, {
       userId: group.owner_id,
       kind: 'group.member_left',
       title: `${group.name} member left`,

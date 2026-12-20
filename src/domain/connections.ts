@@ -1,5 +1,6 @@
 import type { AppContext } from '../context.ts';
-import { inImmediateTransaction, tryTruncateWal } from '../db/index.ts';
+import type { Db } from '../db/app-db.ts';
+import { rowOrder } from '../db/app-db.ts';
 import { decryptSecret, encryptSecret, maskSecret, newId } from '../lib/crypto.ts';
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { requireTrimmedString } from '../lib/validate.ts';
@@ -178,14 +179,12 @@ function toView(row: ConnectionRow): ConnectionView {
   };
 }
 
-function getRow(ctx: AppContext, connectionId: string): ConnectionRow | undefined {
-  return ctx.db.prepare(`SELECT ${CONNECTION_COLUMNS} FROM provider_connections WHERE id = ?`).get(connectionId) as
-    | ConnectionRow
-    | undefined;
+async function getRow(db: Db, connectionId: string): Promise<ConnectionRow | undefined> {
+  return db.get<ConnectionRow>(`SELECT ${CONNECTION_COLUMNS} FROM provider_connections WHERE id = ?`, [connectionId]);
 }
 
-function getOwnedRow(ctx: AppContext, userId: string, connectionId: string): ConnectionRow {
-  const row = getRow(ctx, connectionId);
+async function getOwnedRow(db: Db, userId: string, connectionId: string): Promise<ConnectionRow> {
+  const row = await getRow(db, connectionId);
   if (!row || row.user_id !== userId) throw notFound('That provider connection does not exist.');
   return row;
 }
@@ -223,56 +222,56 @@ export async function connectProvider(
   const encrypted = encryptSecret(apiKey, ctx.config.encryptionKey);
   const id = newId('con');
   const now = ctx.clock.now().toISOString();
-  ctx.db
-    .prepare(
+  return ctx.db.transaction(async (tx) => {
+    await tx.run(
       `INSERT INTO provider_connections (
         id, user_id, provider, label, credential_ciphertext, credential_iv, credential_tag, credential_hint,
         status, sharing_capability, tracking_capability, provider_limit_units, provider_used_units,
         provider_remaining_units, provider_reset_at, provider_limit_source, provider_meta_json, created_at, verified_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      id,
-      userId,
-      provider,
-      label,
-      encrypted.ciphertext,
-      encrypted.iv,
-      encrypted.tag,
-      maskSecret(apiKey),
-      info.sharing.capability,
-      info.tracking.capability,
-      snapshot.providerLimitUnits,
-      snapshot.providerUsedUnits,
-      snapshot.providerRemainingUnits,
-      snapshot.providerResetAt,
-      snapshot.providerLimitSource,
-      JSON.stringify(snapshot.meta),
-      now,
-      now,
+      [
+        id,
+        userId,
+        provider,
+        label,
+        encrypted.ciphertext,
+        encrypted.iv,
+        encrypted.tag,
+        maskSecret(apiKey),
+        info.sharing.capability,
+        info.tracking.capability,
+        snapshot.providerLimitUnits,
+        snapshot.providerUsedUnits,
+        snapshot.providerRemainingUnits,
+        snapshot.providerResetAt,
+        snapshot.providerLimitSource,
+        JSON.stringify(snapshot.meta),
+        now,
+        now,
+      ],
     );
-  recordAudit(ctx.db, {
-    actorId: userId,
-    action: 'provider.connected',
-    subjectType: 'provider_connection',
-    subjectId: id,
-    metadata: { provider },
-    at: now,
+    await recordAudit(tx, {
+      actorId: userId,
+      action: 'provider.connected',
+      subjectType: 'provider_connection',
+      subjectId: id,
+      metadata: { provider },
+      at: now,
+    });
+    return toView((await getRow(tx, id))!);
   });
-  return toView(getRow(ctx, id)!);
 }
 
-export function listConnections(ctx: AppContext, userId: string): ConnectionView[] {
-  const rows = ctx.db
-    .prepare(
-      `SELECT ${CONNECTION_COLUMNS} FROM provider_connections WHERE user_id = ? ORDER BY created_at DESC, rowid DESC`,
-    )
-    .all(userId) as unknown as ConnectionRow[];
+export async function listConnections(ctx: AppContext, userId: string): Promise<ConnectionView[]> {
+  const rows = await ctx.db.all<ConnectionRow>(
+    `SELECT ${CONNECTION_COLUMNS} FROM provider_connections WHERE user_id = ? ORDER BY created_at DESC, ${rowOrder(ctx.db, 'provider_connections')} DESC`,
+    [userId],
+  );
   return rows.map(toView);
 }
 
-export function getConnection(ctx: AppContext, userId: string, connectionId: string): ConnectionView {
-  return toView(getOwnedRow(ctx, userId, connectionId));
+export async function getConnection(ctx: AppContext, userId: string, connectionId: string): Promise<ConnectionView> {
+  return toView(await getOwnedRow(ctx.db, userId, connectionId));
 }
 
 export async function refreshConnection(
@@ -280,7 +279,7 @@ export async function refreshConnection(
   userId: string,
   connectionId: string,
 ): Promise<ConnectionView> {
-  const row = getOwnedRow(ctx, userId, connectionId);
+  const row = await getOwnedRow(ctx.db, userId, connectionId);
   if (row.status !== 'active') throw conflict('connection_revoked', 'This provider connection was disconnected.');
   const apiKey = decryptSecret(
     { ciphertext: row.credential_ciphertext, iv: row.credential_iv, tag: row.credential_tag },
@@ -293,81 +292,84 @@ export async function refreshConnection(
     clock: ctx.clock,
   });
   const now = ctx.clock.now().toISOString();
-  const updated = ctx.db
-    .prepare(
+  return ctx.db.transaction(async (tx) => {
+    const updated = await tx.run(
       `UPDATE provider_connections SET
         provider_limit_units = ?, provider_used_units = ?, provider_remaining_units = ?, provider_reset_at = ?,
         provider_limit_source = ?, provider_meta_json = ?, verified_at = ?, refresh_version = refresh_version + 1
        WHERE id = ? AND user_id = ? AND status = 'active' AND refresh_version = ?`,
-    )
-    .run(
-      snapshot.providerLimitUnits,
-      snapshot.providerUsedUnits,
-      snapshot.providerRemainingUnits,
-      snapshot.providerResetAt,
-      snapshot.providerLimitSource,
-      JSON.stringify(snapshot.meta),
-      now,
-      row.id,
-      userId,
-      row.refresh_version,
+      [
+        snapshot.providerLimitUnits,
+        snapshot.providerUsedUnits,
+        snapshot.providerRemainingUnits,
+        snapshot.providerResetAt,
+        snapshot.providerLimitSource,
+        JSON.stringify(snapshot.meta),
+        now,
+        row.id,
+        userId,
+        row.refresh_version,
+      ],
     );
-  if (Number(updated.changes) === 0) {
-    const current = getRow(ctx, row.id);
-    if (!current || current.user_id !== userId) throw notFound('That provider connection does not exist.');
-    if (current.status !== 'active') {
-      throw conflict('connection_revoked', 'This provider connection was disconnected.');
+    if (updated.changes === 0) {
+      const current = await getRow(tx, row.id);
+      if (!current || current.user_id !== userId) throw notFound('That provider connection does not exist.');
+      if (current.status !== 'active') {
+        throw conflict('connection_revoked', 'This provider connection was disconnected.');
+      }
+      throw conflict(
+        'refresh_superseded',
+        'A newer refresh already updated this connection. Refresh again to see the latest snapshot.',
+      );
     }
-    throw conflict(
-      'refresh_superseded',
-      'A newer refresh already updated this connection. Refresh again to see the latest snapshot.',
-    );
-  }
-  return toView(getRow(ctx, row.id)!);
+    return toView((await getRow(tx, row.id))!);
+  });
 }
 
-export function disconnectProvider(
+export async function disconnectProvider(
   ctx: AppContext,
   userId: string,
   connectionId: string,
-): { connection: ConnectionView; revokedShares: number; canceledRequests: number } {
+): Promise<{ connection: ConnectionView; revokedShares: number; canceledRequests: number }> {
   const now = ctx.clock.now().toISOString();
-  const result = inImmediateTransaction(ctx.db, () => {
-    const row = getOwnedRow(ctx, userId, connectionId);
+  const result = await ctx.db.transaction(async (tx) => {
+    const row = await getOwnedRow(tx, userId, connectionId);
     if (row.status !== 'active') throw conflict('connection_revoked', 'This provider connection is already disconnected.');
     const info = providerInfo(row.provider);
-    ctx.db
-      .prepare(
-        `UPDATE provider_connections
-         SET status = 'revoked', revoked_at = ?,
-             credential_ciphertext = '', credential_iv = '', credential_tag = ''
-         WHERE id = ?`,
-      )
-      .run(now, row.id);
-    ctx.db
-      .prepare('UPDATE gateway_credentials SET revoked_at = ? WHERE connection_id = ? AND revoked_at IS NULL')
-      .run(now, row.id);
+    await tx.run(
+      `UPDATE provider_connections
+       SET status = 'revoked', revoked_at = ?,
+           credential_ciphertext = '', credential_iv = '', credential_tag = ''
+       WHERE id = ?`,
+      [now, row.id],
+    );
+    await tx.run('UPDATE gateway_credentials SET revoked_at = ? WHERE connection_id = ? AND revoked_at IS NULL', [
+      now,
+      row.id,
+    ]);
 
-    const activeShares = ctx.db
-      .prepare("SELECT id, requester_id FROM shares WHERE recipient_connection_id = ? AND status = 'active'")
-      .all(row.id) as unknown as Array<{ id: string; requester_id: string }>;
-    ctx.db
-      .prepare("UPDATE shares SET status = 'revoked', updated_at = ? WHERE recipient_connection_id = ? AND status = 'active'")
-      .run(now, row.id);
-    const pendingRequests = ctx.db
-      .prepare("SELECT id, requester_id FROM requests WHERE recipient_connection_id = ? AND status = 'pending'")
-      .all(row.id) as unknown as Array<{ id: string; requester_id: string }>;
-    ctx.db
-      .prepare(
-        "UPDATE requests SET status = 'canceled', decided_at = ?, decided_by = ? WHERE recipient_connection_id = ? AND status = 'pending'",
-      )
-      .run(now, userId, row.id);
+    const activeShares = await tx.all<{ id: string; requester_id: string }>(
+      "SELECT id, requester_id FROM shares WHERE recipient_connection_id = ? AND status = 'active'",
+      [row.id],
+    );
+    await tx.run(
+      "UPDATE shares SET status = 'revoked', updated_at = ? WHERE recipient_connection_id = ? AND status = 'active'",
+      [now, row.id],
+    );
+    const pendingRequests = await tx.all<{ id: string; requester_id: string }>(
+      "SELECT id, requester_id FROM requests WHERE recipient_connection_id = ? AND status = 'pending'",
+      [row.id],
+    );
+    await tx.run(
+      "UPDATE requests SET status = 'canceled', decided_at = ?, decided_by = ? WHERE recipient_connection_id = ? AND status = 'pending'",
+      [now, userId, row.id],
+    );
 
     const notified = new Set<string>();
     for (const share of activeShares) {
       if (notified.has(share.requester_id)) continue;
       notified.add(share.requester_id);
-      notify(ctx.db, {
+      await notify(tx, {
         userId: share.requester_id,
         kind: 'share.revoked',
         title: `Shared ${info.name} allowance stopped`,
@@ -377,7 +379,7 @@ export function disconnectProvider(
       });
     }
     for (const request of pendingRequests) {
-      notify(ctx.db, {
+      await notify(tx, {
         userId: request.requester_id,
         kind: 'request.canceled',
         title: 'A request was canceled',
@@ -386,7 +388,7 @@ export function disconnectProvider(
         at: now,
       });
     }
-    recordAudit(ctx.db, {
+    await recordAudit(tx, {
       actorId: userId,
       action: 'provider.disconnected',
       subjectType: 'provider_connection',
@@ -395,13 +397,12 @@ export function disconnectProvider(
       at: now,
     });
     return {
-      connection: toView(getRow(ctx, row.id)!),
+      connection: toView((await getRow(tx, row.id))!),
       revokedShares: activeShares.length,
       canceledRequests: pendingRequests.length,
     };
   });
   cancelOpenCodeCallsForConnection(ctx.db, connectionId, 'connection_disconnected');
-  tryTruncateWal(ctx.db);
+  await ctx.db.cleanupAfterSecretRemoval?.();
   return result;
 }
-
