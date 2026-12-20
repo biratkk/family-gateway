@@ -314,6 +314,31 @@ test('disconnecting a provider revokes active shares, cancels pending requests, 
   assert.equal(result.revokedShares, 1);
   assert.equal(result.canceledRequests, 1);
 
+  const wiped = harness.db
+    .prepare(
+      'SELECT credential_ciphertext, credential_iv, credential_tag, credential_hint FROM provider_connections WHERE id = ?',
+    )
+    .get(created.connection.id) as {
+    credential_ciphertext: string;
+    credential_iv: string;
+    credential_tag: string;
+    credential_hint: string;
+  };
+  assert.deepEqual(
+    { ciphertext: wiped.credential_ciphertext, iv: wiped.credential_iv, tag: wiped.credential_tag },
+    { ciphertext: '', iv: '', tag: '' },
+    'disconnecting removes the encrypted credential from storage',
+  );
+  assert.equal(wiped.credential_hint, 'sk-o…5555');
+  assert.throws(
+    () =>
+      decryptSecret(
+        { ciphertext: wiped.credential_ciphertext, iv: wiped.credential_iv, tag: wiped.credential_tag },
+        harness.ctx.config.encryptionKey,
+      ),
+    'no credential remains to decrypt after disconnecting',
+  );
+
   const share = harness.db.prepare('SELECT status FROM shares WHERE id = ?').get(fixture.shareId) as { status: string };
   assert.equal(share.status, 'revoked');
   const pending = harness.db.prepare('SELECT status, decided_at, decided_by FROM requests WHERE id = ?').get(fixture.pendingId) as {

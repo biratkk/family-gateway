@@ -280,7 +280,12 @@ export function disconnectProvider(
     if (row.status !== 'active') throw conflict('connection_revoked', 'This provider connection is already disconnected.');
     const info = providerInfo(row.provider);
     ctx.db
-      .prepare("UPDATE provider_connections SET status = 'revoked', revoked_at = ? WHERE id = ?")
+      .prepare(
+        `UPDATE provider_connections
+         SET status = 'revoked', revoked_at = ?,
+             credential_ciphertext = '', credential_iv = '', credential_tag = ''
+         WHERE id = ?`,
+      )
       .run(now, row.id);
 
     const activeShares = ctx.db

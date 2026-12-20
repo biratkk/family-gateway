@@ -389,7 +389,7 @@ export function ProvidersPage() {
                     </>
                   ) : (
                     <p className="ledger-row__body mt-2">
-                      This connection was disconnected. Its credential is no longer used, and any shares or pending
+                      This connection was disconnected. Its stored credential was deleted, and any shares or pending
                       requests tied to it were stopped.
                     </p>
                   )}

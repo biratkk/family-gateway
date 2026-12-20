@@ -10,6 +10,7 @@ const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 5).toString('base64');
 export interface RunningServer {
   baseUrl: string;
   port: number;
+  databasePath: string;
   stop(): Promise<void>;
 }
 
@@ -31,6 +32,7 @@ async function freePort(): Promise<number> {
 export async function startE2EServer(env: Record<string, string>): Promise<RunningServer> {
   const port = await freePort();
   const directory = mkdtempSync(join(tmpdir(), 'family-gateway-e2e-'));
+  const databasePath = join(directory, 'gateway.sqlite');
   const baseUrl = `http://127.0.0.1:${port}`;
   const child: ChildProcess = spawn(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
     cwd: REPO_ROOT,
@@ -40,7 +42,7 @@ export async function startE2EServer(env: Record<string, string>): Promise<Runni
       PORT: String(port),
       HOST: '127.0.0.1',
       APP_BASE_URL: baseUrl,
-      DATABASE_PATH: join(directory, 'gateway.sqlite'),
+      DATABASE_PATH: databasePath,
       FAMILY_GATEWAY_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
       CLIENT_DIST_PATH: resolve(REPO_ROOT, 'dist/client'),
       ...env,
@@ -81,6 +83,7 @@ export async function startE2EServer(env: Record<string, string>): Promise<Runni
   return {
     baseUrl,
     port,
+    databasePath,
     stop: async () => {
       if (child.exitCode === null) {
         const exited = new Promise<void>((resolveExit) => child.once('exit', () => resolveExit()));

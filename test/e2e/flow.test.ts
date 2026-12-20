@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
@@ -561,6 +562,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     async () => (await disconnectedCard.innerText()).includes('Disconnected'),
     'disconnected connection should be labelled',
   );
+  assert.match(await disconnectedCard.innerText(), /Its stored credential was deleted/);
   assert.equal(await disconnectedCard.getByRole('button', { name: 'Refresh Claude key' }).count(), 0);
   const storedAfterDisconnect = await evaluateJson<{
     body: { connections: Array<{ provider: string; label: string; status: string }> };
@@ -568,6 +570,20 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   const claudeRecord = storedAfterDisconnect.body.connections.find((item) => item.label === 'Claude key');
   assert.equal(claudeRecord?.status, 'revoked');
   assert.equal(claudeRecord?.provider, 'anthropic');
+
+  const atRest = new DatabaseSync(server.databasePath, { readOnly: true });
+  try {
+    const row = atRest
+      .prepare(
+        "SELECT credential_ciphertext, credential_iv, credential_tag FROM provider_connections WHERE label = 'Claude key'",
+      )
+      .get() as { credential_ciphertext: string; credential_iv: string; credential_tag: string };
+    assert.equal(row.credential_ciphertext, '');
+    assert.equal(row.credential_iv, '');
+    assert.equal(row.credential_tag, '');
+  } finally {
+    atRest.close();
+  }
 
   for (const width of [320, 375, 414, 768]) {
     await assertFitsViewport(page, width, 'providers');
