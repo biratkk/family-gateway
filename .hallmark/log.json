@@ -5,8 +5,8 @@
     "theme": "custom",
     "theme_axes": "light / grotesk-sans / cool (signal blue)",
     "vibe": "cream ledger, navy ink, emerald accent",
-    "enrichment": "illustrative request flow diagram and small official provider logos",
-    "brief": "Family Gateway \u00b7 positive marketing landing (centered hero, planned sharing flow, available features, house rules icons)"
+    "enrichment": "code-built ledger preview, planned sharing flow, feature glyphs, and sealed-ledger SVG illustrations inspired by Magic UI patterns (no new dependency)",
+    "brief": "Family Gateway \u00b7 positive marketing landing with code-built section illustrations"
   },
   {
     "date": "2026-12-20",
