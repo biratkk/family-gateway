@@ -1,16 +1,25 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
+import { DOC_PAGES, searchDocs } from '../../client/src/lib/docs.ts';
+import { DOC_SEARCH_TEXT } from '../../client/src/lib/docs-search-text.ts';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
 
 let browser: Browser;
 let server: RunningServer;
 
-const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[] }> = [
+const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; forbidden?: string[] }> = [
   {
     path: '/docs',
     heading: 'Family Gateway docs',
-    expected: ['What works today', 'Sharing is off for now.', 'Disabled by default', 'T3Code', 'Pi'],
+    expected: [
+      'What works today',
+      'Sharing is off for now.',
+      'Family Gateway has no verified provider-approved allowance-sharing mechanism',
+      'Disabled by default',
+      'T3Code',
+      'Pi',
+    ],
   },
   {
     path: '/docs/getting-started',
@@ -20,12 +29,24 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[] }> =
   {
     path: '/docs/google-sign-in',
     heading: 'Google sign in',
-    expected: ['openid email profile', 'opaque HttpOnly session cookie', 'does not sign you out of Google', 'OIDC_CLIENT_ID'],
+    expected: [
+      'openid email profile',
+      'opaque HttpOnly session cookie',
+      'does not sign you out of Google',
+      'OIDC_CLIENT_ID',
+      'https://accounts.google.com',
+    ],
   },
   {
     path: '/docs/groups-and-invites',
     heading: 'Groups and invites',
-    expected: ['single-use', 'seven days', 'Only a group owner can invite', 'Sign out and switch account'],
+    expected: [
+      'single-use',
+      'seven days',
+      'Only a group owner can invite',
+      'Sign out and switch account',
+      'Requests are visible only to the current members who sent or received that request',
+    ],
   },
   {
     path: '/docs/providers',
@@ -39,7 +60,10 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[] }> =
       'calculated',
       'Missing spend is never treated as zero',
       'Disconnect is not physical erasure',
+      'Connections in Family Gateway use API keys only',
+      'not verified or implemented a provider-delegated usage mechanism for member sharing',
     ],
+    forbidden: ['does not offer delegated usage', 'cannot be shared between accounts'],
   },
   {
     path: '/docs/coding-tools',
@@ -55,17 +79,26 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[] }> =
       'not a spending limit',
       'Images, audio, and files are refused',
       'best-effort',
+      'Prompt and completion counts are stored individually',
+      'Only when both provider-reported prompt and completion token counts are present and valid',
+      'missing or invalid counts are never invented',
     ],
   },
   {
     path: '/docs/sharing',
     heading: 'Sharing availability',
-    expected: ['409 sharing_unsupported', 'No shared allowance', 'read-only', 'No request form'],
+    expected: [
+      '409 sharing_unsupported',
+      'No shared allowance',
+      'read-only',
+      'No request form',
+      'Family Gateway has no verified provider-supported allowance-sharing mechanism',
+    ],
   },
   {
     path: '/docs/troubleshooting',
     heading: 'Troubleshooting',
-    expected: ['not configured', '409 sharing_unsupported', 'where to get help'],
+    expected: ['not configured', '409 sharing_unsupported', 'where to get help', 'https://accounts.google.com'],
   },
   {
     path: '/docs/privacy-and-security',
@@ -78,7 +111,15 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[] }> =
       'Prompts and responses are never logged',
       'Expiry is recorded as a system event without a member actor',
       'only current members',
+      'verify-full is the production default',
+      'production rejects require',
+      'unverified URL sslmode values',
+      'DATABASE_SSL_CA_PEM',
+      'DATABASE_MIGRATION_SSL_CA_PEM',
+      'prompt and completion counts are stored individually',
+      'missing or invalid counts are never invented',
     ],
+    forbidden: ['Database TLS is configurable', 'where certificate verification is required'],
   },
 ];
 
@@ -139,6 +180,11 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
 }
 
 test('docs deep links serve the SPA and every guide keeps the current limits honest', async () => {
+  assert.deepEqual(
+    Object.keys(DOC_SEARCH_TEXT).sort(),
+    DOC_PAGES.map((docPage) => docPage.path).sort(),
+    'generated body search index covers every docs page',
+  );
   for (const route of [...DOC_ROUTES, { path: '/docs/not-a-real-guide', heading: '', expected: [] }]) {
     const response = await fetch(`${server.baseUrl}${route.path}`, { headers: { accept: 'text/html' } });
     assert.equal(response.status, 200, `${route.path} returns 200`);
@@ -163,6 +209,23 @@ test('docs deep links serve the SPA and every guide keeps the current limits hon
       assert.ok(
         body.toLowerCase().includes(text.toLowerCase()),
         `${route.path} includes expected current-state copy: ${text}`,
+      );
+    }
+    for (const text of route.forbidden ?? []) {
+      assert.equal(
+        body.toLowerCase().includes(text.toLowerCase()),
+        false,
+        `${route.path} avoids blanket or outdated copy: ${text}`,
+      );
+    }
+    const sectionsText = await page.locator('.docs-sections').innerText();
+    assert.ok((DOC_SEARCH_TEXT[route.path] ?? []).length > 0, `${route.path} has a generated body search index`);
+    const bodyTokens = new Set(sectionsText.toLowerCase().match(/[a-z0-9][a-z0-9_.:/@+-]*/g) ?? []);
+    for (const token of bodyTokens) {
+      if (token.length < 2) continue;
+      assert.ok(
+        searchDocs(token).some((docPage) => docPage.path === route.path),
+        `${route.path} body token "${token}" is searchable`,
       );
     }
     const sidebarActive = page.locator('.docs-nav__link[aria-current="page"]');
@@ -247,19 +310,26 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   assert.match(await page.getByRole('navigation', { name: 'Docs pages' }).innerText(), /Troubleshooting/);
 
   const search = page.locator('#docs-search');
+  const liveStatus = page.locator('.docs-search [role="status"][aria-live="polite"]');
+  assert.equal(await liveStatus.count(), 1, 'search results live region exists before searching');
+  assert.equal(await liveStatus.getAttribute('aria-atomic'), 'true');
+  assert.equal((await liveStatus.innerText()).trim(), '');
   await search.fill('PostgreSQL');
   const results = page.locator('.docs-search__results');
   await results.waitFor({ state: 'visible' });
-  assert.match(await results.innerText(), /pages match/);
+  assert.match(await liveStatus.innerText(), /pages match/);
   assert.ok(await results.getByRole('link', { name: /Coding tools/ }).isVisible());
   await results.getByRole('link', { name: /Coding tools/ }).click();
   await page.waitForURL(/\/docs\/coding-tools$/);
   await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await search.inputValue(), '', 'search clears after following a result');
   assert.equal(await results.count(), 0, 'search results close after navigation');
+  assert.equal(await liveStatus.count(), 1, 'live region persists after navigation');
+  assert.equal((await liveStatus.innerText()).trim(), '');
 
   await search.fill('no-such-guide-xyz');
   await page.getByText(/No page matches/).waitFor({ state: 'visible' });
+  assert.match(await liveStatus.innerText(), /No page matches/);
   assert.equal(await page.locator('.docs-search__list').count(), 0);
 
   await search.fill('OpenRouter');
@@ -269,6 +339,9 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   assert.equal(await results.count(), 0);
 
   for (const [term, expectedTitle] of [
+    ['incur', /Coding tools/],
+    ['card', /Provider connections/],
+    ['dashboard', /Provider connections/],
     ['FAMILY_GATEWAY_ENCRYPTION_KEY', /Privacy and security/],
     ['OPENCODE_PILOT_MODEL_SLUG', /Coding tools/],
     ['OIDC_REDIRECT_URI', /Google sign in/],
@@ -284,7 +357,7 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   }
   await search.fill('');
 
-  await search.fill('Troubleshooting');
+  await search.fill('where to get help');
   await results.waitFor({ state: 'visible' });
   await page.keyboard.press('Tab');
   const resultFocus = await page.evaluate(() => {
@@ -316,6 +389,19 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   await menuButton.click();
   await page.locator('#docs-nav').waitFor({ state: 'visible' });
   assert.equal(await page.getByRole('button', { name: 'Close docs menu' }).getAttribute('aria-expanded'), 'true');
+  await page.keyboard.press('Escape');
+  await page.locator('#docs-nav').waitFor({ state: 'hidden' });
+  assert.equal(await page.getByRole('button', { name: 'Open docs menu' }).getAttribute('aria-expanded'), 'false');
+  const escapeFocus = await page.evaluate(() => {
+    const element = document.activeElement as HTMLElement;
+    return { className: element.className, controls: element.getAttribute('aria-controls') };
+  });
+  assert.match(escapeFocus.className, /docs-menu-toggle/, 'Escape restores focus to the docs menu button');
+  assert.equal(escapeFocus.controls, 'docs-nav');
+
+  await menuButton.click();
+  await page.locator('#docs-nav').waitFor({ state: 'visible' });
+  assert.equal(await page.getByRole('button', { name: 'Close docs menu' }).getAttribute('aria-expanded'), 'true');
   const navTargets = await page.locator('#docs-nav .docs-nav__link').evaluateAll((nodes) =>
     nodes.map((node) => {
       const rect = node.getBoundingClientRect();
@@ -334,6 +420,12 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   await page.getByRole('heading', { level: 1, name: 'Groups and invites', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#docs-nav').isVisible(), false, 'docs menu closes after navigation');
   assert.equal(await page.getByRole('button', { name: 'Open docs menu' }).getAttribute('aria-expanded'), 'false');
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    'main',
+    'mobile docs navigation moves focus to the main content',
+  );
 
   await page.getByRole('button', { name: 'Open docs menu' }).click();
   await page.locator('#docs-nav').waitFor({ state: 'visible' });
@@ -344,6 +436,7 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   await page.waitForURL(/\/docs\/providers$/);
   await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#docs-nav').isVisible(), false, 'docs menu closes after following a mobile search result');
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('button', { name: 'Open menu' }).click();
@@ -353,6 +446,14 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
   await page.waitForURL(/\/docs$/);
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#site-menu').count(), 0, 'site mobile menu closes after navigating to docs');
+
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const sameRouteMenu = page.locator('#site-menu');
+  await sameRouteMenu.waitFor({ state: 'visible' });
+  await sameRouteMenu.getByRole('link', { name: 'Docs', exact: true }).click();
+  await page.waitForFunction(() => document.getElementById('site-menu') === null);
+  assert.match(page.url(), /\/docs$/, 'clicking Docs for the current route keeps the same URL');
+  assert.equal(await page.locator('#site-menu').count(), 0, 'site mobile menu closes when clicking the current-route Docs link');
 
   for (const route of DOC_ROUTES) {
     for (const width of ALL_WIDTHS) {
@@ -366,6 +467,39 @@ test('docs stay responsive and navigable on mobile and tablet widths', async () 
         assert.ok(box && box.width >= 44 && box.height >= 44, `${route.path} docs menu control fits at ${width}px`);
       }
     }
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('docs hash deep links scroll section anchors into the viewport', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'docs-hash');
+
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 375, height: 812 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto(`${server.baseUrl}/docs/providers#usage-tracking-on-openrouter`);
+    const target = page.locator('#usage-tracking-on-openrouter');
+    await target.waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      (id) => {
+        const element = document.getElementById(id);
+        if (!element) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= window.innerHeight && window.scrollY > 0;
+      },
+      'usage-tracking-on-openrouter',
+    );
+    const box = await target.boundingBox();
+    assert.ok(
+      box && box.y >= 0 && box.y + box.height <= viewport.height,
+      `hash target is in the viewport at ${viewport.width}px: ${JSON.stringify(box)}`,
+    );
   }
 
   assert.deepEqual(errors, []);
