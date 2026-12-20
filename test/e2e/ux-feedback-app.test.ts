@@ -599,6 +599,19 @@ test('member roster row keeps clear hierarchy, responsive wrapping, named focusa
   const memberErrors = collectPageErrors(member, 'roster-member');
   await devSignIn(member, { email: longEmail, name: longName });
   await member.goto(`${server.baseUrl}${invitePath}`);
+  await member.getByRole('heading', { name: 'Join Roster House' }).waitFor({ state: 'visible' });
+  const acceptanceText = (await member.locator('.auth-panel .form-panel').innerText()).replace(/\s+/g, ' ');
+  assert.ok(
+    acceptanceText.includes(
+      'Accepting adds you to Roster House; members can see each other’s names, requests are visible only to the current members who sent or received them, and allowance sharing stays off until a provider is verified.',
+    ),
+    `invite acceptance copy must limit request visibility to sender and recipient: ${acceptanceText}`,
+  );
+  assert.equal(
+    acceptanceText.includes('members can see each other’s names and requests'),
+    false,
+    'invite copy must not claim all members can see each other’s requests',
+  );
   await member.getByRole('button', { name: 'Join Roster House', exact: true }).click();
   await member.waitForURL(new RegExp(`/app/groups/${groupId}$`));
   await member.getByRole('heading', { level: 1, name: 'Roster House' }).waitFor({ state: 'visible' });
