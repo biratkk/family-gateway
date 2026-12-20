@@ -24,7 +24,7 @@ function safeReturnTo(value: string | null): string {
 }
 
 export function SignInPage() {
-  const { session, loading, refresh } = useSession();
+  const { session, loading, error, refresh } = useSession();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const returnTo = safeReturnTo(searchParams.get('returnTo'));
@@ -34,6 +34,16 @@ export function SignInPage() {
   const [name, setName] = React.useState('');
   const [devError, setDevError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const [retrying, setRetrying] = React.useState(false);
+
+  async function retrySession() {
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -64,6 +74,7 @@ export function SignInPage() {
     );
   }
 
+  const backendUnavailable = Boolean(error) && !session;
   const googleEnabled = Boolean(session?.auth.google);
   const devMode = Boolean(session?.auth.devMode);
 
@@ -108,7 +119,34 @@ export function SignInPage() {
 
         <div className="form-panel">
           <h2 className="section-title text-xl">Continue with Google</h2>
-          {googleEnabled ? (
+          {backendUnavailable ? (
+            <>
+              <Alert variant="destructive" role="alert" data-testid="backend-unavailable-alert">
+                <span className="block font-semibold">Family Gateway’s backend is unavailable right now.</span>
+                The sign-in service could not be reached, so Google sign-in is disabled. This is a backend availability
+                problem, not a missing Google or OIDC configuration.
+              </Alert>
+              {error ? (
+                <p className="small muted" data-testid="backend-error-detail">
+                  {error}
+                </p>
+              ) : null}
+              <div className="btn-row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void retrySession()}
+                  disabled={retrying}
+                  aria-busy={retrying}
+                >
+                  {retrying ? 'Checking again…' : 'Check again'}
+                </Button>
+                <Button type="button" disabled>
+                  Continue with Google
+                </Button>
+              </div>
+            </>
+          ) : googleEnabled ? (
             <>
               <p className="small muted">
                 You’ll be sent to Google, then returned to Family Gateway
