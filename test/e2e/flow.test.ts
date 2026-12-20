@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -637,6 +638,13 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.equal(afterInvalid.body.connections.length, beforeInvalid.body.connections.length);
   assert.equal(await page.locator('article.ledger-row').filter({ hasText: 'Bad key' }).count(), 0);
 
+  const ciphertextBeforeDisconnect = withDatabase((db) => {
+    const row = db
+      .prepare("SELECT credential_ciphertext FROM provider_connections WHERE label = 'Claude key'")
+      .get() as { credential_ciphertext: string };
+    assert.ok(row.credential_ciphertext.length > 0);
+    return row.credential_ciphertext;
+  });
   await page.getByRole('button', { name: 'Disconnect Claude key' }).click();
   await page.getByRole('status').filter({ hasText: /Disconnected Claude key\./ }).waitFor({ state: 'visible' });
   const disconnectedCard = page.locator('article.ledger-row').filter({ hasText: 'Claude key' });
@@ -665,6 +673,14 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     assert.equal(row.credential_tag, '');
   } finally {
     atRest.close();
+  }
+  for (const path of [server.databasePath, `${server.databasePath}-wal`]) {
+    if (!existsSync(path)) continue;
+    assert.equal(
+      readFileSync(path).includes(Buffer.from(ciphertextBeforeDisconnect)),
+      false,
+      `disconnected ciphertext should not remain in ${path}`,
+    );
   }
 
   for (const width of [320, 375, 414, 768]) {

@@ -291,7 +291,7 @@ export function disconnectProvider(
   connectionId: string,
 ): { connection: ConnectionView; revokedShares: number; canceledRequests: number } {
   const now = ctx.clock.now().toISOString();
-  return inImmediateTransaction(ctx.db, () => {
+  const result = inImmediateTransaction(ctx.db, () => {
     const row = getOwnedRow(ctx, userId, connectionId);
     if (row.status !== 'active') throw conflict('connection_revoked', 'This provider connection is already disconnected.');
     const info = providerInfo(row.provider);
@@ -356,5 +356,7 @@ export function disconnectProvider(
       canceledRequests: pendingRequests.length,
     };
   });
+  ctx.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  return result;
 }
 
