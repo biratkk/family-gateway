@@ -8,6 +8,7 @@ modern-minimal (ledger console)
 ## Macrostructure family
 - Marketing landing: centered editorial format adapted from the Fonting reference — short centered hero with quiet descriptor, one large display title, one-sentence lede, pill primary CTA, quiet arrow text link, gating note, and a six-tile specimen strip of real provider and flow statuses; then four sections separated by centered 1px hairlines, each with a centered heading and a quiet grey stage holding white product UI (request flow, provider ledger, capability cards, house rules + closing action).
 - App pages: Workbench — short page title on the canvas, then stacked white panels; the dashboard opens with a weighted allowance overview next to quiet grey stat cards.
+- Docs pages: Long Document — persistent left sidebar (search plus grouped navigation) and a reading column capped at `--docs-content`; overview carries a status ledger and link-card grid, guide pages use stepped blocks, callouts and a previous/next pager. Below 1024px the sidebar collapses behind one docs menu button.
 - Auth pages: single centred panel on the shared canvas with header and footer.
 
 ## Theme
@@ -35,7 +36,7 @@ modern-minimal (ledger console)
 - Explanatory copy: landing section intros and cards use at most one concise, plain, memorable sentence. Essential limitations stay explicit; dense caveats and security disclosures live on the relevant app page (Providers and Coding tools).
 
 ## Spacing
-4-point named scale in `tokens.css` (`--space-1` … `--space-28`). Panels: 20 mobile / 28–32 desktop. Landing sections: generous vertical padding with centered hairlines. Quiet cards share one internal padding rhythm.
+4-point named scale in `tokens.css` (`--space-1` … `--space-28`). Panels: 20 mobile / 28–32 desktop. Landing sections: generous vertical padding with centered hairlines. Quiet cards share one internal padding rhythm. Docs layout uses `--docs-nav` (236px) and `--docs-content` (880px) with the same spacing scale.
 
 ## Shape and depth
 - Frame radius 28 desktop / 22 mobile; panels 22; quiet cards and ledger lists 18; controls 10; status chips 8; landing CTA pills use the pill radius.
@@ -56,11 +57,12 @@ modern-minimal (ledger console)
 ## Honesty and disclosures
 - Landing product moments use only real existing statuses (provider readiness, request flow, capability availability, OpenCode pilot availability). No fake metrics, fake screenshots or invented features.
 - Gating stays explicit: sharing is off for every launch provider, OpenCode is an opt-in experimental pilot off by default and unavailable on PostgreSQL, and T3Code and Pi are unavailable.
-- Detailed security and reporting disclosures live on the Providers page (key secrecy, media-neutral disconnect cleanup caveat, OpenRouter estimate/calculated/unknown labels), the Coding tools page (pilot billing, cap, revocation and scope limits), and the Group and dashboard privacy copy.
+- Detailed security and reporting disclosures live on the Providers page (key secrecy, media-neutral disconnect cleanup caveat, OpenRouter estimate/calculated/unknown labels), the Coding tools page (pilot billing, cap, revocation and scope limits), and the Group and dashboard privacy copy. The `/docs` guide repeats those limits for readers without changing the product disclosures.
+- Docs navigation uses the same top bar and footer as the site; Docs is added to site, app, and footer navigation. Guides link back to the live app pages instead of duplicating controls.
 - Analytics render only from real loaded values. The allowance meter renders only when the provider reported a positive limit and spend; raw over-limit percentages stay unclamped in text while only the visual bar clamps. Missing spend and unknown limits stay labelled unknown.
 - Zero limits never render a meter or produce non-finite values.
 
 ## Rules
 - Every panel and primary action fits at 320, 375, 414, 768 and desktop without horizontal scroll.
 - Keyboard focus stays visible on every control, link and focusable readiness card.
-- Mobile navigation collapses into one menu button below 900px; `Sign in` stays visible in the top bar on marketing pages.
+- Mobile navigation collapses into one menu button below 900px; `Sign in` stays visible in the top bar on marketing pages. Docs navigation collapses into one docs menu button below 1024px, with search inside the opened panel.

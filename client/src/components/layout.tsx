@@ -9,6 +9,7 @@ const APP_LINKS = [
   { to: '/app', label: 'Ledger', end: true },
   { to: '/app/providers', label: 'Providers', end: false },
   { to: '/app/tools', label: 'Coding tools', end: false },
+  { to: '/docs', label: 'Docs', end: false },
 ];
 
 export function HashScroller() {
@@ -88,6 +89,9 @@ export function SiteHeader() {
           <Link className="nav-link" to="/#provider-status">
             Provider status
           </Link>
+          <NavLink className="nav-link" to="/docs">
+            Docs
+          </NavLink>
         </nav>
         <div className="nav-actions">
           {authenticated ? (
@@ -111,6 +115,9 @@ export function SiteHeader() {
             <Link className="nav-link" to="/#provider-status">
               Provider status
             </Link>
+            <NavLink className="nav-link" to="/docs">
+              Docs
+            </NavLink>
           </nav>
         </div>
       ) : null}
@@ -150,6 +157,9 @@ export function SiteFooter() {
             <ul className="footer-links">
               <li>
                 <Link to="/">Overview</Link>
+              </li>
+              <li>
+                <Link to="/docs">Docs</Link>
               </li>
               <li>
                 <Link to="/signin">Sign in</Link>
