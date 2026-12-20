@@ -42,6 +42,7 @@ export async function startE2EServer(env: Record<string, string>): Promise<Runni
       PORT: String(port),
       HOST: '127.0.0.1',
       APP_BASE_URL: baseUrl,
+      OIDC_REDIRECT_URI: `${baseUrl}/auth/callback`,
       DATABASE_PATH: databasePath,
       FAMILY_GATEWAY_ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
       CLIENT_DIST_PATH: resolve(REPO_ROOT, 'dist/client'),
