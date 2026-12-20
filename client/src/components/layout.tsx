@@ -16,11 +16,34 @@ function focusHashTarget(target: HTMLElement): void {
   target.focus({ preventScroll: true });
 }
 
-function focusMainContent(): void {
+function focusMainContent(options: { scroll?: boolean } = {}): void {
   const main = document.getElementById('main');
   if (!main) return;
   main.focus({ preventScroll: true });
-  main.scrollIntoView({ block: 'start' });
+  if (options.scroll) main.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+function scrollToTop(): void {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+}
+
+function runAfterLayout(work: () => void): () => void {
+  let secondFrame = 0;
+  const firstFrame = requestAnimationFrame(() => {
+    secondFrame = requestAnimationFrame(work);
+  });
+  return () => {
+    cancelAnimationFrame(firstFrame);
+    cancelAnimationFrame(secondFrame);
+  };
+}
+
+function isNormalControlFocused(): boolean {
+  const element = document.activeElement;
+  if (!(element instanceof HTMLElement) || element === document.body || !element.isConnected) return false;
+  return element.matches(
+    'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="combobox"], [tabindex]:not([tabindex="-1"])',
+  );
 }
 
 function SkipLink() {
@@ -30,7 +53,7 @@ function SkipLink() {
       href="#main"
       onClick={(event) => {
         event.preventDefault();
-        focusMainContent();
+        focusMainContent({ scroll: true });
       }}
     >
       Skip to content
@@ -45,16 +68,29 @@ export function HashScroller() {
   React.useEffect(() => {
     const isInitialRender = initialRender.current;
     initialRender.current = false;
-    if (location.hash) {
-      const target = document.getElementById(location.hash.slice(1));
+    const targetId = location.hash ? location.hash.slice(1) : '';
+    if (!isInitialRender) {
+      return runAfterLayout(() => {
+        if (targetId) {
+          const target = document.getElementById(targetId);
+          if (target) {
+            target.scrollIntoView({ block: 'start', behavior: 'instant' });
+            focusHashTarget(target);
+            return;
+          }
+        }
+        scrollToTop();
+      });
+    }
+    if (targetId) {
+      const target = document.getElementById(targetId);
       if (target) {
-        target.scrollIntoView({ block: 'start' });
-        if (!isInitialRender) focusHashTarget(target);
+        target.scrollIntoView({ block: 'start', behavior: 'instant' });
         return;
       }
     }
     window.scrollTo(0, 0);
-  }, [location.pathname, location.hash]);
+  }, [location.pathname, location.hash, location.key]);
 
   return null;
 }
@@ -69,8 +105,12 @@ export function RouteFocus() {
       return;
     }
     if (location.hash) return;
-    focusMainContent();
-  }, [location.pathname, location.hash]);
+    return runAfterLayout(() => {
+      scrollToTop();
+      if (isNormalControlFocused()) return;
+      focusMainContent();
+    });
+  }, [location.pathname, location.hash, location.key]);
 
   return null;
 }
@@ -182,10 +222,10 @@ export function SiteHeader() {
       {menuOpen ? (
         <div className="nav-sheet" id="site-menu">
           <nav className="container nav-sheet__inner" aria-label="Main menu">
-            <Link className="nav-link" to="/#how-it-works">
+            <Link className="nav-link" to="/#how-it-works" onClick={() => closeMenu(false)}>
               How it works
             </Link>
-            <Link className="nav-link" to="/#provider-status">
+            <Link className="nav-link" to="/#provider-status" onClick={() => closeMenu(false)}>
               Provider status
             </Link>
           </nav>
@@ -322,7 +362,7 @@ export function AppLayout() {
           <div className="nav-sheet" id="app-menu">
             <nav className="container nav-sheet__inner" aria-label="Dashboard menu">
               {APP_LINKS.map((link) => (
-                <NavLink key={link.to} className="nav-link" to={link.to} end={link.end}>
+                <NavLink key={link.to} className="nav-link" to={link.to} end={link.end} onClick={() => closeMenu(false)}>
                   {link.label}
                 </NavLink>
               ))}

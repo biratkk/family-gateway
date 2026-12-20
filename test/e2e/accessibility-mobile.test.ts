@@ -203,6 +203,63 @@ async function assertControlSize(page: Page, target: Locator, label: string): Pr
   assert.ok(box && box.width >= 44 && box.height >= 44, `${label} should be at least 44x44, got ${JSON.stringify(box)}`);
 }
 
+async function assertRouteLayout(page: Page, label: string): Promise<void> {
+  const layout = await page.evaluate(() => {
+    const header = document.querySelector('.site-nav')?.getBoundingClientRect();
+    const heading = document.querySelector('#main h1')?.getBoundingClientRect();
+    return {
+      scrollY: window.scrollY,
+      viewportHeight: window.innerHeight,
+      header: header ? { top: header.top, bottom: header.bottom, height: header.height } : null,
+      heading: heading ? { top: heading.top, bottom: heading.bottom, height: heading.height } : null,
+    };
+  });
+  assert.ok(layout.scrollY <= 1, `${label}: route change should return to the top (scrollY ${layout.scrollY})`);
+  assert.ok(layout.header && layout.header.height > 0, `${label}: header should be rendered`);
+  assert.ok(
+    layout.header.top >= -1 && layout.header.bottom > 0 && layout.header.bottom <= layout.viewportHeight,
+    `${label}: header should stay visible at the top of the viewport (${JSON.stringify(layout.header)})`,
+  );
+  assert.ok(layout.heading && layout.heading.height > 0, `${label}: page heading should be rendered`);
+  assert.ok(
+    layout.heading.top >= layout.header.bottom - 1,
+    `${label}: page heading should sit below the header, not scrolled above it (${JSON.stringify({ header: layout.header, heading: layout.heading })})`,
+  );
+  assert.ok(
+    layout.heading.bottom <= layout.viewportHeight,
+    `${label}: page heading should be inside the viewport (${JSON.stringify(layout.heading)})`,
+  );
+}
+
+async function assertHashTargetInView(page: Page, targetId: string, label: string): Promise<void> {
+  const layout = await page.evaluate((id) => {
+    const section = document.getElementById(id);
+    const heading = section?.querySelector('h1, h2, h3') ?? null;
+    if (!section || !heading) return null;
+    const sectionRect = section.getBoundingClientRect();
+    const headingRect = heading.getBoundingClientRect();
+    return {
+      scrollY: window.scrollY,
+      viewportHeight: window.innerHeight,
+      sectionTop: sectionRect.top,
+      headingTop: headingRect.top,
+      headingBottom: headingRect.bottom,
+      headingHeight: headingRect.height,
+    };
+  }, targetId);
+  assert.ok(layout, `${label}: target section and heading should exist`);
+  assert.ok(layout.scrollY > 0, `${label}: page should scroll to the hash target`);
+  assert.ok(
+    layout.sectionTop >= -1 && layout.sectionTop <= 4,
+    `${label}: hash target section should align with the top of the viewport after the menu closes (top ${layout.sectionTop})`,
+  );
+  assert.ok(layout.headingHeight > 0, `${label}: target heading should be rendered`);
+  assert.ok(
+    layout.headingTop >= Math.max(layout.sectionTop, 0) - 1 && layout.headingBottom <= layout.viewportHeight,
+    `${label}: target heading should be fully visible in the viewport (${JSON.stringify(layout)})`,
+  );
+}
+
 test('keyboard-only flow signs in with Google, creates a group, invites a member, and connects a provider', async () => {
   mockOpenRouterUsage('Keyboard key');
   oidc.user = {
@@ -235,6 +292,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   assert.equal(await page.title(), 'Sign in · Family Gateway');
+  await assertRouteLayout(page, 'sign in route');
   await assertNamedControls(page, 'sign in');
 
   const googleLink = page.getByRole('link', { name: 'Continue with Google', exact: true });
@@ -268,6 +326,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await page.getByRole('heading', { level: 1, name: 'Keyboard House' }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   assert.equal(await page.title(), 'Keyboard House · Family Gateway');
+  await assertRouteLayout(page, 'group route');
   await assertNamedControls(page, 'group');
 
   const firstReadiness = page.getByTestId('sharing-readiness').getByRole('article').first();
@@ -293,7 +352,13 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await providersLink.focus();
   await Promise.all([page.waitForURL(/\/app\/providers$/), page.keyboard.press('Enter')]);
   await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await page.waitForTimeout(120);
+  assert.equal(
+    await providersLink.evaluate((element) => element === document.activeElement),
+    true,
+    'route navigation keeps focus on the activated navigation control',
+  );
+  await assertRouteLayout(page, 'providers route');
   assert.equal(await page.title(), 'Provider connections · Family Gateway');
   await assertNamedControls(page, 'providers');
 
@@ -353,7 +418,13 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await ledgerLink.focus();
   await Promise.all([page.waitForURL(/\/app$/), page.keyboard.press('Enter')]);
   await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await page.waitForTimeout(120);
+  assert.equal(
+    await ledgerLink.evaluate((element) => element === document.activeElement),
+    true,
+    'route navigation keeps focus on the activated navigation control',
+  );
+  await assertRouteLayout(page, 'ledger route');
   const overview = page.getByRole('region', { name: 'Ledger overview' });
   await overview.waitFor({ state: 'visible' });
   assert.match(await overview.innerText(), /OpenRouter · Keyboard key/);
@@ -400,6 +471,13 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await siteMenu.waitFor({ state: 'visible' });
   assert.equal(await page.getByRole('button', { name: 'Close menu' }).getAttribute('aria-expanded'), 'true');
   await assertTouchTargets(page, ['#site-menu .nav-link'], 'landing menu sheet');
+  await page.getByRole('button', { name: 'Close menu' }).focus();
+  await page.keyboard.press('Tab');
+  const focusedInsideMenu = await page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    return active?.closest('#site-menu') ? active.innerText.trim() : null;
+  });
+  assert.equal(focusedInsideMenu, 'How it works', 'Tab moves focus inside the open mobile menu');
   await page.keyboard.press('Escape');
   await page.locator('#site-menu').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open menu');
@@ -410,11 +488,21 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.waitForFunction(() => window.location.hash === '#provider-status');
   await page.locator('#site-menu').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.id === 'provider-status');
+  await assertHashTargetInView(page, 'provider-status', 'mobile menu hash navigation');
+
+  await page.getByRole('button', { name: 'Open menu' }).tap();
+  await page.locator('#site-menu').waitFor({ state: 'visible' });
+  await page.locator('#site-menu').getByRole('link', { name: 'Provider status' }).tap();
+  await page.locator('#site-menu').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.waitForFunction(() => document.activeElement?.id === 'provider-status');
+  await assertHashTargetInView(page, 'provider-status', 'mobile same-route hash navigation');
 
   await page.locator('.site-nav .nav-cta').tap();
   await page.waitForURL(/\/signin$/);
   await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
   assert.equal(await page.title(), 'Sign in · Family Gateway');
+  await assertRouteLayout(page, 'sign in route');
   await assertFitsWidths(page, 'sign in', [320, 375, 414]);
   await assertControlSize(page, page.getByRole('link', { name: 'Back to overview' }), 'sign-in back link');
 
@@ -426,6 +514,7 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.getByTestId('nav-user').waitFor({ state: 'attached' });
   assert.match((await page.getByTestId('nav-user').textContent()) ?? '', /Grace Mobile/);
   assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  await assertRouteLayout(page, 'dashboard initial load');
   await assertFitsWidths(page, 'dashboard', [320, 375, 414]);
   await assertTouchTargets(
     page,
@@ -444,7 +533,9 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.getByRole('button', { name: 'Create private group' }).tap();
   await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
   await page.getByRole('heading', { level: 1, name: 'Touch House' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
   assert.equal(await page.title(), 'Touch House · Family Gateway');
+  await assertRouteLayout(page, 'group route');
   await assertFitsWidths(page, 'group', [320, 375, 414]);
 
   const inviteSection = page.locator('section[aria-labelledby="invite-title"]');
@@ -465,7 +556,9 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.waitForURL(/\/app\/providers$/);
   await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   await page.locator('#app-menu').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
   assert.equal(await page.title(), 'Provider connections · Family Gateway');
+  await assertRouteLayout(page, 'providers route');
   await assertFitsWidths(page, 'providers', [320, 375, 414]);
   await assertTouchTargets(
     page,
@@ -505,14 +598,25 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.locator('#app-menu').getByRole('link', { name: 'Ledger' }).tap();
   await page.waitForURL(/\/app$/);
   await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await assertRouteLayout(page, 'dashboard route');
   await page.locator('.overview-panel').waitFor({ state: 'visible' });
   assert.match(await page.locator('.overview-panel').innerText(), /OpenRouter · Mobile key/);
   assert.match(await page.locator('.overview-panel').innerText(), /\$15\.00/);
   await assertFitsWidths(page, 'dashboard connected', [320, 375, 414]);
 
+  await page.getByRole('button', { name: 'Open menu' }).tap();
+  await page.locator('#app-menu').waitFor({ state: 'visible' });
+  await page.locator('#app-menu').getByRole('link', { name: 'Ledger' }).tap();
+  await page.locator('#app-menu').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await assertRouteLayout(page, 'mobile same-route navigation');
+
   await page.getByRole('button', { name: 'Sign out' }).tap();
   await page.waitForURL(/\/signin\?returnTo=%2Fapp$/);
   await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await assertRouteLayout(page, 'signed out route');
 
   oidc.user = {
     sub: 'a11y-mobile-friend',
