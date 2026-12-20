@@ -187,7 +187,7 @@ export function InvitePage() {
               <p className="small">
                 Accepting adds you to <strong>{invitation.groupName}</strong>; members can see each other’s names,
                 requests are visible only to the current members who sent or received them, and allowance sharing stays
-                off until a provider is verified.
+                off until a provider is verified for sharing.
               </p>
               <div className="btn-row">
                 <Button type="button" onClick={accept} disabled={busy} aria-busy={busy}>

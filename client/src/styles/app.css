@@ -581,20 +581,9 @@
   .dashboard-windows {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-2);
     margin-top: var(--space-4);
-  }
-
-  .dashboard-windows [data-slot='badge'] {
-    height: auto;
-    min-height: 24px;
-    max-width: 100%;
-    padding-block: 4px;
-    line-height: 1.35;
-    text-align: left;
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .prose {
@@ -2138,4 +2127,27 @@
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.dashboard-windows [data-slot='badge'] {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 24px;
+  padding-block: 4px;
+  border-radius: var(--radius-base);
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-windows [data-slot='badge']::before {
+  margin-top: 0.45em;
 }

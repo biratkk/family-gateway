@@ -113,8 +113,8 @@ function isPastTimestamp(iso: string | null, now: Date): boolean {
 
 function lastVerifiedContext(connections: ConnectionView[]): string {
   if (connections.some((connection) => !connection.verifiedAt)) return 'last verified time unknown';
-  const verifiedTimes = new Set(connections.map((connection) => connection.verifiedAt));
-  if (verifiedTimes.size > 1) return 'last verified varies by connection';
+  const verifiedLabels = new Set(connections.map((connection) => formatDateTime(connection.verifiedAt as string)));
+  if (verifiedLabels.size > 1) return 'last verified varies by connection';
   const verifiedAt = connections[0]?.verifiedAt ?? null;
   return verifiedAt ? `last verified ${formatDateTime(verifiedAt)}` : 'last verified time unknown';
 }

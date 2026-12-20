@@ -165,6 +165,99 @@ async function assertFlatSurfaces(page: Page, selector: string, label: string, m
   }
 }
 
+interface WindowBadgeAudit {
+  text: string;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+  whiteSpace: string;
+  overflowX: string;
+  overflowY: string;
+  textAlign: string;
+  lineHeight: number;
+  fontSize: number;
+  radius: number;
+  lineCount: number;
+  maxLineRight: number;
+  contentRight: number;
+  color: string;
+  background: string;
+  borderColor: string;
+  rect: { left: number; right: number; width: number; height: number };
+  container: { left: number; right: number; width: number };
+}
+
+async function assertWindowBadgesFitAndWrap(page: Page, label: string): Promise<WindowBadgeAudit[]> {
+  const badges = await page.evaluate(() => {
+    const container = document.querySelector('.dashboard-windows') as HTMLElement;
+    const containerRect = container.getBoundingClientRect();
+    return Array.from(container.querySelectorAll('[data-slot="badge"]')).map((element) => {
+      const badge = element as HTMLElement;
+      const style = getComputedStyle(badge);
+      const rect = badge.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(badge);
+      const rects = Array.from(range.getClientRects()).filter((line) => line.width > 0 && line.height > 0);
+      const lineTops = new Set(rects.map((line) => Math.round(line.top)));
+      const maxLineRight = rects.reduce((maximum, line) => Math.max(maximum, line.right), rect.left);
+      return {
+        text: badge.innerText.trim(),
+        scrollWidth: badge.scrollWidth,
+        clientWidth: badge.clientWidth,
+        scrollHeight: badge.scrollHeight,
+        clientHeight: badge.clientHeight,
+        whiteSpace: style.whiteSpace,
+        overflowX: style.overflowX,
+        overflowY: style.overflowY,
+        textAlign: style.textAlign,
+        lineHeight: parseFloat(style.lineHeight),
+        fontSize: parseFloat(style.fontSize),
+        radius: parseFloat(style.borderTopLeftRadius),
+        lineCount: lineTops.size,
+        maxLineRight,
+        contentRight: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight),
+        color: style.color,
+        background: style.backgroundColor,
+        borderColor: style.borderTopColor,
+        rect: { left: rect.left, right: rect.right, width: rect.width, height: rect.height },
+        container: { left: containerRect.left, right: containerRect.right, width: containerRect.width },
+      };
+    });
+  });
+  assert.equal(badges.length, 2, `${label}: renders both usage window badges`);
+  for (const badge of badges) {
+    assert.ok(
+      badge.scrollWidth <= badge.clientWidth,
+      `${label}: badge "${badge.text}" scrollWidth ${badge.scrollWidth} must not exceed clientWidth ${badge.clientWidth}`,
+    );
+    assert.ok(
+      badge.scrollHeight <= badge.clientHeight,
+      `${label}: badge "${badge.text}" scrollHeight ${badge.scrollHeight} must not exceed clientHeight ${badge.clientHeight}`,
+    );
+    assert.equal(badge.whiteSpace, 'normal', `${label}: badge text can wrap: ${badge.text}`);
+    assert.equal(badge.overflowX, 'visible', `${label}: badge does not clip horizontally: ${badge.text}`);
+    assert.equal(badge.overflowY, 'visible', `${label}: badge does not clip vertically: ${badge.text}`);
+    assert.equal(badge.textAlign, 'left', `${label}: badge text is left aligned: ${badge.text}`);
+    assert.ok(badge.lineHeight >= badge.fontSize * 1.25, `${label}: badge line-height is readable: ${badge.lineHeight}`);
+    assert.equal(badge.radius, 4, `${label}: badge keeps the 4px radius`);
+    assert.ok(badge.lineCount >= 1, `${label}: badge text has measurable lines`);
+    assert.ok(
+      badge.maxLineRight <= badge.contentRight + 1,
+      `${label}: badge text stays inside its content box without clipping (${badge.maxLineRight} > ${badge.contentRight})`,
+    );
+    assert.ok(
+      badge.rect.left >= badge.container.left - 1 && badge.rect.right <= badge.container.right + 1,
+      `${label}: badge fits within the Usage windows group: ${badge.text}`,
+    );
+    assert.notEqual(badge.color, badge.background, `${label}: badge text remains distinct from its background`);
+    assert.notEqual(badge.color, 'rgba(0, 0, 0, 0)', `${label}: badge text colour is preserved`);
+    assert.notEqual(badge.background, 'rgba(0, 0, 0, 0)', `${label}: badge background is preserved`);
+    assert.notEqual(badge.borderColor, 'rgba(0, 0, 0, 0)', `${label}: badge border colour is preserved`);
+  }
+  return badges;
+}
+
 function withDatabase<T>(fn: (db: DatabaseSync) => T): T {
   const db = new DatabaseSync(server.databasePath);
   try {
@@ -367,6 +460,18 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   );
   assert.equal(bothText.includes('$15.00'), false, 'weekly badge does not imply remaining balance as the limit');
 
+  for (const width of [320, 375, 414, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(60);
+    const audits = await assertWindowBadgesFitAndWrap(page, `fresh usage badges ${width}px`);
+    if (width <= 414) {
+      for (const badge of audits) {
+        assert.ok(badge.lineCount >= 2, `fresh badge wraps into multiple readable lines at ${width}px: ${badge.text}`);
+      }
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   withDatabase((db) => {
     db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
       '2020-01-01T00:00:00.000Z',
@@ -386,6 +491,17 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     staleDailyText.includes(`Weekly window limit: $20.00 provider-reported · last verified ${expectedWeeklyVerified}`),
     'weekly badge keeps its fresh context while daily is stale',
   );
+  for (const width of [320, 375, 414, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(60);
+    const audits = await assertWindowBadgesFitAndWrap(page, `stale daily usage badges ${width}px`);
+    const staleDailyBadge = audits.find((badge) => badge.text.startsWith('Daily usage window:'));
+    assert.ok(staleDailyBadge);
+    if (width <= 414) {
+      assert.ok(staleDailyBadge.lineCount >= 2, `stale daily badge wraps at ${width}px: ${staleDailyBadge.text}`);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.getByRole('button', { name: 'Refresh Daily window key' }).click();
   await page.getByRole('status').filter({ hasText: /Refreshed Daily window key\./ }).waitFor({ state: 'visible' });
@@ -422,6 +538,15 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     `stale weekly snapshot shows expiry, refresh action, and last verified context: ${staleWeeklyText}`,
   );
   assert.ok(staleWeeklyText.includes('Daily usage window: Estimated reset'), 'daily badge stays fresh while weekly is stale');
+  for (const width of [320, 375, 414, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(60);
+    const audits = await assertWindowBadgesFitAndWrap(page, `stale weekly usage badges ${width}px`);
+    const staleWeeklyBadge = audits.find((badge) => badge.text.startsWith('Weekly window limit:'));
+    assert.ok(staleWeeklyBadge);
+    assert.ok(staleWeeklyBadge.lineCount >= 2, `stale weekly badge wraps at ${width}px: ${staleWeeklyBadge.text}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.getByRole('button', { name: 'Refresh Weekly window key' }).click();
   await page.getByRole('status').filter({ hasText: /Refreshed Weekly window key\./ }).waitFor({ state: 'visible' });
@@ -443,8 +568,9 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   assert.equal(refreshedWeeklyText.includes('estimate expired'), false);
   assert.equal(refreshedWeeklyText.includes('Jan 1, 2020'), false);
 
-  for (const width of [320, 375, 768, 1280]) {
+  for (const width of [320, 375, 414, 768, 1280]) {
     await assertNoOverflow(page, width, 'dashboard usage windows');
+    await assertWindowBadgesFitAndWrap(page, `refreshed usage badges ${width}px`);
     const fits = await page.evaluate(() => {
       const header = document.querySelector('.page-head') as HTMLElement;
       const windows = document.querySelector('.dashboard-windows') as HTMLElement;
@@ -474,6 +600,98 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   assert.equal((await noLimitPage.locator('.page-head').innerText()).includes('resets'), false, 'no invented reset time is shown');
   assert.deepEqual(noLimitErrors, []);
   await noLimitContext.close();
+});
+
+test('dashboard usage badges wrap long fresh, stale, and multiple-connection values without clipping on mobile', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'dashboard-windows-multi');
+  await devSignIn(page, { email: 'windows.multi@example.test', name: 'Multi Window Owner' });
+
+  const responses: Record<string, unknown> = {
+    'multi-daily-key-a': { label: 'Multi daily A', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' },
+    'multi-daily-key-b': { label: 'Multi daily B', limit: 12, limit_remaining: 5, usage: 7, limit_reset: 'daily' },
+    'multi-weekly-key-a': { label: 'Multi weekly A', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' },
+    'multi-weekly-key-b': { label: 'Multi weekly B', limit: 30, limit_remaining: 25, usage: 5, limit_reset: 'weekly' },
+  };
+  upstream.openRouter = (request) => {
+    const authorization = request.authorization ?? '';
+    const key = Object.keys(responses).find((candidate) => authorization.includes(candidate));
+    assert.ok(key, `unexpected OpenRouter test key authorization: ${authorization}`);
+    return { status: 200, body: { data: responses[key] } };
+  };
+
+  await connectOpenRouter(page, 'Multi daily A', 'sk-or-v1-multi-daily-key-a');
+  await connectOpenRouter(page, 'Multi daily B', 'sk-or-v1-multi-daily-key-b');
+  await connectOpenRouter(page, 'Multi weekly A', 'sk-or-v1-multi-weekly-key-a');
+  await connectOpenRouter(page, 'Multi weekly B', 'sk-or-v1-multi-weekly-key-b');
+
+  withDatabase((db) => {
+    db.prepare('UPDATE provider_connections SET verified_at = ? WHERE label = ?').run(
+      '2020-01-02T00:00:00.000Z',
+      'Multi weekly B',
+    );
+  });
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const freshMultiText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  assert.ok(freshMultiText.includes('Daily usage window: Estimated reset'), 'fresh multiple daily connections keep estimated reset');
+  assert.ok(
+    freshMultiText.includes('Weekly window limit: Reported limits vary by connection · last verified varies by connection'),
+    `fresh multiple weekly connections show varying limits and freshness: ${freshMultiText}`,
+  );
+  for (const width of [320, 375, 414, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(60);
+    const audits = await assertWindowBadgesFitAndWrap(page, `fresh multiple usage badges ${width}px`);
+    if (width <= 414) {
+      for (const badge of audits) {
+        assert.ok(badge.lineCount >= 2, `fresh multiple badge wraps at ${width}px: ${badge.text}`);
+      }
+    }
+  }
+
+  withDatabase((db) => {
+    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+      '2020-01-01T00:00:00.000Z',
+      '2020-01-01T00:00:00.000Z',
+      'Multi daily A',
+    );
+    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+      '2020-01-01T00:00:00.000Z',
+      '2020-01-01T00:00:00.000Z',
+      'Multi weekly A',
+    );
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const staleMultiText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  assert.ok(
+    staleMultiText.includes('Daily usage window: Estimate expired · refresh to update · last verified varies by connection'),
+    `stale multiple daily connections show expiry and varying freshness: ${staleMultiText}`,
+  );
+  assert.ok(
+    staleMultiText.includes(
+      'Weekly window limit: Reported limits vary by connection · estimate expired · refresh to update · last verified varies by connection',
+    ),
+    `stale multiple weekly connections show expiry and varying freshness: ${staleMultiText}`,
+  );
+  for (const width of [320, 375, 414, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(60);
+    await assertNoOverflow(page, width, 'multiple usage badges');
+    const audits = await assertWindowBadgesFitAndWrap(page, `stale multiple usage badges ${width}px`);
+    const staleDailyBadge = audits.find((badge) => badge.text.startsWith('Daily usage window:'));
+    const staleWeeklyBadge = audits.find((badge) => badge.text.startsWith('Weekly window limit:'));
+    assert.ok(staleDailyBadge);
+    assert.ok(staleWeeklyBadge);
+    if (width <= 414) {
+      assert.ok(staleDailyBadge.lineCount >= 2, `stale multiple daily badge wraps at ${width}px: ${staleDailyBadge.text}`);
+    }
+    assert.ok(staleWeeklyBadge.lineCount >= 2, `stale multiple weekly badge wraps at ${width}px: ${staleWeeklyBadge.text}`);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
 });
 
 test('group activity is an accessible semantic table with real columns, privacy rules, responsive layout, and an empty state', async () => {
@@ -691,7 +909,7 @@ test('member roster row keeps clear hierarchy, responsive wrapping, named focusa
   const acceptanceText = (await member.locator('.auth-panel .form-panel').innerText()).replace(/\s+/g, ' ');
   assert.ok(
     acceptanceText.includes(
-      'Accepting adds you to Roster House; members can see each other’s names, requests are visible only to the current members who sent or received them, and allowance sharing stays off until a provider is verified.',
+      'Accepting adds you to Roster House; members can see each other’s names, requests are visible only to the current members who sent or received them, and allowance sharing stays off until a provider is verified for sharing.',
     ),
     `invite acceptance copy must limit request visibility to sender and recipient: ${acceptanceText}`,
   );
