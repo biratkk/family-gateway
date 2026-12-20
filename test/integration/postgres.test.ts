@@ -428,8 +428,10 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
   }
 
   const contractSchema = uniqueName('fg_schema_contract');
+  const otherSchema = uniqueName('fg_schema_other');
   await withAdmin(async (client) => {
     await client.query(`CREATE SCHEMA "${contractSchema}"`);
+    await client.query(`CREATE SCHEMA "${otherSchema}"`);
   });
   try {
     await migrateDatabase(directConfig(), { schema: contractSchema });
@@ -523,8 +525,48 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
       );
     });
     await assertUnsupported(/requests_one_pending \(index is not valid\/ready\/live\)/);
+    await withAdmin(async (client) => {
+      await client.query(
+        `UPDATE pg_index SET indisvalid = true WHERE indexrelid = format('%I.%I', $1::text, 'requests_one_pending')::regclass`,
+        [contractSchema],
+      );
+      await client.query(`ALTER TABLE "${contractSchema}".users ADD COLUMN "constructor" text`);
+      await client.query(`ALTER TABLE "${contractSchema}".users ADD COLUMN "toString" text`);
+    });
+    await assertUnsupported(/users\.constructor \(unexpected column\).*users\.toString \(unexpected column\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".users DROP COLUMN "constructor"`);
+      await client.query(`ALTER TABLE "${contractSchema}".users DROP COLUMN "toString"`);
+      await client.query(`ALTER TABLE "${contractSchema}".shares DROP CONSTRAINT shares_granted_units_check`);
+      await client.query(
+        `ALTER TABLE "${contractSchema}".shares ADD CONSTRAINT shares_granted_units_check CHECK (granted_units > 0) NOT VALID`,
+      );
+    });
+    await assertUnsupported(/shares \(check constraint shares_granted_units_check is NOT VALID\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".shares DROP CONSTRAINT shares_granted_units_check`);
+      await client.query(
+        `ALTER TABLE "${contractSchema}".shares ADD CONSTRAINT shares_granted_units_check CHECK (granted_units > 0)`,
+      );
+      await client.query(`ALTER TABLE "${contractSchema}".invitations DROP CONSTRAINT invitations_token_hash_key`);
+      await client.query(
+        `ALTER TABLE "${contractSchema}".invitations ADD CONSTRAINT invitations_token_hash_key UNIQUE (token_hash) DEFERRABLE INITIALLY DEFERRED`,
+      );
+    });
+    await assertUnsupported(/invitations \(unique constraint invitations_token_hash_key must be non-deferrable and initially immediate\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".invitations DROP CONSTRAINT invitations_token_hash_key`);
+      await client.query(`ALTER TABLE "${contractSchema}".invitations ADD CONSTRAINT invitations_token_hash_key UNIQUE (token_hash)`);
+      await client.query(`CREATE TABLE "${otherSchema}".groups (id TEXT PRIMARY KEY)`);
+      await client.query(`ALTER TABLE "${contractSchema}".requests DROP CONSTRAINT requests_group_id_fkey`);
+      await client.query(
+        `ALTER TABLE "${contractSchema}".requests ADD CONSTRAINT requests_group_id_fkey FOREIGN KEY (group_id) REFERENCES "${otherSchema}".groups(id) ON DELETE CASCADE`,
+      );
+    });
+    await assertUnsupported(/requests \(foreign key .* references schema "fg_schema_other_[^"]*", expected "fg_schema_contract_[^"]*"\)/);
   } finally {
     await dropSchema(contractSchema);
+    await dropSchema(otherSchema);
   }
 
   const failedSchema = uniqueName('fg_migrate_fail');
@@ -633,6 +675,20 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
     await assert.rejects(db.run('DROP TABLE users'), /permission denied|must be owner/);
 
     await withAdmin(async (client) => {
+      await client.query(`REVOKE USAGE ON SCHEMA "${schema}" FROM "${role}"`);
+    });
+    await assert.rejects(
+      openAppDatabase(migrationDatabase, { schema }),
+      new RegExp(`missing required grants: schema "${schema}" \\(USAGE\\)`),
+      'missing schema USAGE must be reported as a missing grant rather than a schema resolution error',
+    );
+    await assert.rejects(
+      migrateDatabase(migrationDatabase, { schema }),
+      new RegExp(`missing required grants: schema "${schema}" \\(USAGE\\)`),
+      'db:migrate must report missing schema USAGE as a missing grant',
+    );
+    await withAdmin(async (client) => {
+      await client.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`);
       await client.query(`REVOKE UPDATE ON TABLE "${schema}".users FROM "${role}"`);
     });
     await assert.rejects(

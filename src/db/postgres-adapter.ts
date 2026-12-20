@@ -183,11 +183,18 @@ async function verifySchemaTarget(client: pg.PoolClient, schema: string): Promis
 }
 
 async function verifyInitialized(client: pg.PoolClient, schema: string): Promise<void> {
-  const table = await client.query<{ table_name: string | null }>(
-    "SELECT to_regclass(format('%I.%I', $1::text, 'schema_migrations'))::text AS table_name",
+  const table = await client.query<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1
+         AND c.relname = 'schema_migrations'
+         AND c.relkind IN ('r', 'p')
+     ) AS present`,
     [schema],
   );
-  if (!table.rows[0]?.table_name) {
+  if (!table.rows[0]?.present) {
     throw new Error(
       `Database schema "${schema}" is not initialized. Run \`npm run db:migrate\` before starting the server.`,
     );
@@ -204,10 +211,15 @@ async function verifyGrantsAndRelations(client: pg.PoolClient, schema: string): 
   const missingGrants: string[] = [];
   if (!schemaPrivilege.rows[0]?.can_use) missingGrants.push(`schema "${schema}" (USAGE)`);
   const migrationGrant = await client.query<{ can_select: boolean }>(
-    "SELECT has_table_privilege(current_user, to_regclass(format('%I.%I', $1::text, 'schema_migrations')), 'SELECT') AS can_select",
+    `SELECT has_table_privilege(current_user, c.oid, 'SELECT') AS can_select
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = $1
+       AND c.relname = 'schema_migrations'
+       AND c.relkind IN ('r', 'p')`,
     [schema],
   );
-  if (!migrationGrant.rows[0]?.can_select) missingGrants.push('schema_migrations (SELECT)');
+  if (migrationGrant.rows[0]?.can_select !== true) missingGrants.push('schema_migrations (SELECT)');
   const tableRows = await client.query<{
     relname: string;
     can_select: boolean;
@@ -324,7 +336,7 @@ async function verifyColumns(client: pg.PoolClient, schema: string): Promise<str
       }
     }
     for (const column of actual.keys()) {
-      if (!(column in expected)) problems.push(`${table}.${column} (unexpected column)`);
+      if (!Object.hasOwn(expected, column)) problems.push(`${table}.${column} (unexpected column)`);
     }
   }
   return problems;
@@ -335,6 +347,10 @@ interface ConstraintRow {
   contype: string;
   table_name: string;
   referenced_table: string | null;
+  referenced_schema: string | null;
+  convalidated: boolean;
+  condeferrable: boolean;
+  condeferred: boolean;
   confdeltype: string | null;
   confupdtype: string | null;
   columns: string[] | null;
@@ -348,6 +364,10 @@ async function verifyConstraints(client: pg.PoolClient, schema: string): Promise
             con.contype,
             tbl.relname AS table_name,
             ref.relname AS referenced_table,
+            ref_ns.nspname AS referenced_schema,
+            con.convalidated,
+            con.condeferrable,
+            con.condeferred,
             con.confdeltype,
             con.confupdtype,
             ARRAY(
@@ -367,6 +387,7 @@ async function verifyConstraints(client: pg.PoolClient, schema: string): Promise
      JOIN pg_class tbl ON tbl.oid = con.conrelid
      JOIN pg_namespace n ON n.oid = con.connamespace
      LEFT JOIN pg_class ref ON ref.oid = con.confrelid
+     LEFT JOIN pg_namespace ref_ns ON ref_ns.oid = ref.relnamespace
      WHERE n.nspname = $1
        AND tbl.relname = ANY($2::text[])
        AND con.contype IN ('p', 'u', 'f', 'c')`,
@@ -380,6 +401,25 @@ async function verifyConstraints(client: pg.PoolClient, schema: string): Promise
   for (const row of rows.rows) {
     const columns = row.columns ?? [];
     const referencedColumns = row.referenced_columns ?? [];
+    const kind =
+      row.contype === 'p'
+        ? 'primary key'
+        : row.contype === 'u'
+          ? 'unique'
+          : row.contype === 'f'
+            ? 'foreign key'
+            : 'check';
+    if (row.convalidated !== true) {
+      problems.push(`${row.table_name} (${kind} constraint ${row.conname} is NOT VALID)`);
+    }
+    if (row.condeferrable || row.condeferred) {
+      problems.push(`${row.table_name} (${kind} constraint ${row.conname} must be non-deferrable and initially immediate)`);
+    }
+    if (row.contype === 'f' && row.referenced_schema !== schema) {
+      problems.push(
+        `${row.table_name} (foreign key ${row.conname} references schema "${row.referenced_schema ?? 'none'}", expected "${schema}")`,
+      );
+    }
     if (row.contype === 'p') {
       if (primaryKeys.has(row.table_name)) problems.push(`${row.table_name} (duplicate primary key)`);
       primaryKeys.set(row.table_name, columns);
@@ -536,9 +576,9 @@ export async function verifyPostgresReadiness(pool: pg.Pool, schema: string): Pr
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     try {
-      await verifySchemaTarget(client, schema);
       await verifyInitialized(client, schema);
       await verifyGrantsAndRelations(client, schema);
+      await verifySchemaTarget(client, schema);
       await verifySchemaVersion(client, schema);
       await verifySchemaShape(client, schema);
       await client.query('COMMIT');
