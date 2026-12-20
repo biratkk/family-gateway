@@ -11,18 +11,65 @@ const APP_LINKS = [
   { to: '/app/tools', label: 'Coding tools', end: false },
 ];
 
+function focusHashTarget(target: HTMLElement): void {
+  if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+}
+
+function focusMainContent(): void {
+  const main = document.getElementById('main');
+  if (!main) return;
+  main.focus({ preventScroll: true });
+  main.scrollIntoView({ block: 'start' });
+}
+
+function SkipLink() {
+  return (
+    <a
+      className="skip-link"
+      href="#main"
+      onClick={(event) => {
+        event.preventDefault();
+        focusMainContent();
+      }}
+    >
+      Skip to content
+    </a>
+  );
+}
+
 export function HashScroller() {
   const location = useLocation();
+  const initialRender = React.useRef(true);
 
   React.useEffect(() => {
+    const isInitialRender = initialRender.current;
+    initialRender.current = false;
     if (location.hash) {
       const target = document.getElementById(location.hash.slice(1));
       if (target) {
         target.scrollIntoView({ block: 'start' });
+        if (!isInitialRender) focusHashTarget(target);
         return;
       }
     }
     window.scrollTo(0, 0);
+  }, [location.pathname, location.hash]);
+
+  return null;
+}
+
+export function RouteFocus() {
+  const location = useLocation();
+  const initialRender = React.useRef(true);
+
+  React.useEffect(() => {
+    if (initialRender.current) {
+      initialRender.current = false;
+      return;
+    }
+    if (location.hash) return;
+    focusMainContent();
   }, [location.pathname, location.hash]);
 
   return null;
@@ -48,13 +95,16 @@ function MenuToggle({
   open,
   onToggle,
   controls,
+  buttonRef,
 }: {
   open: boolean;
   onToggle: () => void;
   controls: string;
+  buttonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       className="menu-toggle"
       aria-expanded={open}
@@ -67,15 +117,37 @@ function MenuToggle({
   );
 }
 
+function useMenuDisclosure() {
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const toggleRef = React.useRef<HTMLButtonElement | null>(null);
+  const closeMenu = React.useCallback((restoreFocus: boolean) => {
+    setMenuOpen(false);
+    if (restoreFocus) toggleRef.current?.focus();
+  }, []);
+
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeMenu(true);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [menuOpen, closeMenu]);
+
+  return { menuOpen, setMenuOpen, closeMenu, toggleRef };
+}
+
 export function SiteHeader() {
   const { session } = useSession();
   const authenticated = Boolean(session?.authenticated);
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const { menuOpen, setMenuOpen, closeMenu, toggleRef } = useMenuDisclosure();
   const location = useLocation();
 
   React.useEffect(() => {
-    setMenuOpen(false);
-  }, [location.pathname, location.hash]);
+    closeMenu(false);
+  }, [location.pathname, location.hash, closeMenu]);
 
   return (
     <header className="site-nav">
@@ -99,7 +171,12 @@ export function SiteHeader() {
               Sign in
             </Link>
           )}
-          <MenuToggle open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} controls="site-menu" />
+          <MenuToggle
+            open={menuOpen}
+            onToggle={() => setMenuOpen((open) => !open)}
+            controls="site-menu"
+            buttonRef={toggleRef}
+          />
         </div>
       </div>
       {menuOpen ? (
@@ -121,11 +198,9 @@ export function SiteHeader() {
 export function SiteLayout() {
   return (
     <div className="app-frame">
-      <a className="skip-link" href="#main">
-        Skip to content
-      </a>
+      <SkipLink />
       <SiteHeader />
-      <main id="main" className="page">
+      <main id="main" className="page" tabIndex={-1}>
         <Outlet />
       </main>
       <SiteFooter />
@@ -197,12 +272,12 @@ export interface AppOutletContext {
 export function AppLayout() {
   const { session, signOut } = useSession();
   const [signingOut, setSigningOut] = React.useState(false);
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const { menuOpen, setMenuOpen, closeMenu, toggleRef } = useMenuDisclosure();
   const location = useLocation();
 
   React.useEffect(() => {
-    setMenuOpen(false);
-  }, [location.pathname]);
+    closeMenu(false);
+  }, [location.pathname, closeMenu]);
 
   if (!session?.authenticated || !session.user) return null;
 
@@ -217,9 +292,7 @@ export function AppLayout() {
 
   return (
     <div className="app-frame">
-      <a className="skip-link" href="#main">
-        Skip to content
-      </a>
+      <SkipLink />
       <header className="site-nav">
         <div className="container site-nav__inner">
           <Brand to="/app" label="Family Gateway dashboard" />
@@ -237,7 +310,12 @@ export function AppLayout() {
             <Button type="button" variant="outline" size="sm" onClick={handleSignOut} disabled={signingOut}>
               {signingOut ? 'Signing out…' : 'Sign out'}
             </Button>
-            <MenuToggle open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} controls="app-menu" />
+            <MenuToggle
+              open={menuOpen}
+              onToggle={() => setMenuOpen((open) => !open)}
+              controls="app-menu"
+              buttonRef={toggleRef}
+            />
           </div>
         </div>
         {menuOpen ? (
@@ -253,7 +331,7 @@ export function AppLayout() {
           </div>
         ) : null}
       </header>
-      <main id="main" className="page app-main">
+      <main id="main" className="page app-main" tabIndex={-1}>
         <div className="container">
           <Outlet context={{ session: { ...session, user: session.user } } satisfies AppOutletContext} />
         </div>

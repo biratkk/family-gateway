@@ -173,6 +173,11 @@
     padding-bottom: var(--space-16);
   }
 
+  .page:focus,
+  .page [tabindex='-1']:focus {
+    outline: none;
+  }
+
   .app-main {
     padding-top: var(--space-2);
   }

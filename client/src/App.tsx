@@ -1,7 +1,7 @@
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
-import { AppLayout, HashScroller, SiteLayout } from './components/layout.tsx';
+import { AppLayout, HashScroller, RouteFocus, SiteLayout } from './components/layout.tsx';
 import { SessionProvider, useSession } from './lib/session.tsx';
 import { DashboardPage } from './pages/Dashboard.tsx';
 import { GroupPage } from './pages/Group.tsx';
@@ -70,6 +70,7 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <HashScroller />
+        <RouteFocus />
         <Routes>
           <Route element={<SiteLayout />}>
             <Route path="/" element={<LandingPage />} />
