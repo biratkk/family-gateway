@@ -407,6 +407,22 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   await devSignIn(page, { email: 'windows.owner@example.test', name: 'Window Owner' });
 
   const badgeText = async () => (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  const windowBadgeClasses = async () =>
+    page.locator('.dashboard-windows [data-slot="badge"]').evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        text: (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        className: node.className,
+      })),
+    );
+  const assertExpiredWarning = async (prefix: string, warning: boolean) => {
+    const badge = (await windowBadgeClasses()).find((item) => item.text.startsWith(prefix));
+    assert.ok(badge, `missing ${prefix} badge`);
+    if (warning) {
+      assert.match(badge.className, /\bbadge--warn\b/, `${prefix} expired estimate uses the semantic warning badge`);
+    } else {
+      assert.doesNotMatch(badge.className, /\bbadge--warn\b/, `${prefix} fresh or refreshed window does not carry the warning badge`);
+    }
+  };
   const readProviderData = async () =>
     (await page.evaluate(async () => (await fetch('/api/providers')).json())) as {
       connections: Array<{
@@ -444,6 +460,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   assert.ok(dailyBadgeText.includes('Weekly window limit: Unknown'), 'a daily-only key does not imply a weekly limit');
   assert.equal(dailyBadgeText.includes('$10.00'), false, 'daily key amount is not shown as a weekly window limit');
   assert.equal((await page.locator('.overview-panel').innerText()).includes('Window resets'), false);
+  await assertExpiredWarning('Daily usage window:', false);
 
   await connectOpenRouter(page, 'Weekly window key', weeklyKey);
   await page.goto(`${server.baseUrl}/app`);
@@ -491,6 +508,8 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     staleDailyText.includes(`Weekly window limit: $20.00 provider-reported · last verified ${expectedWeeklyVerified}`),
     'weekly badge keeps its fresh context while daily is stale',
   );
+  await assertExpiredWarning('Daily usage window:', true);
+  await assertExpiredWarning('Weekly window limit:', false);
   for (const width of [320, 375, 414, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
@@ -520,6 +539,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   );
   assert.equal(refreshedDailyText.includes('Estimate expired'), false, 'refresh clears the expired estimate label');
   assert.equal(refreshedDailyText.includes('Jan 1, 2020'), false, 'refresh clears the stale last verified date');
+  await assertExpiredWarning('Daily usage window:', false);
 
   withDatabase((db) => {
     db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
@@ -538,6 +558,8 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     `stale weekly snapshot shows expiry, refresh action, and last verified context: ${staleWeeklyText}`,
   );
   assert.ok(staleWeeklyText.includes('Daily usage window: Estimated reset'), 'daily badge stays fresh while weekly is stale');
+  await assertExpiredWarning('Weekly window limit:', true);
+  await assertExpiredWarning('Daily usage window:', false);
   for (const width of [320, 375, 414, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
@@ -567,6 +589,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   );
   assert.equal(refreshedWeeklyText.includes('estimate expired'), false);
   assert.equal(refreshedWeeklyText.includes('Jan 1, 2020'), false);
+  await assertExpiredWarning('Weekly window limit:', false);
 
   for (const width of [320, 375, 414, 768, 1280]) {
     await assertNoOverflow(page, width, 'dashboard usage windows');
@@ -608,6 +631,13 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
   const errors = collectPageErrors(page, 'dashboard-windows-multi');
   await devSignIn(page, { email: 'windows.multi@example.test', name: 'Multi Window Owner' });
 
+  const windowBadgeClasses = async () =>
+    page.locator('.dashboard-windows [data-slot="badge"]').evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        text: (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        className: node.className,
+      })),
+    );
   const responses: Record<string, unknown> = {
     'multi-daily-key-a': { label: 'Multi daily A', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' },
     'multi-daily-key-b': { label: 'Multi daily B', limit: 12, limit_remaining: 5, usage: 7, limit_reset: 'daily' },
@@ -676,6 +706,11 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
     ),
     `stale multiple weekly connections show expiry and varying freshness: ${staleMultiText}`,
   );
+  for (const prefix of ['Daily usage window:', 'Weekly window limit:']) {
+    const badge = (await windowBadgeClasses()).find((item) => item.text.startsWith(prefix));
+    assert.ok(badge, `missing ${prefix} badge`);
+    assert.match(badge.className, /\bbadge--warn\b/, `stale multiple ${prefix} badge uses the warning style`);
+  }
   for (const width of [320, 375, 414, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
@@ -690,6 +725,249 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
     }
     assert.ok(staleWeeklyBadge.lineCount >= 2, `stale multiple weekly badge wraps at ${width}px: ${staleWeeklyBadge.text}`);
   }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('expired snapshots warn on every usage surface, retain last verified figures, and distinguish mixed expired and unknown windows', async () => {
+  const responses: Record<string, unknown> = {
+    'stale-expired-key': { label: 'Expired daily key', limit: 20, limit_remaining: 12, usage: 8, limit_reset: 'daily' },
+    'stale-fresh-key': { label: 'Fresh daily key', limit: 10, limit_remaining: 6, usage: 4, limit_reset: 'daily' },
+    'stale-unknown-reset-key': { label: 'Unknown reset daily key', limit: 15, limit_remaining: 9, usage: 6, limit_reset: 'daily' },
+  };
+  upstream.openRouter = (request) => {
+    const authorization = request.authorization ?? '';
+    const key = Object.keys(responses).find((candidate) => authorization.includes(candidate));
+    assert.ok(key, `unexpected OpenRouter test key authorization: ${authorization}`);
+    return { status: 200, body: { data: responses[key] } };
+  };
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'stale-surfaces');
+  await devSignIn(page, { email: 'stale.surfaces@example.test', name: 'Stale Surface Tester' });
+
+  await connectOpenRouter(page, 'Expired daily key', 'sk-or-v1-stale-expired-key-1111');
+  await connectOpenRouter(page, 'Fresh daily key', 'sk-or-v1-stale-fresh-key-2222');
+  await connectOpenRouter(page, 'Unknown reset daily key', 'sk-or-v1-stale-unknown-reset-key-3333');
+
+  withDatabase((db) => {
+    db.prepare(
+      'UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?',
+    ).run('2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', 'Expired daily key');
+    db.prepare('UPDATE provider_connections SET provider_reset_at = NULL WHERE label = ?').run(
+      'Unknown reset daily key',
+    );
+  });
+
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const headerText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  assert.match(
+    headerText,
+    /Daily usage window: Estimate expired · refresh to update · reset time unknown for other connections · last verified varies by connection/,
+    `mixed expired + unknown daily windows must surface both conditions: ${headerText}`,
+  );
+  assert.match(headerText, /Weekly window limit: Unknown/);
+  const windowBadgeAudit = await page.locator('.dashboard-windows [data-slot="badge"]').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      text: (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      className: node.className,
+    })),
+  );
+  assert.match(
+    windowBadgeAudit.find((badge) => badge.text.startsWith('Daily usage window:'))?.className ?? '',
+    /\bbadge--warn\b/,
+  );
+  assert.doesNotMatch(
+    windowBadgeAudit.find((badge) => badge.text.startsWith('Weekly window limit:'))?.className ?? '',
+    /\bbadge--warn\b/,
+  );
+
+  const overview = page.locator('.overview-panel');
+  const expiredOverview = overview.locator('.allowance-item').filter({ hasText: 'OpenRouter · Expired daily key' });
+  const freshOverview = overview.locator('.allowance-item').filter({ hasText: 'OpenRouter · Fresh daily key' });
+  const unknownOverview = overview.locator('.allowance-item').filter({ hasText: 'OpenRouter · Unknown reset daily key' });
+  await expiredOverview.waitFor({ state: 'visible' });
+  const expiredOverviewText = await expiredOverview.innerText();
+  for (const expected of [
+    'Estimate expired · refresh to update',
+    'Last verified Jan 1, 2020',
+    'stored figures are not current',
+    '$12.00 last verified remaining',
+    'Used $8.00',
+    'Reported limit $20.00',
+  ]) {
+    assert.ok(expiredOverviewText.includes(expected), `expired overview row should include: ${expected} (got: ${expiredOverviewText})`);
+  }
+  assert.equal(await expiredOverview.locator('.badge--warn').count(), 1);
+  assert.equal(await expiredOverview.locator('.allowance-meter__fill--stale').count(), 1);
+  const freshOverviewText = await freshOverview.innerText();
+  for (const expected of ['$6.00 remaining', 'Used $4.00', 'Reported limit $10.00']) {
+    assert.ok(freshOverviewText.includes(expected), `fresh overview row should include: ${expected}`);
+  }
+  assert.equal(freshOverviewText.includes('Estimate expired'), false);
+  assert.equal(await freshOverview.locator('.badge--warn').count(), 0);
+  assert.equal(await freshOverview.locator('.allowance-meter__fill--stale').count(), 0);
+  const unknownOverviewText = await unknownOverview.innerText();
+  for (const expected of ['$9.00 remaining', 'Used $6.00', 'Reported limit $15.00']) {
+    assert.ok(unknownOverviewText.includes(expected), `unknown-reset overview row should include: ${expected}`);
+  }
+  assert.equal(unknownOverviewText.includes('Estimate expired'), false, 'unknown reset time is not labelled expired');
+  assert.equal(await unknownOverview.locator('.badge--warn').count(), 0);
+  assert.equal(await unknownOverview.locator('.allowance-meter__fill--stale').count(), 0);
+
+  const allowances = page.locator('section[aria-labelledby="allowances-title"]');
+  const expiredRow = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Expired daily key' });
+  const freshRow = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Fresh daily key' });
+  const unknownRow = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Unknown reset daily key' });
+  const expiredRowText = await expiredRow.innerText();
+  for (const expected of [
+    'Estimate expired · refresh to update',
+    'Last verified Jan 1, 2020',
+    'stored figures are not current',
+    'Last verified snapshot',
+    '$12.00 remaining',
+    '$8.00 used of $20.00',
+    'Stored figures are stale and not current until you refresh.',
+  ]) {
+    assert.ok(expiredRowText.includes(expected), `expired dashboard row should include: ${expected} (got: ${expiredRowText})`);
+  }
+  assert.equal(expiredRowText.includes('Provider-reported limit'), false, 'stale figures are not labelled as a current provider-reported limit');
+  assert.equal(await expiredRow.locator('.badge--warn').count(), 1);
+  assert.equal(await expiredRow.locator('.allowance-meter__fill--stale').count(), 1);
+  const freshRowText = await freshRow.innerText();
+  for (const expected of ['Provider-reported limit', '$6.00 remaining', '$4.00 used of $10.00']) {
+    assert.ok(freshRowText.includes(expected), `fresh dashboard row should include: ${expected}`);
+  }
+  assert.equal(freshRowText.includes('Estimate expired'), false);
+  assert.equal(await freshRow.locator('.badge--warn').count(), 0);
+  const unknownRowText = await unknownRow.innerText();
+  for (const expected of ['Provider-reported limit', '$9.00 remaining', '$6.00 used of $15.00', 'Reset time unknown']) {
+    assert.ok(unknownRowText.includes(expected), `unknown-reset dashboard row should include: ${expected}`);
+  }
+  assert.equal(unknownRowText.includes('Estimate expired'), false);
+  assert.equal(await unknownRow.locator('.badge--warn').count(), 0);
+
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+  const expiredCard = page.locator('article.ledger-row').filter({ hasText: 'Expired daily key' });
+  const freshCard = page.locator('article.ledger-row').filter({ hasText: 'Fresh daily key' });
+  const unknownCard = page.locator('article.ledger-row').filter({ hasText: 'Unknown reset daily key' });
+  await expiredCard.waitFor({ state: 'visible' });
+  const expiredCardText = await expiredCard.innerText();
+  for (const expected of [
+    'Estimate expired · refresh to update',
+    'Last verified Jan 1, 2020',
+    'stored figures are stale and not current',
+    'Limit: $20.00',
+    'Used: $8.00',
+    'Last verified remaining: $12.00',
+    'Estimated reset Jan 1, 2020, 12:00 AM UTC expired',
+    'Stored figures are from the last verified snapshot and are not current until you refresh.',
+  ]) {
+    assert.ok(expiredCardText.includes(expected), `expired provider card should include: ${expected} (got: ${expiredCardText})`);
+  }
+  assert.equal(expiredCardText.includes('Provider-reported limit'), false, 'expired provider card does not use the current green label');
+  assert.equal(await expiredCard.locator('.badge--warn').count(), 1);
+  assert.equal(await expiredCard.locator('.allowance-meter__fill--stale').count(), 1);
+  const freshCardText = await freshCard.innerText();
+  for (const expected of ['Provider-reported limit', 'Limit: $10.00', 'Used: $4.00', 'Remaining: $6.00', 'Estimated reset']) {
+    assert.ok(freshCardText.includes(expected), `fresh provider card should include: ${expected}`);
+  }
+  assert.equal(freshCardText.includes('Estimate expired'), false);
+  assert.equal(await freshCard.locator('.badge--warn').count(), 0);
+  assert.equal(await freshCard.locator('.allowance-meter__fill--stale').count(), 0);
+  const unknownCardText = await unknownCard.innerText();
+  for (const expected of ['Provider-reported limit', 'Limit: $15.00', 'Used: $6.00', 'Remaining: $9.00', 'Reset time unknown']) {
+    assert.ok(unknownCardText.includes(expected), `unknown-reset provider card should include: ${expected}`);
+  }
+  assert.equal(unknownCardText.includes('Estimate expired'), false);
+  assert.equal(await unknownCard.locator('.badge--warn').count(), 0);
+  const expiredBadgeBackground = await expiredCard.locator('.usage-warning-badge').evaluate((element) => getComputedStyle(element).backgroundColor);
+  const freshBadgeBackground = await freshCard.locator('[data-slot="badge"]').filter({ hasText: 'Provider-reported limit' }).evaluate((element) => getComputedStyle(element).backgroundColor);
+  assert.notEqual(expiredBadgeBackground, freshBadgeBackground, 'expired warning badge is not styled as the fresh green provider-reported badge');
+
+  for (const width of [320, 375, 414, 768, 1280]) {
+    await assertNoOverflow(page, width, `stale providers ${width}px`);
+    const expiredBadgeFits = await expiredCard.locator('.usage-warning-badge').evaluate((element) => {
+      const card = element.closest('article')!.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+      return {
+        inside: rect.left >= card.left - 1 && rect.right <= card.right + 1,
+        unclipped: element.scrollWidth <= element.clientWidth + 1,
+      };
+    });
+    assert.deepEqual(expiredBadgeFits, { inside: true, unclipped: true });
+  }
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  for (const width of [320, 375, 414, 768, 1280]) {
+    await assertNoOverflow(page, width, `stale dashboard ${width}px`);
+    const expiredWarningFits = await page.locator('.overview-panel .usage-warning-badge').evaluate((element) => {
+      const item = element.closest('.allowance-item')!.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+      return {
+        inside: rect.left >= item.left - 1 && rect.right <= item.right + 1,
+        unclipped: element.scrollWidth <= element.clientWidth + 1,
+      };
+    });
+    assert.deepEqual(expiredWarningFits, { inside: true, unclipped: true });
+    const expiredRowBadgeFits = await page.locator('section[aria-labelledby="allowances-title"] .usage-warning-badge').evaluate((element) => {
+      const row = element.closest('article')!.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+      return {
+        inside: rect.left >= row.left - 1 && rect.right <= row.right + 1,
+        unclipped: element.scrollWidth <= element.clientWidth + 1,
+      };
+    });
+    assert.deepEqual(expiredRowBadgeFits, { inside: true, unclipped: true });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  responses['stale-expired-key'] = { label: 'Expired daily key', limit: 30, limit_remaining: 25, usage: 5, limit_reset: 'daily' };
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'Refresh Expired daily key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Expired daily key\./ }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const card = Array.from(document.querySelectorAll('article.ledger-row')).find((element) =>
+      element.textContent?.includes('Expired daily key'),
+    );
+    return Boolean(card && card.textContent?.includes('Limit: $30.00'));
+  });
+  const refreshedCard = page.locator('article.ledger-row').filter({ hasText: 'Expired daily key' });
+  const refreshedCardText = await refreshedCard.innerText();
+  for (const expected of ['Provider-reported limit', 'Limit: $30.00', 'Used: $5.00', 'Remaining: $25.00', 'Last verified']) {
+    assert.ok(refreshedCardText.includes(expected), `refreshed provider card should include: ${expected}`);
+  }
+  assert.equal(refreshedCardText.includes('Estimate expired'), false);
+  assert.equal(refreshedCardText.includes('Jan 1, 2020'), false, 'refresh replaces the stale last verified timestamp');
+  assert.equal(await refreshedCard.locator('.badge--warn').count(), 0);
+  assert.equal(await refreshedCard.locator('.allowance-meter__fill--stale').count(), 0);
+
+  await page.goto(`${server.baseUrl}/app`);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  const refreshedHeaderText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  assert.equal(refreshedHeaderText.includes('Estimate expired'), false, 'refresh clears the expired window warning');
+  assert.match(refreshedHeaderText, /Daily usage window: Reset time unknown/, 'remaining unknown-reset connection is still surfaced');
+  const refreshedOverview = page.locator('.overview-panel .allowance-item').filter({ hasText: 'OpenRouter · Expired daily key' });
+  const refreshedOverviewText = await refreshedOverview.innerText();
+  for (const expected of ['$25.00 remaining', 'Used $5.00', 'Reported limit $30.00']) {
+    assert.ok(refreshedOverviewText.includes(expected), `refreshed overview row should include: ${expected}`);
+  }
+  assert.equal(refreshedOverviewText.includes('Estimate expired'), false);
+  assert.equal(await refreshedOverview.locator('.badge--warn').count(), 0);
+  assert.equal(await refreshedOverview.locator('.allowance-meter__fill--stale').count(), 0);
+  const refreshedRow = page
+    .locator('section[aria-labelledby="allowances-title"] article.ledger-row')
+    .filter({ hasText: 'OpenRouter · Expired daily key' });
+  const refreshedRowText = await refreshedRow.innerText();
+  for (const expected of ['Provider-reported limit', '$25.00 remaining', '$5.00 used of $30.00']) {
+    assert.ok(refreshedRowText.includes(expected), `refreshed dashboard row should include: ${expected}`);
+  }
+  assert.equal(refreshedRowText.includes('Estimate expired'), false);
+  assert.equal(refreshedRowText.includes('Jan 1, 2020'), false);
+  assert.equal(await refreshedRow.locator('.badge--warn').count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
 });

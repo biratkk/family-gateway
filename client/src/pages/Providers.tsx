@@ -22,7 +22,8 @@ import {
   type RefreshedConnection,
 } from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
-import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
+import { formatExpiredReset, formatLastVerified, usageSnapshotState } from '../lib/usage-status.ts';
+import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, sharingCapabilityBadge } from '../lib/ui.ts';
 import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
 
@@ -32,6 +33,7 @@ function isKeyRejectionError(error: unknown): boolean {
 
 function UsageBlock({ connection }: { connection: ConnectionView }) {
   const usage = connection.usage;
+  const state = usageSnapshotState(connection);
   if (connection.tracking.capability !== 'supported') {
     return (
       <div className="mt-3">
@@ -76,6 +78,66 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
           <span>Provider limit: unknown</span>
         </div>
         <p className="ledger-row__body mt-2">{usage.note}</p>
+      </div>
+    );
+  }
+
+  if (state === 'expired') {
+    return (
+      <div className="mt-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge variant="outline" className={`${WARN_BADGE_CLASS} usage-warning-badge`}>
+            Estimate expired · refresh to update
+          </Badge>
+          <span className="small muted">
+            {formatLastVerified(connection.verifiedAt)} · stored figures are stale and not current.
+          </span>
+        </div>
+        <div className="stat-line mt-2">
+          <span>
+            Limit: <strong>{formatUsd(usage.limitUnits)}</strong>
+          </span>
+          <span>
+            Used: <strong>{usage.usedUnits !== null ? formatUsd(usage.usedUnits) : 'Unknown'}</strong>
+          </span>
+          <span>
+            {usage.remainingUnits === null ? (
+              <>
+                Remaining: <strong>Unknown</strong>
+              </>
+            ) : usage.remainingCalculated ? (
+              <>
+                Calculated last verified remaining: <strong>{formatUsd(usage.remainingUnits)}</strong>
+              </>
+            ) : (
+              <>
+                Last verified remaining: <strong>{formatUsd(usage.remainingUnits)}</strong>
+              </>
+            )}
+          </span>
+          <span>{formatExpiredReset(usage)}</span>
+        </div>
+        {usage.usedUnits !== null && usage.limitUnits > 0 ? (
+          <div
+            className="usage-meter"
+            role="img"
+            aria-label={`Last verified ${formatUsd(usage.usedUnits)} used of ${formatUsd(usage.limitUnits)} reported limit; estimate expired`}
+          >
+            <div className="allowance-meter">
+              <span
+                className="allowance-meter__fill allowance-meter__fill--stale"
+                style={{ width: `${Math.min(100, Math.max(0, (usage.usedUnits / usage.limitUnits) * 100))}%` }}
+              />
+            </div>
+            <div className="allowance-scale">
+              <span>Last verified used {formatUsd(usage.usedUnits)}</span>
+              <span>Reported limit {formatUsd(usage.limitUnits)}</span>
+            </div>
+          </div>
+        ) : null}
+        <p className="ledger-row__body mt-2">
+          {usage.note} Stored figures are from the last verified snapshot and are not current until you refresh.
+        </p>
       </div>
     );
   }
@@ -337,7 +399,7 @@ export function ProvidersPage() {
             <article className="provider-entry" key={info.id}>
               <div className="provider-entry__head">
                 <h3 className="provider-entry__name">{info.name}</h3>
-                <Badge variant="outline" className={WARN_BADGE_CLASS}>
+                <Badge {...sharingCapabilityBadge(info)}>
                   {info.sharing.summary}
                 </Badge>
                 <Badge variant={info.tracking.capability === 'supported' ? 'default' : 'secondary'}>
@@ -497,7 +559,7 @@ export function ProvidersPage() {
                     <h3 className="ledger-row__title" id={`connection-${connection.id}`}>
                       {connection.providerName} · {connection.label}
                     </h3>
-                    <Badge {...capabilityBadge(connection.capabilityLabel)}>{connection.capabilityLabel}</Badge>
+                    <Badge {...capabilityBadge(connection)}>{connection.capabilityLabel}</Badge>
                     {!active ? <Badge variant="secondary">Disconnected</Badge> : null}
                   </div>
                   <p className="ledger-row__meta">

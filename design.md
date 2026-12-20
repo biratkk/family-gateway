@@ -20,7 +20,7 @@ Light mode:
 - `--color-ink-2` `oklch(40% 0.038 257)`
 - `--color-ink-3` `oklch(50% 0.035 257)`
 - `--color-rule` `oklch(92.88% 0.0126 255.5078)` — Exploremiam light border
-- `--color-control-border` `oklch(54% 0.035 257)` — outline button boundary with at least 3:1 contrast against card and paper surfaces
+- `--color-control-border` `oklch(54% 0.035 257)` — interactive boundary for inputs, textareas, selects, theme toggles, menus, and outline buttons with at least 3:1 contrast against card and paper surfaces
 - `--color-accent` `oklch(53% 0.127 163.2)` — deeper emerald so white button text clears 4.5:1; `--color-accent-bright` keeps the reference `oklch(59.6% 0.1274 163.2254)` signal emerald for graphic marks
 - `--color-accent-strong` `oklch(40% 0.10 163)` — emerald ink for links and accent-soft chips
 - `--color-accent-soft` `oklch(95.6% 0.032 163)`
@@ -32,7 +32,7 @@ Dark mode (`:root[data-theme='dark']`, also `.dark` on `<html>`):
 - `--color-page` and `--color-paper` (full-bleed canvas) `oklch(16.63% 0.0262 269.3709)` — Exploremiam deep navy (`#0a0e1a`), naturally dark across the page, app canvas, and navigation with no contrasting outer desk or frame
 - `--color-card` `oklch(20% 0.03 268)` and `--color-paper-2` `oklch(23.5% 0.033 263)` — layered navy surfaces
 - `--color-ink` `oklch(96.83% 0.0069 247.8956)`, `--color-ink-2` `oklch(84% 0.018 252)`, `--color-ink-3` `oklch(71% 0.03 256)`
-- `--color-rule` `oklch(29.5% 0.035 262)` and `--color-control-border` `oklch(58% 0.04 258)` for quiet 1px hairlines and 3:1+ control boundaries
+- `--color-rule` `oklch(29.5% 0.035 262)` and `--color-control-border` `oklch(58% 0.04 258)` for quiet 1px hairlines and 3:1+ interactive boundaries on inputs, textareas, selects, theme toggles, menus, and outline buttons
 - `--color-accent` `oklch(69.59% 0.1491 162.4796)` — Exploremiam lifted emerald (`#10b981`) with deep-navy `--color-accent-ink` `oklch(16.63% 0.0262 269.3709)`, plus lifted `--color-accent-bright`, `--color-accent-strong`, and `--color-accent-soft`
 - `--color-secondary-fill` `oklch(34% 0.038 260)` with hover `oklch(41% 0.04 260)` and `--color-secondary-ink` `oklch(97.5% 0.008 248)` — dark-slate filled secondary controls with near-white text on the deep-navy canvas
 - Semantic warn/danger/positive surfaces are lifted for dark navy with text pairs above 4.5:1; `--color-focus` `oklch(78% 0.145 162)`.
@@ -90,7 +90,7 @@ The reference's 8px radius is not imported: Family Gateway keeps its locked 4px 
 - Gating stays explicit: sharing is off for every launch provider, OpenCode is an opt-in experimental pilot off by default and unavailable on PostgreSQL, and T3Code and Pi are unavailable.
 - Detailed security and reporting disclosures live on the Providers page (key secrecy, media-neutral disconnect cleanup caveat, OpenRouter estimate/calculated/unknown labels), the Coding tools page (pilot billing, cap, revocation and scope limits), and the Group and dashboard privacy copy. The `/docs` guide repeats those limits for readers without changing the product disclosures.
 - Docs navigation uses the same top bar and footer as the site; Docs is added to site, app, and footer navigation. Guides link back to the live app pages instead of duplicating controls.
-- Dashboard usage window badges show only real provider data: estimated resets derived from a reported cadence are labelled estimated, weekly limits are labelled provider-reported, and missing values say `Not available` or `Unknown` rather than inventing reset times or limits. Expired estimates or snapshots show `Estimate expired · refresh to update` with the last verified time instead of presenting stale values as current, and weekly badges keep last verified context.
+- Dashboard usage window badges show only real provider data: estimated resets derived from a reported cadence are labelled estimated, weekly limits are labelled provider-reported, and missing values say `Not available` or `Unknown` rather than inventing reset times or limits. Expired estimates or snapshots show `Estimate expired · refresh to update` with the last verified time instead of presenting stale values as current, and weekly badges keep last verified context. Every surface that displays provider figures (allowance overview, dashboard allowance rows, and provider connection cards) repeats the semantic warning badge, last verified timestamp, and stale meter tone for expired snapshots; mixed daily windows with some expired and some unknown-reset connections surface both conditions, and unknown limits or unknown reset times are never mislabelled expired.
 - Analytics render only from real loaded values. The allowance meter renders only when the provider reported a positive limit and spend; raw over-limit percentages stay unclamped in text while only the visual bar clamps. Missing spend and unknown limits stay labelled unknown.
 - Zero limits never render a meter or produce non-finite values.
 

@@ -40,7 +40,7 @@ export function ThemeMenu() {
           title="Change theme"
           data-testid="theme-menu-trigger"
         >
-          <CurrentIcon size={18} strokeWidth={1.75} aria-hidden="true" />
+          <CurrentIcon className="shrink-0" size={18} strokeWidth={1.75} aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="theme-menu__content">
@@ -81,7 +81,7 @@ export function ThemeOptions({ className }: { className?: string }) {
               aria-pressed={preference === option.value}
               onClick={() => setPreference(option.value)}
             >
-              <OptionIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+              <OptionIcon className="shrink-0" size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>{option.label}</span>
             </button>
           );

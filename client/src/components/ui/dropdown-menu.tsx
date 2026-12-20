@@ -24,7 +24,7 @@ function DropdownMenuContent({
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          'z-50 min-w-[10rem] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-rule)] bg-[var(--color-card)] p-1 text-[var(--color-ink)] shadow-[var(--shadow-lift)]',
+          'z-50 min-w-[10rem] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-control-border)] bg-[var(--color-card)] p-1 text-[var(--color-ink)] shadow-[var(--shadow-lift)]',
           className,
         )}
         {...props}
