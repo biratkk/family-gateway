@@ -289,6 +289,83 @@ test('production requires https for configured and discovered OIDC endpoints', a
   }
 });
 
+test('production OIDC discovery and token requests reject redirects', async () => {
+  const discoveryDocument = {
+    issuer: 'https://issuer.example',
+    authorization_endpoint: 'https://issuer.example/authorize',
+    token_endpoint: 'https://issuer.example/token',
+    jwks_uri: 'https://issuer.example/jwks',
+  };
+  const seen: Array<{ url: string; redirect?: RequestRedirect; body?: string }> = [];
+  const respond = async (url: string): Promise<Response> => {
+    if (url.endsWith('/.well-known/openid-configuration')) {
+      return new Response(JSON.stringify(discoveryDocument), { status: 200 });
+    }
+    if (url === 'https://issuer.example/redirect-discovery') {
+      return new Response(null, { status: 302, headers: { location: 'https://attacker.example/discovery' } });
+    }
+    if (url === 'https://attacker.example/discovery') {
+      return new Response(JSON.stringify(discoveryDocument), { status: 200 });
+    }
+    if (url === 'https://issuer.example/token') {
+      return new Response(null, { status: 302, headers: { location: 'https://attacker.example/token' } });
+    }
+    if (url === 'https://attacker.example/token') {
+      return new Response(JSON.stringify({ id_token: 'redirected-token' }), { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  const redirectAwareFetch: typeof fetch = async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    seen.push({
+      url,
+      redirect: init.redirect,
+      body: typeof init.body === 'string' ? init.body : undefined,
+    });
+    const response = await respond(url);
+    if (response.status >= 300 && response.status < 400) {
+      if (init.redirect === 'error') throw new TypeError('redirect blocked');
+      if (init.redirect === 'manual') return response;
+      const location = response.headers.get('location');
+      if (!location) return response;
+      return respond(location);
+    }
+    return response;
+  };
+
+  const redirectingDiscovery = makeTestConfig({
+    NODE_ENV: 'production',
+    APP_BASE_URL: 'https://gateway.example',
+    OIDC_CLIENT_ID: 'client-id',
+    OIDC_CLIENT_SECRET: 'client-secret',
+    OIDC_ISSUER: 'https://issuer.example',
+    OIDC_DISCOVERY_URL: 'https://issuer.example/redirect-discovery',
+  });
+  const discoveryClient = new OidcClient(redirectingDiscovery.oidc!, redirectAwareFetch);
+  await assert.rejects(discoveryClient.discover(), /OIDC discovery request failed/);
+  assert.equal(seen[0]?.redirect, 'error');
+  assert.equal(seen.some((entry) => entry.url.startsWith('https://attacker.example')), false);
+
+  seen.length = 0;
+  const production = makeTestConfig({
+    NODE_ENV: 'production',
+    APP_BASE_URL: 'https://gateway.example',
+    OIDC_CLIENT_ID: 'client-id',
+    OIDC_CLIENT_SECRET: 'client-secret',
+    OIDC_ISSUER: 'https://issuer.example',
+  });
+  const tokenClient = new OidcClient(production.oidc!, redirectAwareFetch);
+  await tokenClient.discover();
+  await assert.rejects(
+    tokenClient.exchangeCode({ code: 'authorization-code', codeVerifier: 'verifier' }),
+    /Token exchange request failed/,
+  );
+  const tokenCall = seen.find((entry) => entry.url === 'https://issuer.example/token');
+  assert.equal(tokenCall?.redirect, 'error');
+  assert.match(tokenCall?.body ?? '', /client_secret=client-secret/);
+  assert.equal(seen.some((entry) => entry.url.startsWith('https://attacker.example')), false);
+});
+
 test('discovery override still requires the provider issuer to match OIDC_ISSUER', async () => {
   provider.discoveryIssuer = provider.issuer;
   const matching = makeTestConfig({

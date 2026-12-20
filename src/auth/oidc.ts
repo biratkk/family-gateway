@@ -47,12 +47,21 @@ export class OidcClient {
     return this.discovery;
   }
 
+  private fetchBackChannel(url: string, init: RequestInit): Promise<Response> {
+    return this.fetchImpl(url, { ...init, redirect: this.config.requireHttps ? 'error' : 'follow' });
+  }
+
   private async fetchDiscovery(): Promise<OidcDiscovery> {
     const url = this.config.discoveryUrl ?? `${this.config.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`;
-    const response = await this.fetchImpl(url, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(10_000),
-    });
+    let response: Response;
+    try {
+      response = await this.fetchBackChannel(url, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new OidcError('OIDC discovery request failed.');
+    }
     if (!response.ok) throw new OidcError(`OIDC discovery failed with status ${response.status}.`);
     const body = (await response.json()) as Partial<OidcDiscovery>;
     if (!body.authorization_endpoint || !body.token_endpoint || !body.jwks_uri || !body.issuer) {
@@ -119,11 +128,13 @@ export class OidcClient {
       client_secret: this.config.clientSecret,
       code_verifier: params.codeVerifier,
     });
-    const response = await this.fetchImpl(discovery.token_endpoint, {
+    const response = await this.fetchBackChannel(discovery.token_endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
       body: form.toString(),
       signal: AbortSignal.timeout(10_000),
+    }).catch(() => {
+      throw new OidcError('Token exchange request failed.');
     });
     const body = (await response.json().catch(() => ({}))) as { id_token?: unknown; error?: unknown };
     if (!response.ok) {
