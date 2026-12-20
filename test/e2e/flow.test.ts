@@ -220,6 +220,7 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'Missing spend stays unknown instead of becoming zero',
     'Only current members who sent or received a request can see it.',
     'Disconnecting clears the live stored credential',
+    'attempts SQLite WAL cleanup, retried later or after restart if blocked',
     'backups or snapshots may retain older copies until they expire',
     'only current group members who sent or received a request can read it',
   ]) {
@@ -691,7 +692,9 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
     'disconnected connection should be labelled',
   );
   assert.match(await disconnectedCard.innerText(), /Its live stored credential was cleared/);
-  assert.match(await disconnectedCard.innerText(), /Database backups or snapshots may still contain older copies/);
+  assert.match(await disconnectedCard.innerText(), /SQLite WAL cleanup is retried on later requests or after restart/);
+  assert.match(await disconnectedCard.innerText(), /best-effort cleanup, not guaranteed physical erasure/);
+  assert.match(await disconnectedCard.innerText(), /backups or snapshots may retain older copies until they expire/);
   assert.equal(await disconnectedCard.getByRole('button', { name: 'Refresh Claude key' }).count(), 0);
   const storedAfterDisconnect = await evaluateJson<{
     body: { connections: Array<{ provider: string; label: string; status: string }> };

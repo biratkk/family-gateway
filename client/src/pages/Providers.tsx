@@ -424,8 +424,9 @@ export function ProvidersPage() {
                   ) : (
                     <p className="ledger-row__body mt-2">
                       This connection was disconnected. Its live stored credential was cleared, and any shares or
-                      pending requests tied to it were stopped. Database backups or snapshots may still contain older
-                      copies until they expire.
+                      pending requests tied to it were stopped. SQLite WAL cleanup is retried on later requests or after
+                      restart if a reader blocks it; this is best-effort cleanup, not guaranteed physical erasure, and
+                      backups or snapshots may retain older copies until they expire.
                     </p>
                   )}
                 </article>

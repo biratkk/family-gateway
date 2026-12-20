@@ -76,7 +76,7 @@ const TODAY_ROWS: Array<{ title: string; status: string; variant: BadgeVariant; 
     status: 'Partial',
     variant: 'outline',
     className: WARN_BADGE_CLASS,
-    body: 'Anthropic, OpenAI, and OpenRouter API keys are verified against the provider, encrypted at rest, and can be disconnected at any time. Disconnecting clears the live stored credential; backups or snapshots may retain older copies until they expire. OpenRouter connections can be refreshed to update their usage snapshot.',
+    body: 'Anthropic, OpenAI, and OpenRouter API keys are verified against the provider, encrypted at rest, and can be disconnected at any time. Disconnecting clears the live stored credential and attempts SQLite WAL cleanup, retried later or after restart if blocked; backups or snapshots may retain older copies until they expire. OpenRouter connections can be refreshed to update their usage snapshot.',
   },
   {
     title: 'Usage tracking',

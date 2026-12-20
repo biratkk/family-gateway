@@ -5,6 +5,8 @@ import { MIGRATIONS } from './schema.ts';
 
 export type Db = DatabaseSync;
 
+const pendingWalTruncations = new WeakSet<Db>();
+
 export function openDatabase(path: string): Db {
   if (path !== ':memory:') {
     mkdirSync(dirname(path), { recursive: true });
@@ -17,6 +19,7 @@ export function openDatabase(path: string): Db {
     db.exec('PRAGMA journal_mode = WAL;');
   }
   migrate(db);
+  if (path !== ':memory:') tryTruncateWal(db);
   return db;
 }
 
@@ -54,8 +57,6 @@ export function inImmediateTransaction<T>(db: Db, fn: () => T): T {
     throw error;
   }
 }
-
-const pendingWalTruncations = new WeakSet<Db>();
 
 export function tryTruncateWal(db: Db): boolean {
   let previousTimeout = 5000;
