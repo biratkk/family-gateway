@@ -40,7 +40,7 @@ modern-minimal (ledger console)
 4-point named scale in `tokens.css` (`--space-1` … `--space-28`). Panels: 20 mobile / 28–32 desktop. Landing sections: generous vertical padding with centered hairlines. Quiet cards share one internal padding rhythm. Docs layout uses `--docs-nav` (236px) and `--docs-content` (880px) with the same spacing scale.
 
 ## Shape and depth
-- Every UI surface and control uses a consistent 4px corner radius: frames, panels, cards, navigation links, buttons, inputs, badges, menus and progress meters. Semantic status dots (and the signature eyebrow/status chip dots) stay circular.
+- Every UI surface and control uses a consistent 4px corner radius: panels, cards, navigation links, buttons, inputs, badges, menus and progress meters. The full-bleed `.app-frame` page canvas is the intentional 0px exception. Semantic status dots (and the signature eyebrow/status chip dots) stay circular.
 - Depth comes from white panels and 1px hairlines on a full-bleed near-white ledger canvas with no dark outer desk or frame. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
 - Logged-in pages keep white panels, ledger outlines, status alerts, focus rings and 4px corners meaningful; form fields, empty states, and disclosure notes sit directly on the canvas without extra grey boxes or dashed frames.
 - Group activity is a semantic table with Time, Actor, Event and Details columns that stacks with visible field labels on narrow screens. Member rows are compact roster rows: blue initial, name with quiet `(you)` marker, email below, and a quiet role badge above the joined date on the right, moving below the email on narrow screens.
