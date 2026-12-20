@@ -141,9 +141,17 @@ test('deployment ignore files exclude local secrets and keys while env example s
   const railwayIgnoreLines = readFileSync(join(ROOT, '.railwayignore'), 'utf8')
     .split(/\r?\n/)
     .map((line) => line.trim());
-  for (const excluded of ['client/', 'api/', 'docs/', 'test/', 'scripts/']) {
+  for (const excluded of ['/client/', '/api/', '/docs/', '/test/', '/scripts/']) {
     assert.ok(railwayIgnoreLines.includes(excluded), `.railwayignore must exclude ${excluded}`);
   }
+  for (const line of railwayIgnoreLines) {
+    if (!line || line.startsWith('#')) continue;
+    assert.equal(line.startsWith('!'), false, `.railwayignore must not re-include ignored paths: ${line}`);
+    if (line.endsWith('/')) {
+      assert.ok(line.startsWith('/'), `.railwayignore directory pattern must be anchored at the repository root: ${line}`);
+    }
+  }
+  assert.equal(railwayIgnoreLines.includes('scripts/'), false, 'unanchored scripts/ also ignores src/scripts/');
   const gitignoreLines = readFileSync(join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/).map((line) => line.trim());
   for (const required of ['.env', '.env.*', '!.env.example', '*.pem', '*.key', '*.crt']) {
     assert.ok(gitignoreLines.includes(required), `.gitignore must include ${required}`);
