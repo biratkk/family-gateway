@@ -1,6 +1,15 @@
 [
   {
     "date": "2026-12-20",
+    "macrostructure": "Marquee Hero + Ledger sections",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / cool (signal blue)",
+    "vibe": "cream ledger, navy ink, emerald accent",
+    "enrichment": "illustrative request flow diagram and small official provider logos",
+    "brief": "Family Gateway · landing UI fixes (centered hero, flow diagram, feature list, house rules icons)"
+  },
+  {
+    "date": "2026-12-20",
     "macrostructure": "Long Document + Workbench sidebar",
     "theme": "custom",
     "theme_axes": "light / grotesk-sans / cool (signal blue)",
