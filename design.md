@@ -20,7 +20,7 @@ Light mode:
 - `--color-ink-2` `oklch(40% 0.038 257)`
 - `--color-ink-3` `oklch(50% 0.035 257)`
 - `--color-rule` `oklch(92.88% 0.0126 255.5078)` — Exploremiam light border
-- `--color-control-border` `oklch(54% 0.035 257)` — outline button boundary with at least 3:1 contrast against card and paper surfaces
+- `--color-control-border` `oklch(54% 0.035 257)` — interactive boundary for inputs, textareas, selects, theme toggles, menus, and outline buttons with at least 3:1 contrast against card and paper surfaces
 - `--color-accent` `oklch(53% 0.127 163.2)` — deeper emerald so white button text clears 4.5:1; `--color-accent-bright` keeps the reference `oklch(59.6% 0.1274 163.2254)` signal emerald for graphic marks
 - `--color-accent-strong` `oklch(40% 0.10 163)` — emerald ink for links and accent-soft chips
 - `--color-accent-soft` `oklch(95.6% 0.032 163)`
@@ -32,7 +32,7 @@ Dark mode (`:root[data-theme='dark']`, also `.dark` on `<html>`):
 - `--color-page` and `--color-paper` (full-bleed canvas) `oklch(16.63% 0.0262 269.3709)` — Exploremiam deep navy (`#0a0e1a`), naturally dark across the page, app canvas, and navigation with no contrasting outer desk or frame
 - `--color-card` `oklch(20% 0.03 268)` and `--color-paper-2` `oklch(23.5% 0.033 263)` — layered navy surfaces
 - `--color-ink` `oklch(96.83% 0.0069 247.8956)`, `--color-ink-2` `oklch(84% 0.018 252)`, `--color-ink-3` `oklch(71% 0.03 256)`
-- `--color-rule` `oklch(29.5% 0.035 262)` and `--color-control-border` `oklch(58% 0.04 258)` for quiet 1px hairlines and 3:1+ control boundaries
+- `--color-rule` `oklch(29.5% 0.035 262)` and `--color-control-border` `oklch(58% 0.04 258)` for quiet 1px hairlines and 3:1+ interactive boundaries on inputs, textareas, selects, theme toggles, menus, and outline buttons
 - `--color-accent` `oklch(69.59% 0.1491 162.4796)` — Exploremiam lifted emerald (`#10b981`) with deep-navy `--color-accent-ink` `oklch(16.63% 0.0262 269.3709)`, plus lifted `--color-accent-bright`, `--color-accent-strong`, and `--color-accent-soft`
 - `--color-secondary-fill` `oklch(34% 0.038 260)` with hover `oklch(41% 0.04 260)` and `--color-secondary-ink` `oklch(97.5% 0.008 248)` — dark-slate filled secondary controls with near-white text on the deep-navy canvas
 - Semantic warn/danger/positive surfaces are lifted for dark navy with text pairs above 4.5:1; `--color-focus` `oklch(78% 0.145 162)`.

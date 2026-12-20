@@ -343,7 +343,7 @@
     width: var(--tap);
     height: var(--tap);
     flex: none;
-    border: var(--rule-hair) solid var(--color-rule-2);
+    border: var(--rule-hair) solid var(--color-control-border);
     border-radius: var(--radius-md);
     background: var(--color-card);
     color: var(--color-ink);
@@ -436,10 +436,11 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
+    min-width: 0;
     min-width: var(--tap);
     min-height: var(--tap);
     padding: var(--space-2) var(--space-3);
-    border: var(--rule-hair) solid var(--color-rule-2);
+    border: var(--rule-hair) solid var(--color-control-border);
     border-radius: var(--radius-md);
     background: var(--color-card);
     color: var(--color-ink-2);
@@ -448,6 +449,10 @@
     cursor: pointer;
     transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out),
       border-color var(--dur-fast) var(--ease-out);
+  }
+
+  .theme-option > svg {
+    flex: none;
   }
 
   .theme-option:hover {
@@ -547,6 +552,16 @@
 
     .brand-wordmark {
       font-size: 0.9375rem;
+    }
+
+    .theme-options__buttons {
+      gap: 6px;
+    }
+
+    .theme-option {
+      gap: 4px;
+      padding: var(--space-2);
+      font-size: 0.8125rem;
     }
 
     .nav-cta {

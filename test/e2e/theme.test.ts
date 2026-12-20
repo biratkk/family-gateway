@@ -39,6 +39,15 @@ interface ContrastReport {
   elements: ContrastElement[];
 }
 
+interface BorderAuditElement {
+  tag: string;
+  selector: string;
+  text: string;
+  borderWidth: number;
+  borderOwn: number;
+  borderParent: number;
+}
+
 before(async () => {
   server = await startE2EServer({
     AUTH_DEV_MODE: 'true',
@@ -232,6 +241,91 @@ async function auditContrast(page: Page, label: string): Promise<void> {
     assert.ok(
       element.ratio >= 4.5,
       `${label}: ${element.selector} "${element.text}" contrast ${element.ratio.toFixed(2)}:1, expected at least 4.5:1`,
+    );
+  }
+}
+
+async function assertControlBorderContrast(page: Page, label: string): Promise<void> {
+  const report: BorderAuditElement[] = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+    const rgba = (value: string): [number, number, number, number] => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = '#000000';
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      const data = Array.from(context.getImageData(0, 0, 1, 1).data);
+      return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, data[3] ?? 0];
+    };
+    const linear = (channel: number): number => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = ([r, g, b]: [number, number, number, number]): number =>
+      0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    const ratio = (foreground: string, background: string): number => {
+      const fgLum = luminance(rgba(foreground));
+      const bgLum = luminance(rgba(background));
+      return (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
+    };
+    const effectiveBackground = (element: Element | null): string => {
+      let current = element;
+      while (current) {
+        const value = getComputedStyle(current).backgroundColor;
+        if (rgba(value)[3] > 0) return value;
+        current = current.parentElement;
+      }
+      return 'rgb(255, 255, 255)';
+    };
+    const selectors = [
+      'input:not([type="hidden"]):not(:disabled)',
+      'textarea:not(:disabled)',
+      'select:not(:disabled)',
+      '[data-slot="select-trigger"]:not([data-disabled])',
+      '[data-testid="theme-menu-trigger"]',
+      '.menu-toggle',
+      '.docs-menu-toggle',
+      '.theme-option',
+      '[data-slot="dropdown-menu-content"]',
+      '[data-slot="select-content"]',
+    ];
+    const elements = Array.from(
+      new Set(selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector)))),
+    );
+    return elements.flatMap((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+      if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return [];
+      if (element.getAttribute('aria-hidden') === 'true' || (element as HTMLElement).tabIndex < 0) return [];
+      if (element.closest('.sr-only')) return [];
+      const borderColor = style.borderTopColor;
+      const ownBackground = effectiveBackground(element);
+      const parentBackground = effectiveBackground(element.parentElement);
+      return [
+        {
+          tag: element.tagName.toLowerCase(),
+          selector: `${element.getAttribute('data-slot') ?? element.className ?? ''}`.slice(0, 48),
+          text: (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 36),
+          borderWidth: parseFloat(style.borderTopWidth),
+          borderOwn: ratio(borderColor, ownBackground),
+          borderParent: ratio(borderColor, parentBackground),
+        },
+      ];
+    });
+  });
+  assert.ok(report.length > 0, `${label}: expected visible interactive controls to audit`);
+  for (const element of report) {
+    assert.ok(element.borderWidth >= 1, `${label}: ${element.tag} ${element.selector} has a visible border`);
+    assert.ok(
+      element.borderOwn >= 3,
+      `${label}: ${element.tag} ${element.selector} "${element.text}" border contrast against its own surface is ${element.borderOwn.toFixed(2)}:1, expected at least 3:1`,
+    );
+    assert.ok(
+      element.borderParent >= 3,
+      `${label}: ${element.tag} ${element.selector} "${element.text}" border contrast against its surrounding surface is ${element.borderParent.toFixed(2)}:1, expected at least 3:1`,
     );
   }
 }
@@ -473,6 +567,13 @@ test('mobile theme options are keyboard accessible, fit 320px and 375px, and per
       const box = await option.boundingBox();
       assert.ok(box && box.width >= 44 && box.height >= 44, `${width}px theme option meets 44px target`);
       assert.equal(await option.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '4px');
+      const icon = option.locator('svg').first();
+      const iconBox = await icon.boundingBox();
+      assert.ok(
+        iconBox && iconBox.width >= 16 && iconBox.height >= 16,
+        `${width}px ${await option.innerText()} theme icon keeps its 16px size, got ${iconBox?.width}x${iconBox?.height}`,
+      );
+      assert.equal(await icon.evaluate((element) => getComputedStyle(element).flexShrink), '0');
     }
   }
   await page.setViewportSize({ width: 320, height: 900 });
@@ -584,6 +685,59 @@ test('light and dark themes follow the verified Exploremiam direction while keep
     assert.notDeepEqual(report.warnBadge.background, report.accent, `${theme}: warning badges are never emerald`);
     assert.deepEqual(report.destructiveBadge.background, report.dangerSoft, `${theme}: destructive badges keep the danger surface`);
     assert.notDeepEqual(report.destructiveBadge.background, report.accent, `${theme}: destructive badges are never emerald`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('interactive controls, theme toggles, and menus keep 3:1 border contrast on actual surfaces in both themes', async () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
+    const page = await context.newPage();
+    const errors = collectPageErrors(page, `control-borders-${theme}`);
+
+    await page.goto(`${server.baseUrl}/`);
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} landing`);
+    await page.getByTestId('theme-menu-trigger').click();
+    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} theme menu`);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'hidden' });
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.locator('#site-menu').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} mobile menu`);
+    await page.keyboard.press('Escape');
+    await page.locator('#site-menu').waitFor({ state: 'hidden' });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.baseUrl}/signin`);
+    await page.locator('#dev-email').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} signin inputs`);
+
+    await page.goto(`${server.baseUrl}/docs`);
+    await page.locator('#main h1').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} docs search`);
+
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.locator('.docs-menu-toggle').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} docs mobile menu toggle`);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await devSignIn(page, `borders.${theme}@example.test`, `Borders ${theme}`);
+    await assertControlBorderContrast(page, `${theme} dashboard`);
+
+    await page.goto(`${server.baseUrl}/app/providers`);
+    await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} providers form`);
+    await page.locator('#connect-provider').click();
+    await page.locator('[data-slot="select-content"]').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} select menu`);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-slot="select-content"]').waitFor({ state: 'detached' });
+
     assert.deepEqual(errors, []);
     await context.close();
   }

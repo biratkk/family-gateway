@@ -33,7 +33,7 @@
   min-width: var(--tap);
   min-height: var(--tap);
   padding-inline: var(--space-4);
-  border: var(--rule-hair) solid var(--color-rule-2);
+  border: var(--rule-hair) solid var(--color-control-border);
   border-radius: var(--radius-md);
   background: var(--color-card);
   color: var(--color-ink);
