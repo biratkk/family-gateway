@@ -251,8 +251,9 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'Sharing not verified',
     'Usage tracking only',
     'Usage tracking not available yet',
-    'What works today, plainly',
-    'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
+    'What works today',
+    'Illustrative future flow',
+    'This is an illustrative future flow only: Family Gateway has no verified provider-supported member-sharing mechanism yet, so there is no request form and no balance changes.',
     'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
     'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
     'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
@@ -266,6 +267,17 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'House rules',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+  }
+  for (const removed of [
+    'What works today, plainly',
+    'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
+    'Start where the ground is solid.',
+    'Compare providers',
+    'Sign-in: Google OpenID Connect',
+    'Provider keys encrypted at rest',
+    'Balances shown in the provider’s own units',
+  ]) {
+    assert.equal(text.includes(removed), false, `retired landing copy is removed: ${removed}`);
   }
   for (const moved of [
     'shown with the provider reset time',

@@ -561,7 +561,7 @@ test('light and dark themes follow the verified Exploremiam direction while keep
         secondaryInk: token('--color-secondary-ink'),
         warnSoft: token('--color-warn-soft'),
         dangerSoft: token('--color-danger-soft'),
-        defaultBadge: styleOf('.today-card [data-slot="badge"][data-variant="default"]'),
+        defaultBadge: styleOf('.today-feature [data-slot="badge"][data-variant="default"]'),
         secondaryBadge: styleOf('.landing-provider [data-slot="badge"][data-variant="secondary"]'),
         secondaryButton: styleOf('.hero-actions [data-slot="button"][data-variant="secondary"]'),
         warnBadge: styleOf('.hero-foot [data-slot="badge"]'),

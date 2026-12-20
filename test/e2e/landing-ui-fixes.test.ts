@@ -1,0 +1,842 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium, type Browser, type Page } from 'playwright';
+import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
+
+let browser: Browser;
+let server: RunningServer;
+
+const MOBILE_WIDTHS = [320, 375, 414, 768];
+const DESKTOP_WIDTHS = [1024, 1280, 1440];
+
+before(async () => {
+  server = await startE2EServer({
+    AUTH_DEV_MODE: 'true',
+    RATE_LIMIT_AUTH_PER_MINUTE: '250',
+    RATE_LIMIT_MUTATIONS_PER_MINUTE: '350',
+  });
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.stop();
+});
+
+function collectPageErrors(page: Page, label: string): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(message.text())) return;
+    errors.push(`${label} console: ${message.text()}`);
+  });
+  return errors;
+}
+
+async function assertNoOverflow(page: Page, width: number, height: number, label: string): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(80);
+  const result = await page.evaluate(() => {
+    const viewport = document.documentElement.clientWidth;
+    const offenders: string[] = [];
+    for (const element of Array.from(document.querySelectorAll('body *'))) {
+      if (element.closest('.sr-only, .skip-link, pre')) continue;
+      const style = getComputedStyle(element);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = element.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.right > viewport + 1 || rect.left < -1) {
+        const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
+        offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
+      }
+    }
+    return {
+      documentWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.scrollWidth,
+      viewport,
+      offenders: offenders.slice(0, 6),
+    };
+  });
+  assert.ok(result.documentWidth <= result.viewport, `${label}: document overflows at ${width}px: ${JSON.stringify(result)}`);
+  assert.ok(result.bodyWidth <= result.viewport, `${label}: body overflows at ${width}px: ${JSON.stringify(result)}`);
+  assert.deepEqual(result.offenders, [], `${label}: elements overflow at ${width}px: ${result.offenders.join('; ')}`);
+}
+
+async function devSignIn(page: Page, user: { email: string; name: string }): Promise<void> {
+  await page.goto(`${server.baseUrl}/signin`);
+  await page.locator('#dev-email').waitFor({ state: 'visible' });
+  await page.locator('#dev-email').fill(user.email);
+  await page.locator('#dev-name').fill(user.name);
+  await page.getByRole('button', { name: 'Sign in for development' }).click();
+  await page.waitForURL(/\/app$/);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+}
+
+test('hero is centered and replaces the status mosaic with only small accessible Anthropic and OpenAI logos', async () => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'hero');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+
+  assert.equal(await page.locator('.specimen-grid, .preview-panel, .landing-hero-layout').count(), 0, 'old hero status mosaic is removed');
+
+  const providerList = page.getByRole('list', { name: 'Providers shown' });
+  await providerList.waitFor({ state: 'visible' });
+  assert.equal(await providerList.getByRole('listitem').count(), 2, 'hero logo list has exactly two providers for now');
+  const anthropicLogo = page.getByRole('img', { name: 'Anthropic', exact: true });
+  const openaiLogo = page.getByRole('img', { name: 'OpenAI', exact: true });
+  assert.equal(await anthropicLogo.count(), 1, 'Anthropic logo is accessible by name');
+  assert.equal(await openaiLogo.count(), 1, 'OpenAI logo is accessible by name');
+
+  const logoReport = await page.locator('.hero-providers img').evaluateAll((images) =>
+    images.map((image) => {
+      const wrapper = image.closest('.hero-provider') as HTMLElement;
+      const wrapperStyle = getComputedStyle(wrapper);
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const imageRect = image.getBoundingClientRect();
+      return {
+        alt: image.getAttribute('alt'),
+        src: image.getAttribute('src'),
+        currentSrc: (image as HTMLImageElement).currentSrc,
+        loaded: (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+        wrapperWidth: wrapperRect.width,
+        wrapperHeight: wrapperRect.height,
+        wrapperRadius: wrapperStyle.borderTopLeftRadius,
+        imageWidth: imageRect.width,
+        imageHeight: imageRect.height,
+      };
+    }),
+  );
+  assert.deepEqual(logoReport.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
+  for (const logo of logoReport) {
+    assert.match(logo.src ?? '', /^\/brand\/providers\//, `${logo.alt} uses a local brand asset`);
+    assert.ok(logo.currentSrc.startsWith(server.baseUrl), `${logo.alt} loads from the local app origin`);
+    assert.equal(logo.loaded, true, `${logo.alt} logo loads`);
+    assert.ok(logo.wrapperWidth <= 32 && logo.wrapperHeight <= 32, `${logo.alt} logo circle is very small`);
+    assert.equal(logo.wrapperWidth, logo.wrapperHeight, `${logo.alt} logo circle is round`);
+    assert.equal(logo.wrapperRadius, '50%', `${logo.alt} logo is circular`);
+    assert.ok(logo.imageWidth <= 22 && logo.imageHeight <= 22, `${logo.alt} mark inside the circle is very small`);
+  }
+  const heroMarkup = await page.locator('.hero').innerHTML();
+  assert.equal(/google/i.test(heroMarkup), false, 'hero logos do not use Google-themed assets or hosts');
+  assert.equal((await page.locator('.hero').innerText()).includes('OpenRouter'), false, 'hero logo strip shows only Anthropic and OpenAI for now');
+
+  const geometry = await page.evaluate(() => {
+    const section = document.querySelector('.hero') as HTMLElement;
+    const content = document.querySelector('.landing-hero') as HTMLElement;
+    const title = document.querySelector('.hero-title') as HTMLElement;
+    const lede = document.querySelector('.hero-lede') as HTMLElement;
+    const actions = document.querySelector('.hero-actions') as HTMLElement;
+    const foot = document.querySelector('.hero-foot') as HTMLElement;
+    const providers = document.querySelector('.hero-providers') as HTMLElement;
+    const sectionRect = section.getBoundingClientRect();
+    const centerOf = (element: HTMLElement) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    };
+    const contentRect = content.getBoundingClientRect();
+    const titleStyle = getComputedStyle(title);
+    const ledeStyle = getComputedStyle(lede);
+    return {
+      sectionCenter: centerOf(section),
+      contentCenter: centerOf(content),
+      titleCenter: centerOf(title),
+      ledeCenter: centerOf(lede),
+      actionsCenter: centerOf(actions),
+      footCenter: centerOf(foot),
+      providersCenter: centerOf(providers),
+      sectionVerticalCenter: sectionRect.top + sectionRect.height / 2,
+      contentVerticalCenter: contentRect.top + contentRect.height / 2,
+      contentInside:
+        contentRect.left >= sectionRect.left - 1 &&
+        contentRect.right <= sectionRect.right + 1 &&
+        contentRect.top >= sectionRect.top - 1 &&
+        contentRect.bottom <= sectionRect.bottom + 1,
+      titleAlign: titleStyle.textAlign,
+      ledeAlign: ledeStyle.textAlign,
+      actionsJustify: getComputedStyle(actions).justifyContent,
+    };
+  });
+  assert.equal(geometry.contentInside, true, 'hero content stays inside the hero section');
+  for (const [label, value] of [
+    ['content', geometry.contentCenter],
+    ['title', geometry.titleCenter],
+    ['lede', geometry.ledeCenter],
+    ['actions', geometry.actionsCenter],
+    ['foot', geometry.footCenter],
+    ['provider logos', geometry.providersCenter],
+  ] as const) {
+    assert.ok(Math.abs(geometry.sectionCenter - value) <= 2, `hero ${label} is horizontally centered`);
+  }
+  assert.equal(geometry.titleAlign, 'center');
+  assert.equal(geometry.ledeAlign, 'center');
+  assert.equal(geometry.actionsJustify, 'center');
+  assert.ok(
+    Math.abs(geometry.sectionVerticalCenter - geometry.contentVerticalCenter) <= 4,
+    `hero content is vertically centered evenly (${geometry.sectionVerticalCenter} vs ${geometry.contentVerticalCenter})`,
+  );
+
+  const providerSection = page.locator('#provider-status');
+  assert.equal(await providerSection.locator('.landing-provider').count(), 3, 'provider ledger keeps Anthropic, OpenAI, and OpenRouter');
+  const openRouterCard = providerSection.locator('.landing-provider').filter({ has: page.getByRole('heading', { name: 'OpenRouter', exact: true }) });
+  const openRouterText = await openRouterCard.innerText();
+  assert.ok(openRouterText.includes('Sharing not verified'), 'OpenRouter is not falsely labelled unsupported');
+  assert.ok(openRouterText.includes('Usage tracking only'));
+  assert.equal(openRouterText.includes('Sharing not supported'), false);
+  assert.equal(await openRouterCard.locator('a', { hasText: 'Read OpenRouter docs' }).count(), 1, 'OpenRouter docs link remains');
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('landing hero and every section center content vertically and remain growable without overflow', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'centering');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+
+  for (const width of DESKTOP_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(80);
+    const report = await page.evaluate(() => {
+      const sections = Array.from(document.querySelectorAll('.landing-page .hero, .landing-page .doc-section')) as HTMLElement[];
+      return sections.map((section) => {
+        const sectionRect = section.getBoundingClientRect();
+        const container = section.querySelector(':scope > .container') as HTMLElement;
+        const containerRect = container.getBoundingClientRect();
+        const heading = section.querySelector('.hero-title, .doc-title') as HTMLElement;
+        const headingRect = heading.getBoundingClientRect();
+        const style = getComputedStyle(section);
+        const paddingTop = parseFloat(style.paddingTop);
+        const paddingBottom = parseFloat(style.paddingBottom);
+        return {
+          id: section.id || 'hero',
+          viewportHeight: window.innerHeight,
+          minHeight: parseFloat(style.minHeight),
+          height: sectionRect.height,
+          sectionCenterY: sectionRect.top + sectionRect.height / 2,
+          contentCenterY: containerRect.top + containerRect.height / 2,
+          sectionCenterX: sectionRect.left + sectionRect.width / 2,
+          headingCenterX: headingRect.left + headingRect.width / 2,
+          paddingTop,
+          paddingBottom,
+          inlineHeight: section.style.height,
+          overflowY: style.overflowY,
+          contentInside: containerRect.top >= sectionRect.top - 1 && containerRect.bottom <= sectionRect.bottom + 1,
+          scrollHeight: section.scrollHeight,
+          clientHeight: section.clientHeight,
+        };
+      });
+    });
+    assert.equal(report.length, 5, 'one hero and four sections are measured');
+    for (const section of report) {
+      assert.equal(section.minHeight, section.viewportHeight, `${width}px ${section.id} keeps full-viewport min-height`);
+      assert.ok(section.height >= section.viewportHeight - 1, `${width}px ${section.id} fills at least the viewport`);
+      assert.ok(
+        Math.abs(section.sectionCenterY - section.contentCenterY) <= 4,
+        `${width}px ${section.id} centers content vertically (${section.sectionCenterY} vs ${section.contentCenterY})`,
+      );
+      assert.ok(
+        Math.abs(section.sectionCenterX - section.headingCenterX) <= 2,
+        `${width}px ${section.id} heading is horizontally centered`,
+      );
+      assert.ok(Math.abs(section.paddingTop - section.paddingBottom) <= 1, `${width}px ${section.id} has even vertical padding`);
+      assert.equal(section.inlineHeight, '', `${width}px ${section.id} uses no inline fixed height`);
+      assert.notEqual(section.overflowY, 'hidden', `${width}px ${section.id} does not clip content`);
+      assert.equal(section.contentInside, true, `${width}px ${section.id} keeps content inside its bounds`);
+      assert.ok(section.scrollHeight <= section.clientHeight + 1, `${width}px ${section.id} does not overflow vertically`);
+    }
+  }
+
+  for (const width of MOBILE_WIDTHS) {
+    await assertNoOverflow(page, width, 700, `landing ${width}px`);
+    const report = await page.evaluate(() => {
+      const sections = Array.from(document.querySelectorAll('.landing-page .hero, .landing-page .doc-section')) as HTMLElement[];
+      return sections.map((section) => {
+        const rect = section.getBoundingClientRect();
+        const style = getComputedStyle(section);
+        const paddingTop = parseFloat(style.paddingTop);
+        const paddingBottom = parseFloat(style.paddingBottom);
+        const container = section.querySelector(':scope > .container') as HTMLElement;
+        const containerRect = container.getBoundingClientRect();
+        return {
+          id: section.id || 'hero',
+          viewportHeight: window.innerHeight,
+          minHeight: parseFloat(style.minHeight),
+          height: rect.height,
+          expectedHeight: Math.max(window.innerHeight, paddingTop + paddingBottom + containerRect.height),
+          overflowY: style.overflowY,
+          scrollHeight: section.scrollHeight,
+          clientHeight: section.clientHeight,
+          headingRect: (() => {
+            const rect = (section.querySelector('.hero-title, .doc-title') as HTMLElement).getBoundingClientRect();
+            return { left: rect.left, right: rect.right };
+          })(),
+        };
+      });
+    });
+    for (const section of report) {
+      assert.equal(section.minHeight, section.viewportHeight, `${width}px ${section.id} resolves min-height to the viewport`);
+      assert.ok(
+        Math.abs(section.height - section.expectedHeight) <= 2,
+        `${width}px ${section.id} grows from content without a fixed height (${section.height} vs ${section.expectedHeight})`,
+      );
+      assert.notEqual(section.overflowY, 'hidden', `${width}px ${section.id} can grow naturally`);
+      assert.ok(section.scrollHeight <= section.clientHeight + 1, `${width}px ${section.id} does not clip content`);
+      assert.ok(section.headingRect.left >= -1 && section.headingRect.right <= width + 1, `${width}px ${section.id} heading fits horizontally`);
+    }
+    assert.ok(
+      report.some((section) => section.height > section.viewportHeight + 20),
+      `${width}px long mobile sections grow beyond the viewport minimum`,
+    );
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('request promise heading fits one line on desktop and wraps safely without clipping on mobile', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'flow-heading');
+
+  await page.goto(`${server.baseUrl}/`);
+  const heading = page.locator('#how-title');
+  await heading.waitFor({ state: 'visible' });
+  assert.equal((await heading.innerText()).trim(), 'A request is a promise, not a transfer');
+
+  for (const width of DESKTOP_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(80);
+    const measure = await heading.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const section = element.closest('.doc-section') as HTMLElement;
+      const sectionRect = section.getBoundingClientRect();
+      return {
+        whiteSpace: style.whiteSpace,
+        height: rect.height,
+        lineHeight: parseFloat(style.lineHeight),
+        fontSize: parseFloat(style.fontSize),
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        left: rect.left,
+        right: rect.right,
+        sectionLeft: sectionRect.left,
+        sectionRight: sectionRect.right,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    assert.equal(measure.whiteSpace, 'nowrap', `${width}px keeps the heading on one line`);
+    assert.ok(
+      measure.height <= measure.lineHeight * 1.25,
+      `${width}px heading renders as a single line (${measure.height}px height, ${measure.lineHeight}px line-height)`,
+    );
+    assert.ok(measure.scrollWidth <= measure.clientWidth + 1, `${width}px heading does not overflow horizontally`);
+    assert.ok(measure.left >= measure.sectionLeft - 1 && measure.right <= measure.sectionRight + 1, `${width}px heading stays inside its section`);
+    assert.ok(measure.left >= -1 && measure.right <= measure.viewportWidth + 1, `${width}px heading stays inside the viewport`);
+  }
+
+  for (const width of MOBILE_WIDTHS) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.waitForTimeout(80);
+    await assertNoOverflow(page, width, 700, `flow heading ${width}px`);
+    const measure = await heading.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      const section = element.closest('.doc-section') as HTMLElement;
+      const sectionStyle = getComputedStyle(section);
+      return {
+        whiteSpace: style.whiteSpace,
+        height: rect.height,
+        lineHeight: parseFloat(style.lineHeight),
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+        left: rect.left,
+        right: rect.right,
+        viewportWidth: document.documentElement.clientWidth,
+        sectionScrollHeight: section.scrollHeight,
+        sectionClientHeight: section.clientHeight,
+        sectionOverflowY: sectionStyle.overflowY,
+      };
+    });
+    assert.notEqual(measure.whiteSpace, 'nowrap', `${width}px allows the heading to wrap safely`);
+    assert.ok(measure.scrollWidth <= measure.clientWidth + 1, `${width}px heading does not overflow its box`);
+    assert.ok(measure.left >= -1 && measure.right <= measure.viewportWidth + 1, `${width}px heading stays inside the viewport`);
+    assert.notEqual(measure.sectionOverflowY, 'hidden', `${width}px section does not clip wrapped heading`);
+    assert.ok(measure.sectionScrollHeight <= measure.sectionClientHeight + 1, `${width}px wrapped heading is fully visible`);
+    if (width <= 375) assert.ok(measure.height > measure.lineHeight * 1.2, `${width}px heading wraps instead of clipping`);
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('request flow is an accessible illustrative diagram with decorative arrows and honest warning', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'flow-diagram');
+
+  await page.goto(`${server.baseUrl}/`);
+  const section = page.locator('#how-it-works');
+  await section.waitFor({ state: 'visible' });
+  const sectionTag = await section.evaluate((element) => ({
+    tag: element.tagName,
+    labelledBy: element.getAttribute('aria-labelledby'),
+  }));
+  assert.equal(sectionTag.tag, 'SECTION');
+  assert.equal(sectionTag.labelledBy, 'how-title');
+
+  assert.equal(await section.locator('.stage-panel, .steps').count(), 0, 'bulky request panel screenshot is removed');
+  assert.equal((await section.innerText()).includes('How a request would work'), false);
+  assert.equal(await section.locator('button, input, textarea, select, [role="button"]').count(), 0, 'illustrative flow offers no approval or request controls');
+  assert.equal((await section.innerText()).includes('Read-only'), false, 'old panel chrome is removed');
+
+  const diagram = section.getByRole('list', { name: 'Illustrative request flow' });
+  await diagram.waitFor({ state: 'visible' });
+  assert.equal(await diagram.locator(':scope > li').count(), 4, 'flow diagram is a semantic ordered list of four steps');
+  const stepTitles = await diagram.locator('.flow-step__title').allInnerTexts();
+  assert.deepEqual(stepTitles, [
+    'Check sharing readiness',
+    'Recipient decides',
+    'Reserve once, atomically',
+    'Stop when the ground shifts',
+  ]);
+  const stepHeadings = await diagram.locator('li h3').count();
+  assert.equal(stepHeadings, 4, 'each flow step has its own heading');
+  const stepsText = await diagram.innerText();
+  assert.ok(stepsText.includes('no request recorded while sharing stays off'));
+  assert.ok(stepsText.includes('no request form') === false, 'warning copy sits outside the flow list');
+
+  const arrows = diagram.locator('.flow-step__arrow');
+  assert.equal(await arrows.count(), 3, 'arrows appear only between the four steps');
+  const arrowReport = await arrows.evaluateAll((elements) =>
+    elements.map((element) => ({
+      ariaHidden: element.getAttribute('aria-hidden'),
+      svgAriaHidden: element.querySelector('svg')?.getAttribute('aria-hidden') ?? null,
+      text: (element.textContent ?? '').trim(),
+    })),
+  );
+  for (const arrow of arrowReport) {
+    assert.equal(arrow.ariaHidden, 'true', 'flow arrow is hidden from assistive technology');
+    assert.equal(arrow.svgAriaHidden, 'true', 'flow arrow icon is hidden from assistive technology');
+    assert.equal(arrow.text, '', 'flow arrow has no accessible text');
+  }
+  assert.equal(await diagram.locator(':scope > li:last-child .flow-step__arrow').count(), 0, 'last step has no trailing arrow');
+
+  const status = section.locator('.flow-status');
+  const statusText = await status.innerText();
+  assert.ok(statusText.includes('Illustrative future flow'));
+  assert.ok(statusText.includes('Sharing is not switched on.'));
+  assert.ok(statusText.includes('illustrative future flow only'));
+  assert.ok(statusText.includes('no verified provider-supported member-sharing mechanism'));
+  assert.ok(statusText.includes('there is no request form and no balance changes'));
+  assert.equal(await status.locator('.alert').count(), 1, 'critical warning is a semantic alert');
+  assert.equal(await status.locator('.alert').getAttribute('role'), 'status');
+  assert.equal(/sharing is (available|enabled|on)/i.test(statusText.replace(/not switched on/gi, '')), false, 'warning never claims sharing is enabled');
+
+  const desktopLayout = await diagram.locator('.flow-step').evaluateAll((steps) =>
+    steps.map((step) => {
+      const rect = step.getBoundingClientRect();
+      return { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width };
+    }),
+  );
+  assert.ok(desktopLayout.every((step) => Math.abs(step.top - desktopLayout[0]!.top) <= 1), 'desktop flow runs horizontally');
+  assert.ok(desktopLayout.every((step, index) => index === 0 || step.left > desktopLayout[index - 1]!.left), 'desktop steps proceed left to right');
+  const desktopArrows = await arrows.evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, transform: getComputedStyle(element).transform };
+    }),
+  );
+  for (const [index, arrow] of desktopArrows.entries()) {
+    const previous = desktopLayout[index]!;
+    const next = desktopLayout[index + 1]!;
+    const center = arrow.left + (arrow.right - arrow.left) / 2;
+    assert.ok(center > previous.right && center < next.left, `desktop arrow ${index + 1} sits between its steps`);
+  }
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(80);
+  await assertNoOverflow(page, 375, 812, 'flow mobile');
+  const mobileLayout = await diagram.locator('.flow-step').evaluateAll((steps) =>
+    steps.map((step) => {
+      const rect = step.getBoundingClientRect();
+      return { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom, width: rect.width };
+    }),
+  );
+  assert.ok(mobileLayout.every((step, index) => index === 0 || step.top > mobileLayout[index - 1]!.bottom), 'mobile flow stacks vertically');
+  assert.ok(mobileLayout.every((step) => Math.abs(step.left - mobileLayout[0]!.left) <= 1), 'mobile steps share one column');
+  assert.ok(mobileLayout.every((step) => step.right <= 375 + 1), 'mobile flow steps fit the viewport');
+  const mobileArrows = await arrows.evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { centerY: rect.top + rect.height / 2, transform: getComputedStyle(element).transform };
+    }),
+  );
+  for (const [index, arrow] of mobileArrows.entries()) {
+    const previous = mobileLayout[index]!;
+    const next = mobileLayout[index + 1]!;
+    assert.ok(arrow.centerY > previous.bottom && arrow.centerY < next.top, `mobile arrow ${index + 1} sits between stacked steps`);
+    assert.notEqual(arrow.transform, 'none', 'mobile arrow rotates to point down');
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('Read provider docs links are underlined by default and expose keyboard focus', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'docs-links');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
+  const links = page.locator('#provider-status .landing-provider__docs a');
+  assert.equal(await links.count(), 3);
+  const linkReport = await links.evaluateAll((elements) =>
+    elements.map((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return {
+        text: (element as HTMLElement).innerText.trim(),
+        ariaLabel: element.getAttribute('aria-label'),
+        href: element.getAttribute('href'),
+        target: element.getAttribute('target'),
+        rel: element.getAttribute('rel'),
+        decorationLine: style.textDecorationLine,
+        decorationStyle: style.textDecorationStyle,
+        height: rect.height,
+      };
+    }),
+  );
+  assert.deepEqual(linkReport.map((link) => link.text), ['Read Anthropic docs', 'Read OpenAI docs', 'Read OpenRouter docs']);
+  for (const link of linkReport) {
+    assert.match(link.ariaLabel ?? '', /API documentation \(opens in a new tab\)$/);
+    assert.match(link.href ?? '', /^https:\/\//);
+    assert.equal(link.target, '_blank');
+    assert.match(link.rel ?? '', /noreferrer/);
+    assert.match(link.decorationLine, /underline/, `${link.text} is underlined by default`);
+    assert.equal(link.decorationStyle, 'solid');
+    assert.ok(link.height >= 44, `${link.text} keeps a 44px target`);
+  }
+
+  const focusedLinks: Array<{ text: string; outlineStyle: string; outlineWidth: number; outlineColor: string; outlineOffset: number }> = [];
+  for (let attempt = 0; attempt < 60 && focusedLinks.length < 3; attempt += 1) {
+    await page.keyboard.press('Tab');
+    const active = await page.evaluate(() => {
+      const element = document.activeElement as HTMLElement | null;
+      if (!element || !element.closest('#provider-status .landing-provider__docs')) return null;
+      const style = getComputedStyle(element);
+      return {
+        text: element.innerText.trim(),
+        outlineStyle: style.outlineStyle,
+        outlineWidth: parseFloat(style.outlineWidth),
+        outlineColor: style.outlineColor,
+        outlineOffset: parseFloat(style.outlineOffset),
+      };
+    });
+    if (active) focusedLinks.push(active);
+  }
+  assert.deepEqual(
+    focusedLinks.map((link) => link.text),
+    ['Read Anthropic docs', 'Read OpenAI docs', 'Read OpenRouter docs'],
+    'all provider docs links are reachable by keyboard Tab',
+  );
+  for (const link of focusedLinks) {
+    assert.notEqual(link.outlineStyle, 'none', `${link.text} shows focus outline`);
+    assert.ok(link.outlineWidth >= 2, `${link.text} focus outline is at least 2px`);
+    assert.ok(link.outlineOffset >= 2, `${link.text} focus outline is offset from the link`);
+    assert.equal(/rgba\(0, 0, 0, 0\)|transparent/.test(link.outlineColor), false, `${link.text} focus outline is visible`);
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('What works today is a feature list that ticks only available features and drops the retired copy', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'today');
+
+  await page.goto(`${server.baseUrl}/`);
+  const section = page.locator('#what-works-today');
+  await section.waitFor({ state: 'visible' });
+  assert.equal((await section.locator('h2').innerText()).trim(), 'What works today');
+  assert.equal(await section.locator('.doc-lede').count(), 0, 'retired today lede is removed');
+  const bodyText = await page.locator('body').innerText();
+  assert.equal(bodyText.includes('What works today, plainly'), false);
+  assert.equal(bodyText.includes(', plainly'), false);
+  assert.equal(bodyText.includes('Here is what runs today, and what stays off until Family Gateway verifies member sharing.'), false);
+  assert.equal(await section.locator('.today-grid, .today-card').count(), 0, 'old card grid is replaced by the feature list');
+
+  const list = section.getByRole('list', { name: 'Current capabilities' });
+  await list.waitFor({ state: 'visible' });
+  assert.equal(await list.locator(':scope > li').count(), 6);
+  const features = await list.locator('.today-feature').evaluateAll((items) =>
+    items.map((item) => ({
+      title: (item.querySelector('h3') as HTMLElement).innerText.trim(),
+      body: (item.querySelector('.today-feature__body') as HTMLElement).innerText.trim(),
+      badge: (item.querySelector('[data-slot="badge"]') as HTMLElement).innerText.trim(),
+      available: item.getAttribute('data-available'),
+      checkIcons: item.querySelectorAll('.lucide-check').length,
+      minusIcons: item.querySelectorAll('.lucide-minus').length,
+      iconWrapperHidden: item.querySelector('.today-feature__icon')?.getAttribute('aria-hidden') ?? null,
+      svgHidden: item.querySelector('.today-feature__icon svg')?.getAttribute('aria-hidden') ?? null,
+    })),
+  );
+  assert.deepEqual(
+    features.map((feature) => feature.title),
+    [
+      'Sign in with Google',
+      'Private groups and invitations',
+      'Provider connections',
+      'Usage tracking',
+      'Allowance requests and sharing',
+      'Coding tool connections',
+    ],
+  );
+  const available = features.filter((feature) => feature.available === 'true');
+  const unavailable = features.filter((feature) => feature.available === 'false');
+  assert.equal(available.length, 2, 'only two features are marked available');
+  assert.equal(unavailable.length, 4, 'four features are not ticked');
+  assert.deepEqual(available.map((feature) => feature.title), ['Sign in with Google', 'Private groups and invitations']);
+  for (const feature of available) {
+    assert.equal(feature.badge, 'Available');
+    assert.equal(feature.checkIcons, 1, `${feature.title} shows a check icon`);
+    assert.equal(feature.minusIcons, 0);
+    assert.equal(feature.iconWrapperHidden, 'true');
+    assert.equal(feature.svgHidden, 'true');
+  }
+  for (const feature of unavailable) {
+    assert.equal(feature.checkIcons, 0, `${feature.title} must not be ticked`);
+    assert.equal(feature.minusIcons, 1, `${feature.title} shows a neutral minus instead`);
+    assert.notEqual(feature.badge, 'Available');
+    assert.equal(feature.iconWrapperHidden, 'true');
+    assert.equal(feature.svgHidden, 'true');
+  }
+  assert.deepEqual(
+    unavailable.map((feature) => feature.badge),
+    ['Partial', 'OpenRouter only', 'Gated', 'Opt-in pilot'],
+  );
+  const unavailableText = unavailable.map((feature) => `${feature.title} ${feature.body}`).join(' ');
+  assert.match(unavailableText, /blocked while sharing stays gated/);
+  assert.match(unavailableText, /unavailable on PostgreSQL/);
+  assert.match(unavailableText, /missing spend stays unknown instead of becoming zero/);
+  assert.ok(features.every((feature) => feature.body.length > 0));
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('house rules use icons, the closing sign-in/compare panel is removed, and disclosures stay intact', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'house-rules');
+
+  await page.goto(`${server.baseUrl}/`);
+  const section = page.locator('#house-rules');
+  await section.waitFor({ state: 'visible' });
+  assert.equal((await section.locator('h2').innerText()).trim(), 'House rules');
+  const rules = await section.locator('.landing-rule').evaluateAll((items) =>
+    items.map((item) => ({
+      title: (item.querySelector('h3') as HTMLElement).innerText.trim(),
+      body: (item.querySelector('p') as HTMLElement).innerText.trim(),
+      icons: item.querySelectorAll('svg.lucide').length,
+      iconHidden: item.querySelector('.landing-rule__icon')?.getAttribute('aria-hidden') ?? null,
+      svgHidden: item.querySelector('svg')?.getAttribute('aria-hidden') ?? null,
+      iconSize: (() => {
+        const svg = item.querySelector('svg');
+        if (!svg) return null;
+        const rect = svg.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      })(),
+    })),
+  );
+  assert.deepEqual(
+    rules.map((rule) => rule.title),
+    ['Credentials stay private', 'Prompts and responses stay out of the ledger', 'Decisions are recorded'],
+  );
+  for (const rule of rules) {
+    assert.equal(rule.icons, 1, `${rule.title} uses one existing lucide icon`);
+    assert.equal(rule.iconHidden, 'true');
+    assert.equal(rule.svgHidden, 'true');
+    assert.ok(rule.iconSize && rule.iconSize.width >= 16 && rule.iconSize.height >= 16 && rule.iconSize.width <= 24);
+  }
+  assert.ok(rules[0]?.body.includes('Provider keys are encrypted at rest'));
+  assert.ok(rules[1]?.body.includes('records usage amounts, not the content of your work'));
+
+  assert.equal(await section.locator('.landing-closing, .landing-rules__stage').count(), 0, 'closing panel is removed');
+  assert.equal(await section.locator('a, button, [data-slot="button"]').count(), 0, 'closing sign-in/compare actions are removed');
+  const bodyText = await page.locator('body').innerText();
+  assert.equal(bodyText.includes('Start where the ground is solid.'), false);
+  assert.equal(bodyText.includes('Compare providers'), false);
+  assert.ok(bodyText.includes('Sharing is not switched on.'), 'flow keeps the critical sharing warning');
+  assert.ok(bodyText.includes('Sharing is gated'), 'hero keeps the sharing gate disclosure');
+  assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer keeps the sharing disclosure');
+
+  const footer = page.locator('.site-footer');
+  await footer.waitFor({ state: 'visible' });
+  const footerReport = await footer.evaluate((element) => ({
+    text: (element as HTMLElement).innerText,
+    colophonCount: element.querySelectorAll('.colophon').length,
+    brandLoaded: (() => {
+      const logo = element.querySelector('.brand-mark') as HTMLImageElement | null;
+      return Boolean(logo && logo.complete && logo.naturalWidth > 0);
+    })(),
+    brandSrc: element.querySelector('.brand-mark')?.getAttribute('src') ?? null,
+    linkHeights: Array.from(element.querySelectorAll('.footer-links a')).map((link) => link.getBoundingClientRect().height),
+  }));
+  for (const removedClaim of [
+    'Sign-in: Google OpenID Connect',
+    'Provider keys encrypted at rest',
+    'Balances shown in the provider’s own units',
+  ]) {
+    assert.equal(footerReport.text.includes(removedClaim), false, `footer claim is removed: ${removedClaim}`);
+  }
+  assert.equal(footerReport.colophonCount, 0, 'colophon row is removed');
+  assert.equal(footerReport.brandSrc, '/brand/family-gateway-mark.png');
+  assert.equal(footerReport.brandLoaded, true, 'footer keeps the real Family Gateway mark');
+  assert.ok(footerReport.linkHeights.length >= 6);
+  for (const height of footerReport.linkHeights) assert.ok(height >= 44, 'footer links keep 44px targets');
+  assert.ok(footerReport.text.includes('Provider docs'), 'footer provider docs column remains');
+  assert.ok(footerReport.text.includes('A private ledger for sharing AI usage allowances inside a group.'));
+  assert.ok(footerReport.text.includes('Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('dark theme switches provider logos to official dark variants and keeps every landing fix intact', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'dark');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+  const readLogos = () =>
+    page.locator('.hero-providers img').evaluateAll((images) =>
+      images.map((image) => ({
+        alt: image.getAttribute('alt'),
+        src: image.getAttribute('src'),
+        loaded: (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+      })),
+    );
+
+  const lightLogos = await readLogos();
+  assert.deepEqual(lightLogos.map((logo) => logo.src), [
+    '/brand/providers/anthropic-symbol-slate.svg',
+    '/brand/providers/openai-blossom-black.svg',
+  ]);
+  assert.ok(lightLogos.every((logo) => logo.loaded));
+
+  await page.getByTestId('theme-menu-trigger').click();
+  await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.waitForFunction(() => {
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>('.hero-providers img'));
+    return images.length === 2 && images.every((image) => image.complete && image.naturalWidth > 0);
+  });
+  const darkLogos = await readLogos();
+  assert.deepEqual(darkLogos.map((logo) => logo.src), [
+    '/brand/providers/anthropic-symbol-ivory.svg',
+    '/brand/providers/openai-blossom-white.svg',
+  ]);
+  assert.ok(darkLogos.every((logo) => logo.loaded), 'dark theme logos load');
+  assert.deepEqual(darkLogos.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
+
+  const darkState = await page.evaluate(() => {
+    const heroProvider = document.querySelector('.hero-provider') as HTMLElement;
+    const flowStep = document.querySelector('.flow-step') as HTMLElement;
+    const todayFeature = document.querySelector('.today-feature') as HTMLElement;
+    const rule = document.querySelector('.landing-rule') as HTMLElement;
+    const flowTitle = document.querySelector('#how-title') as HTMLElement;
+    const flowTitleRect = flowTitle.getBoundingClientRect();
+    const flowTitleStyle = getComputedStyle(flowTitle);
+    return {
+      theme: document.documentElement.dataset.theme,
+      bodyBackground: getComputedStyle(document.body).backgroundColor,
+      providerRadius: getComputedStyle(heroProvider).borderTopLeftRadius,
+      providerWidth: heroProvider.getBoundingClientRect().width,
+      cardRadii: [flowStep, todayFeature, rule].map((card) => getComputedStyle(card).borderTopLeftRadius),
+      cardBackgrounds: [flowStep, todayFeature, rule].map((card) => getComputedStyle(card).backgroundColor),
+      todayChecks: document.querySelectorAll('.today-feature .lucide-check').length,
+      ruleIcons: document.querySelectorAll('.landing-rule svg.lucide').length,
+      arrows: document.querySelectorAll('.flow-step__arrow[aria-hidden="true"]').length,
+      flowTitleOneLine: flowTitleRect.height <= parseFloat(flowTitleStyle.lineHeight) * 1.25,
+      footerText: (document.querySelector('.site-footer') as HTMLElement).innerText,
+      closingPanel: document.querySelectorAll('.landing-closing').length,
+    };
+  });
+  assert.equal(darkState.theme, 'dark');
+  assert.notEqual(darkState.bodyBackground, 'rgb(252, 250, 247)');
+  assert.equal(darkState.providerRadius, '50%');
+  assert.ok(darkState.providerWidth <= 32);
+  assert.deepEqual(darkState.cardRadii, ['4px', '4px', '4px']);
+  assert.equal(new Set(darkState.cardBackgrounds).size, 1, 'landing cards share one dark surface token');
+  assert.equal(darkState.todayChecks, 2, 'only two available features are ticked in dark theme');
+  assert.equal(darkState.ruleIcons, 3);
+  assert.equal(darkState.arrows, 3);
+  assert.equal(darkState.flowTitleOneLine, true);
+  assert.equal(darkState.closingPanel, 0);
+  assert.equal(darkState.footerText.includes('Sign-in: Google OpenID Connect'), false);
+
+  await assertNoOverflow(page, 1280, 900, 'dark landing desktop');
+  await assertNoOverflow(page, 375, 812, 'dark landing mobile');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForTimeout(80);
+  await page.getByTestId('theme-menu-trigger').click();
+  await page.getByRole('menuitemradio', { name: 'Light', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForFunction(() => {
+    const image = document.querySelector<HTMLImageElement>('.hero-providers img');
+    return Boolean(image && image.complete && image.naturalWidth > 0 && image.getAttribute('src')?.includes('slate'));
+  });
+  assert.deepEqual((await readLogos()).map((logo) => logo.src), [
+    '/brand/providers/anthropic-symbol-slate.svg',
+    '/brand/providers/openai-blossom-black.svg',
+  ]);
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('landing links and the signed-in provider, tools, and docs pages still work end to end', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'regression');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
+  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.locator('#provider-status').waitFor({ state: 'visible' });
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('link', { name: 'Sign in to start a group' }).click();
+  await page.waitForURL(/\/signin$/);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
+
+  await devSignIn(page, { email: 'landing.ui.fixes@example.test', name: 'Landing Fixes' });
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
+  const providersText = await page.locator('body').innerText();
+  for (const provider of ['Anthropic', 'OpenAI', 'OpenRouter']) {
+    assert.ok(providersText.includes(provider), `providers page keeps ${provider} functionality`);
+  }
+  const providerDocsLinks = page.locator('.provider-entry a[aria-label$="(opens in a new tab)"]');
+  assert.equal(await providerDocsLinks.count(), 3, 'providers page keeps all three docs links');
+
+  await page.goto(`${server.baseUrl}/app/tools`);
+  await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
+  await page.goto(`${server.baseUrl}/docs`);
+  await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});

@@ -239,7 +239,7 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
   assert.equal(anchors.sectionExists, true, 'the Provider status section stays on the page');
   assert.match(anchors.sectionHeading, /What each provider supports/);
   assert.equal(anchors.heroHref, '#provider-status');
-  assert.equal(anchors.compareHref, '/#provider-status');
+  assert.equal(anchors.compareHref, '', 'the removed closing panel no longer links to Compare providers');
 
   await page.getByRole('link', { name: 'Read the provider ledger' }).click();
   await page.waitForFunction(() => window.location.hash === '#provider-status');

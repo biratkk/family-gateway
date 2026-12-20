@@ -153,11 +153,20 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.equal(design.logoSource, '/brand/family-gateway-mark.png');
   assert.equal(design.logoLoaded, true, 'the supplied Family Gateway mark loads');
 
-  const preview = page.getByRole('complementary', { name: 'Sharing readiness preview' });
-  await preview.waitFor({ state: 'visible' });
-  assert.equal(await preview.evaluate((element) => element.tagName), 'ASIDE', 'hero preview is a meaningful complementary region');
+  assert.equal(await page.locator('.specimen-grid, .preview-panel').count(), 0, 'the hero status mosaic is replaced');
+  const heroLogos = page.locator('.hero-providers img');
+  assert.equal(await heroLogos.count(), 2, 'hero shows only Anthropic and OpenAI logos');
+  const heroLogoLabels = await heroLogos.evaluateAll((images) =>
+    images.map((image) => ({
+      alt: image.getAttribute('alt'),
+      loaded: (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+    })),
+  );
+  assert.deepEqual(heroLogoLabels.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
+  for (const logo of heroLogoLabels) assert.equal(logo.loaded, true, `${logo.alt} hero logo is accessible and loaded`);
+  const providerBody = await page.locator('#provider-status').innerText();
   for (const text of ['Anthropic', 'OpenAI', 'OpenRouter', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
-    assert.ok((await preview.innerText()).includes(text), `hero preview keeps real provider status: ${text}`);
+    assert.ok(providerBody.includes(text), `provider ledger keeps real provider status: ${text}`);
   }
   assert.ok((await page.locator('body').innerText()).includes('Sharing is gated'));
   assert.equal(await page.getByRole('heading', { name: 'House rules', exact: true }).isVisible(), true);
