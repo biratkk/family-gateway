@@ -3,10 +3,12 @@ import { StringDecoder } from 'node:string_decoder';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppContext } from '../context.ts';
 import type { OpenCodeCaller } from '../domain/opencode-credentials.ts';
+import { assertOpenCodeCallerStillActive } from '../domain/opencode-credentials.ts';
 import { recordUsageEvent } from '../domain/usage.ts';
 import { AppError } from '../lib/errors.ts';
 import { registerOpenCodeCall, type OpenCodeCancelReason } from './active-calls.ts';
 import type { SanitizedChatRequest } from './chat-request.ts';
+import { isDownstreamClosed } from './downstream.ts';
 
 interface ProviderUsage {
   promptTokens: number | null;
@@ -232,12 +234,35 @@ export async function proxyOpenCodeChatCompletion(
     }
   };
 
+  if (isDownstreamClosed(request.raw, reply.raw)) {
+    const error = abortedError('downstream_closed');
+    finalize(true, error.code);
+    throw error;
+  }
+  if (abortReason || controller.signal.aborted) {
+    const error = abortedError(abortReason);
+    finalize(true, error.code);
+    throw error;
+  }
+  let dispatchProviderKey: string;
+  try {
+    dispatchProviderKey = assertOpenCodeCallerStillActive(ctx, caller);
+  } catch (error) {
+    finalize(true, error instanceof AppError ? error.code : 'credential_revoked');
+    throw error;
+  }
+  if (abortReason || controller.signal.aborted) {
+    const error = abortedError(abortReason);
+    finalize(true, error.code);
+    throw error;
+  }
+
   let upstream: Response;
   try {
     upstream = await ctx.fetchImpl(`${ctx.config.upstream.openrouterBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${caller.providerApiKey}`,
+        authorization: `Bearer ${dispatchProviderKey}`,
         'content-type': 'application/json',
         accept: sanitized.stream ? 'text/event-stream' : 'application/json',
       },

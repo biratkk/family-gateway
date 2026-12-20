@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { ConfigError } from '../../src/config.ts';
 import { buildOpenCodeChatRequest } from '../../src/opencode/chat-request.ts';
+import { isDownstreamClosed } from '../../src/opencode/downstream.ts';
 import {
   acquireOpenCodePilotLease,
   OpenCodePilotSingleProcessError,
@@ -197,6 +198,16 @@ test('chat request sanitizer maps accepted aliases to the one configured model a
       ),
     /only accepts text message parts/,
   );
+});
+
+test('downstream closure detection covers aborted requests, destroyed sockets, and finished replies', () => {
+  assert.equal(isDownstreamClosed({}, {}), false);
+  assert.equal(isDownstreamClosed({ aborted: false, socket: { destroyed: false } }, { destroyed: false }), false);
+  assert.equal(isDownstreamClosed({ aborted: true }, {}), true);
+  assert.equal(isDownstreamClosed({ socket: { destroyed: true } }, {}), true);
+  assert.equal(isDownstreamClosed({}, { destroyed: true }), true);
+  assert.equal(isDownstreamClosed({}, { writableEnded: true }), true);
+  assert.equal(isDownstreamClosed({}, { socket: { destroyed: true } }), true);
 });
 
 test('OpenCode pilot holds an exclusive single-process lock per database file across processes', () => {

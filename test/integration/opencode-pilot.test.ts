@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import type { ConnectionView } from '../../src/domain/connections.ts';
+import { disconnectProvider } from '../../src/domain/connections.ts';
 import type { IssuedOpenCodeCredential } from '../../src/domain/opencode-credentials.ts';
+import { revokeOpenCodeCredential } from '../../src/domain/opencode-credentials.ts';
 import { sha256Hex } from '../../src/lib/crypto.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
 import { startMockOpenCodeUpstream, type MockOpenCodeUpstream, type PilotReply } from '../helpers/mock-opencode-upstream.ts';
@@ -376,6 +378,62 @@ test('owner revoke, disconnect, disabled pilot, outdated settings, and invalid t
     harness.ctx.config.opencodePilot = savedPilot;
   }
   assert.equal(chatRequests().length, 0);
+});
+
+test('revocation and connection state are rechecked immediately before upstream dispatch', async () => {
+  const { connection } = await connectOpenRouter(ada, 'Predispatch key');
+  const issued = await issueCredential(ada, connection.id);
+  const payload = { model: 'standard', messages: [{ role: 'user', content: 'hello' }] };
+  const credentialRow = harness.db
+    .prepare('SELECT user_id FROM gateway_credentials WHERE id = ?')
+    .get(issued.credential.id) as { user_id: string };
+
+  function armTokenConsume(callback: () => void): void {
+    const limiter = new RateLimiter(harness.clock);
+    const original = limiter.consume.bind(limiter);
+    let fired = false;
+    limiter.consume = (key, limit, windowMs, amount = 1) => {
+      const result = original(key, limit, windowMs, amount);
+      if (!fired && key.startsWith('opencode-tokens:')) {
+        fired = true;
+        callback();
+      }
+      return result;
+    };
+    harness.ctx.rateLimiter = limiter;
+  }
+
+  upstream.requests.length = 0;
+  armTokenConsume(() => {
+    revokeOpenCodeCredential(harness.ctx, credentialRow.user_id, issued.credential.id);
+  });
+  const revoked = await chat(issued.token, payload);
+  assert.equal(revoked.statusCode, 403);
+  assert.equal((revoked.json() as { error: { code: string } }).error.code, 'credential_revoked');
+  assert.equal(chatRequests().length, 0, 'revoked credential never dispatches upstream');
+
+  const disconnectedIssue = await issueCredential(ada, connection.id);
+  armTokenConsume(() => {
+    disconnectProvider(harness.ctx, credentialRow.user_id, connection.id);
+  });
+  const disconnected = await chat(disconnectedIssue.token, payload);
+  assert.equal(disconnected.statusCode, 403);
+  assert.equal((disconnected.json() as { error: { code: string } }).error.code, 'credential_revoked');
+  assert.equal(chatRequests().length, 0, 'disconnected connection never dispatches upstream');
+
+  const { connection: secondConnection } = await connectOpenRouter(ada, 'Direct connection cutoff');
+  const secondIssue = await issueCredential(ada, secondConnection.id);
+  armTokenConsume(() => {
+    harness.db
+      .prepare(
+        "UPDATE provider_connections SET status = 'revoked', credential_ciphertext = '', credential_iv = '', credential_tag = '' WHERE id = ?",
+      )
+      .run(secondConnection.id);
+  });
+  const unavailable = await chat(secondIssue.token, payload);
+  assert.equal(unavailable.statusCode, 403);
+  assert.equal((unavailable.json() as { error: { code: string } }).error.code, 'connection_disconnected');
+  assert.equal(chatRequests().length, 0, 'inactive connection never dispatches upstream');
 });
 
 test('chat completions constrain models, body fields, upstream headers, and record usage without prompts', async () => {

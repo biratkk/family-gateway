@@ -309,23 +309,7 @@ function parseBearerToken(authorization: string | undefined): string {
   return match[1]!;
 }
 
-export function authenticateOpenCodeCredential(ctx: AppContext, authorization: string | undefined): OpenCodeCaller {
-  requireOpenCodePilotEnabled(ctx.config);
-  const token = parseBearerToken(authorization);
-  const row = ctx.db
-    .prepare(
-      `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
-              gc.created_at, gc.last_used_at, gc.revoked_at,
-              pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
-              pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
-       FROM gateway_credentials gc
-       LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
-       WHERE gc.token_hash = ?`,
-    )
-    .get(sha256Hex(token)) as CredentialAuthRow | undefined;
-  if (!row || row.tool !== 'opencode' || !row.connection_id) {
-    throw new AppError(401, 'invalid_gateway_credential', 'That gateway credential is not valid or was revoked.');
-  }
+function providerKeyForAuthRow(ctx: AppContext, row: CredentialAuthRow): string {
   if (row.revoked_at) {
     throw new AppError(403, 'credential_revoked', 'This gateway credential was revoked. Issue a new one from Family Gateway.');
   }
@@ -371,6 +355,27 @@ export function authenticateOpenCodeCredential(ctx: AppContext, authorization: s
       'The OpenRouter connection behind this credential is disconnected. Reconnect it and issue a new OpenCode credential.',
     );
   }
+  return providerApiKey;
+}
+
+export function authenticateOpenCodeCredential(ctx: AppContext, authorization: string | undefined): OpenCodeCaller {
+  requireOpenCodePilotEnabled(ctx.config);
+  const token = parseBearerToken(authorization);
+  const row = ctx.db
+    .prepare(
+      `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
+              gc.created_at, gc.last_used_at, gc.revoked_at,
+              pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
+              pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
+       FROM gateway_credentials gc
+       LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
+       WHERE gc.token_hash = ?`,
+    )
+    .get(sha256Hex(token)) as CredentialAuthRow | undefined;
+  if (!row || row.tool !== 'opencode' || !row.connection_id) {
+    throw new AppError(401, 'invalid_gateway_credential', 'That gateway credential is not valid or was revoked.');
+  }
+  const providerApiKey = providerKeyForAuthRow(ctx, row);
   const now = ctx.clock.now().toISOString();
   ctx.db
     .prepare("UPDATE gateway_credentials SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL")
@@ -383,4 +388,33 @@ export function authenticateOpenCodeCredential(ctx: AppContext, authorization: s
     modelSlug: row.model_slug!,
     providerApiKey,
   };
+}
+
+export function assertOpenCodeCallerStillActive(ctx: AppContext, caller: OpenCodeCaller): string {
+  requireOpenCodePilotEnabled(ctx.config);
+  const row = ctx.db
+    .prepare(
+      `SELECT gc.id, gc.user_id, gc.tool, gc.name, gc.token_prefix, gc.connection_id, gc.model_slug, gc.tier_alias,
+              gc.created_at, gc.last_used_at, gc.revoked_at,
+              pc.label AS connection_label, pc.status AS connection_status, pc.provider AS connection_provider,
+              pc.user_id AS connection_user_id, pc.credential_ciphertext, pc.credential_iv, pc.credential_tag
+       FROM gateway_credentials gc
+       LEFT JOIN provider_connections pc ON pc.id = gc.connection_id
+       WHERE gc.id = ?`,
+    )
+    .get(caller.credentialId) as CredentialAuthRow | undefined;
+  if (
+    !row ||
+    row.tool !== 'opencode' ||
+    !row.connection_id ||
+    row.user_id !== caller.userId ||
+    row.connection_id !== caller.connectionId
+  ) {
+    throw new AppError(
+      403,
+      'credential_revoked',
+      'This gateway credential is no longer active before the call was sent. Issue a new one from Family Gateway.',
+    );
+  }
+  return providerKeyForAuthRow(ctx, row);
 }
