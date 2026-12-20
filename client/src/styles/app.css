@@ -173,6 +173,11 @@
     padding-bottom: var(--space-16);
   }
 
+  .page:focus,
+  .page [tabindex='-1']:focus {
+    outline: none;
+  }
+
   .app-main {
     padding-top: var(--space-2);
   }
@@ -672,16 +677,19 @@
     font-size: var(--text-sm);
   }
 
-  .back-link a {
+  .back-link a,
+  .back-link__link {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+    min-height: var(--tap);
     color: var(--color-ink-2);
     text-decoration: none;
     transition: color var(--dur-fast) var(--ease-out);
   }
 
-  .back-link a:hover {
+  .back-link a:hover,
+  .back-link__link:hover {
     color: var(--color-accent-strong);
   }
 

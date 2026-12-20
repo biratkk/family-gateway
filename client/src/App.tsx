@@ -1,8 +1,9 @@
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Alert } from './components/ui/alert.tsx';
 import { Button } from './components/ui/button.tsx';
-import { AppLayout, HashScroller, SiteLayout } from './components/layout.tsx';
+import { AppLayout, HashScroller, RouteFocus, SiteLayout } from './components/layout.tsx';
 import { SessionProvider, useSession } from './lib/session.tsx';
+import { useDocumentTitle } from './lib/use-document-title.ts';
 import { DashboardPage } from './pages/Dashboard.tsx';
 import { GroupPage } from './pages/Group.tsx';
 import { InvitePage } from './pages/Invite.tsx';
@@ -18,7 +19,7 @@ function ProtectedLayout() {
   if (loading) {
     return (
       <div className="container">
-        <p className="loading-line">Checking your session…</p>
+        <p className="loading-line" role="status">Checking your session…</p>
       </div>
     );
   }
@@ -50,6 +51,7 @@ function ProtectedLayout() {
 }
 
 function NotFoundPage() {
+  useDocumentTitle('Page not found');
   return (
     <div className="container auth-wrap">
       <div className="auth-panel">
@@ -70,6 +72,7 @@ export function App() {
     <BrowserRouter>
       <SessionProvider>
         <HashScroller />
+        <RouteFocus />
         <Routes>
           <Route element={<SiteLayout />}>
             <Route path="/" element={<LandingPage />} />

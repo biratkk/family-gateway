@@ -7,6 +7,7 @@ import { Input } from '../components/ui/input.tsx';
 import { WARN_ALERT_CLASS } from '../lib/ui.ts';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 
 const ERROR_COPY: Record<string, string> = {
   provider: 'Google sign-in could not be completed. Nothing was changed. Try again.',
@@ -24,6 +25,7 @@ function safeReturnTo(value: string | null): string {
 }
 
 export function SignInPage() {
+  useDocumentTitle('Sign in');
   const { session, loading, refresh } = useSession();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -34,11 +36,12 @@ export function SignInPage() {
   const [name, setName] = React.useState('');
   const [devError, setDevError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const devEmailRef = React.useRef<HTMLInputElement>(null);
 
   if (loading) {
     return (
       <div className="container auth-wrap">
-        <p className="loading-line">Checking your session…</p>
+        <p className="loading-line" role="status">Checking your session…</p>
       </div>
     );
   }
@@ -73,6 +76,7 @@ export function SignInPage() {
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
       setDevError('Enter an email address for the local development account.');
+      devEmailRef.current?.focus();
       return;
     }
     setSubmitting(true);
@@ -145,13 +149,14 @@ export function SignInPage() {
                 production.
               </Alert>
               {devError ? (
-                <Alert variant="destructive" role="alert">
+                <Alert id="dev-signin-error" variant="destructive" role="alert">
                   {devError}
                 </Alert>
               ) : null}
               <Field>
                 <FieldLabel htmlFor="dev-email">Email address</FieldLabel>
                 <Input
+                  ref={devEmailRef}
                   id="dev-email"
                   name="email"
                   type="email"
@@ -159,8 +164,13 @@ export function SignInPage() {
                   inputMode="email"
                   placeholder="ada@example.test"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    if (devError) setDevError(null);
+                  }}
                   required
+                  aria-invalid={devError ? true : undefined}
+                  aria-describedby={devError ? 'dev-signin-error' : undefined}
                 />
               </Field>
               <Field>
@@ -186,7 +196,9 @@ export function SignInPage() {
         ) : null}
 
         <p className="small muted mt-6">
-          <Link to="/">Back to overview</Link>
+          <Link className="back-link__link" to="/">
+            Back to overview
+          </Link>
         </p>
       </div>
     </div>

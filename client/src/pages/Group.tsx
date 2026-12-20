@@ -4,13 +4,14 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldError, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { Label } from '../components/ui/label.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDate, formatDateTime, formatUsd } from '../lib/format.ts';
 import { buildSharingReadiness } from '../lib/sharing-readiness.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type {
   ActivityRecord,
   CreatedInvitation,
@@ -103,8 +104,12 @@ export function GroupPage() {
   const [busy, setBusy] = React.useState<string | null>(null);
 
   const [inviteEmail, setInviteEmail] = React.useState('');
+  const [inviteError, setInviteError] = React.useState<string | null>(null);
   const [createdInvite, setCreatedInvite] = React.useState<CreatedInvitation | null>(null);
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const inviteInputRef = React.useRef<HTMLInputElement>(null);
+
+  useDocumentTitle(payload?.group.name ?? 'Private group');
 
   const load = React.useCallback(async () => {
     try {
@@ -134,7 +139,11 @@ export function GroupPage() {
   const readiness = buildSharingReadiness(providers);
 
   if (loading) {
-    return <p className="loading-line">Opening group…</p>;
+    return (
+      <p className="loading-line" role="status">
+        Opening group…
+      </p>
+    );
   }
 
   if (loadError || !payload) {
@@ -171,9 +180,14 @@ export function GroupPage() {
 
   async function sendInvite(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setInviteError(null);
+    const email = inviteEmail.trim();
+    if (!email) {
+      setInviteError('Enter an email address to invite.');
+      inviteInputRef.current?.focus();
+      return;
+    }
     await runAction('invite', async () => {
-      const email = inviteEmail.trim();
-      if (!email) throw new Error('Enter an email address to invite.');
       const result = await apiRequest<{ invitation: CreatedInvitation }>(
         `/api/groups/${encodeURIComponent(group.id)}/invitations`,
         { method: 'POST', body: { email }, csrfToken: session.csrfToken },
@@ -422,6 +436,7 @@ export function GroupPage() {
               <Field>
                 <FieldLabel htmlFor="invite-email">Email address to invite</FieldLabel>
                 <Input
+                  ref={inviteInputRef}
                   id="invite-email"
                   name="email"
                   type="email"
@@ -429,11 +444,16 @@ export function GroupPage() {
                   inputMode="email"
                   placeholder="grace@example.test"
                   value={inviteEmail}
-                  onChange={(event) => setInviteEmail(event.target.value)}
+                  onChange={(event) => {
+                    setInviteEmail(event.target.value);
+                    if (inviteError) setInviteError(null);
+                  }}
                   required
-                  aria-describedby="invite-email-hint"
+                  aria-invalid={inviteError ? true : undefined}
+                  aria-describedby={inviteError ? 'invite-email-hint invite-email-error' : 'invite-email-hint'}
                 />
                 <FieldDescription id="invite-email-hint">They must sign in with this email.</FieldDescription>
+                {inviteError ? <FieldError id="invite-email-error">{inviteError}</FieldError> : null}
               </Field>
               <div className="form-actions">
                 <Button type="submit" disabled={busy === 'invite'} aria-busy={busy === 'invite'}>

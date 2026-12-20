@@ -6,6 +6,7 @@ import { Button } from '../components/ui/button.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDateTime } from '../lib/format.ts';
 import { useSession } from '../lib/session.tsx';
+import { useDocumentTitle } from '../lib/use-document-title.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type { InvitationLookup } from '../lib/types.ts';
 
@@ -25,6 +26,8 @@ export function InvitePage() {
   const [error, setError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+
+  useDocumentTitle(lookup ? `Join ${lookup.invitation.groupName}` : 'Invitation');
 
   const loadLookup = React.useCallback(async () => {
     try {
@@ -75,7 +78,9 @@ export function InvitePage() {
   if (loading || sessionLoading) {
     return (
       <div className="container auth-wrap">
-        <p className="loading-line">Checking this invitation…</p>
+        <p className="loading-line" role="status">
+          Checking this invitation…
+        </p>
       </div>
     );
   }
