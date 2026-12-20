@@ -231,7 +231,8 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    min-width: 0;
+    min-width: var(--tap);
+    min-height: var(--tap);
     text-decoration: none;
     color: var(--color-ink);
   }
@@ -260,7 +261,8 @@
   .nav-link {
     display: inline-flex;
     align-items: center;
-    height: 36px;
+    height: var(--tap);
+    min-width: var(--tap);
     padding-inline: 14px;
     border-radius: var(--radius-pill);
     font-size: var(--text-sm);
@@ -304,7 +306,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 38px;
+    height: var(--tap);
+    min-width: var(--tap);
     padding-inline: 18px;
     border-radius: var(--radius-md);
     background: var(--color-accent);
@@ -508,6 +511,7 @@
   .footer-links a {
     display: inline-flex;
     align-items: center;
+    min-width: var(--tap);
     min-height: var(--tap);
     color: var(--color-ink-2);
     text-decoration: none;
@@ -1820,23 +1824,22 @@
   color: var(--color-warn);
 }
 
-@media (max-width: 899px) {
-  .site-nav .nav-actions [data-slot='button'] {
-    height: var(--tap);
-    min-height: var(--tap);
-    padding-inline: 12px;
-  }
+.site-nav .nav-actions [data-slot='button'] {
+  height: var(--tap);
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding-inline: 12px;
+}
 
-  .site-nav .nav-cta {
-    height: var(--tap);
-    min-height: var(--tap);
-    padding-inline: 16px;
-  }
+.site-nav .nav-cta {
+  height: var(--tap);
+  min-height: var(--tap);
+  padding-inline: 18px;
+}
 
-  .site-nav .menu-toggle {
-    width: var(--tap);
-    height: var(--tap);
-  }
+.site-nav .menu-toggle {
+  width: var(--tap);
+  height: var(--tap);
 }
 
 

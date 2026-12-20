@@ -72,6 +72,40 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
+async function assertTouchTargets(page: Page, label: string): Promise<void> {
+  const items = await page.evaluate(() => {
+    const selectors = [
+      '.site-nav .brand',
+      '.site-nav .nav-link',
+      '.site-nav .nav-cta',
+      '.site-nav .menu-toggle',
+      '.site-nav .nav-actions [data-slot="button"]',
+      '.site-footer .brand',
+      '.site-footer .footer-links a',
+    ];
+    return Array.from(document.querySelectorAll(selectors.join(',')))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          label: ((element as HTMLElement).innerText || element.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 32),
+          selector: element.className,
+          width: rect.width,
+          height: rect.height,
+          visible: rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden',
+        };
+      })
+      .filter((item) => item.visible);
+  });
+  assert.ok(items.length >= 5, `${label}: expected header and footer touch targets to be measurable, found ${items.length}`);
+  for (const item of items) {
+    assert.ok(
+      item.width >= 44 && item.height >= 44,
+      `${label}: ${item.label || item.selector} target is ${Math.round(item.width)}x${Math.round(item.height)}, expected at least 44x44`,
+    );
+  }
+}
+
 async function devSignIn(page: Page, user: { email: string; name: string }): Promise<void> {
   await page.goto(`${server.baseUrl}/signin`);
   await page.locator('#dev-email').waitFor({ state: 'visible' });
@@ -136,9 +170,11 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   });
   assert.equal(focused.className, 'skip-link');
   assert.notEqual(focused.outline, 'none');
+  await assertTouchTargets(page, 'landing desktop 1280');
 
   for (const width of ALL_WIDTHS) {
     await assertNoOverflow(page, width, 'landing');
+    await assertTouchTargets(page, `landing ${width}`);
     const cta = page.getByRole('link', { name: 'Sign in to start a group' });
     assert.equal(await cta.isVisible(), true, `hero CTA is visible at ${width}px`);
     const box = await cta.boundingBox();
@@ -179,6 +215,7 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'app');
   await devSignIn(page, { email: 'ui.redesign.ada@example.test', name: 'Ada Lovelace' });
+  await assertTouchTargets(page, 'dashboard desktop 1280');
 
   await page.locator('#group-name').fill('Lovelace House');
   await page.getByRole('button', { name: 'Create private group' }).click();
@@ -366,6 +403,7 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
     await page.goto(`${server.baseUrl}/app`);
     await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'dashboard');
+    await assertTouchTargets(page, `dashboard ${width}`);
     if (width < 900) {
       const menuBox = await page.locator('.site-nav .menu-toggle').boundingBox();
       const signOutControl = await page.getByRole('button', { name: 'Sign out' }).boundingBox();

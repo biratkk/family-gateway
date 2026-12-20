@@ -41,7 +41,7 @@ modern-minimal (ledger console)
 - Frame radius 28 desktop / 22 mobile; panels 22; quiet cards and ledger lists 18; controls 10; status chips 8; landing CTA pills use the pill radius.
 - Depth comes from the near-white canvas, white panels and 1px hairlines. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
 - No gradients, glows, colored shadows, blobs or decorative left-edge borders. All borders are 1px and consistent on all sides.
-- Touch targets: header controls, primary/secondary landing actions, footer links and provider documentation links are at least 44px tall.
+- Touch targets: header controls (brand, navigation links, Sign in, Sign out, mobile menu), footer brand and links, primary/secondary landing actions, and provider documentation links are at least 44px in both width and height at every viewport.
 
 ## Motion
 - One easing curve: `--ease-out: cubic-bezier(0.22, 1, 0.36, 1)`.
