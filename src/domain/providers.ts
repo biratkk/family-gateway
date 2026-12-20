@@ -28,6 +28,7 @@ export interface ConnectionUsage {
   usedUnits: number | null;
   remainingUnits: number | null;
   remainingCalculated: boolean;
+  needsRefresh: boolean;
   resetsAt: string | null;
   resetCadence: string | null;
   resetTimeEstimated: boolean;

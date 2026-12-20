@@ -760,6 +760,61 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   await context.close();
 });
 
+test('legacy OpenRouter snapshots stay unverified until refreshed', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Legacy key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
+  });
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'legacy');
+  await devSignIn(page, { email: 'legacy.providers@example.test', name: 'Legacy Provider' });
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Legacy key');
+  await page.locator('#connect-key').fill('sk-or-v1-legacy-provider-key-9753');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  const card = page.locator('article.ledger-row').filter({ hasText: 'Legacy key' });
+  await card.waitFor({ state: 'visible' });
+
+  withDatabase((db) => {
+    db.prepare("UPDATE provider_connections SET provider_meta_json = ? WHERE label = 'Legacy key'").run(
+      JSON.stringify({ resetCadence: 'weekly' }),
+    );
+  });
+  await page.reload();
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  const legacyCard = page.locator('article.ledger-row').filter({ hasText: 'Legacy key' });
+  await legacyCard.waitFor({ state: 'visible' });
+  const unverifiedText = await legacyCard.innerText();
+  for (const expected of [
+    'Unverified snapshot',
+    'Stored usage is hidden until you refresh this connection.',
+    'saved without balance provenance',
+  ]) {
+    assert.ok(unverifiedText.includes(expected), `legacy card should include: ${expected} (got: ${unverifiedText})`);
+  }
+  assert.equal(unverifiedText.includes('Limit: $20.00'), false, 'legacy stored limit is not shown as verified');
+  assert.equal(unverifiedText.includes('Remaining: $15.00'), false, 'legacy stored remaining is hidden');
+
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Legacy key', limit: 30, limit_remaining: 20, usage: 10, limit_reset: 'daily' } },
+  });
+  await page.getByRole('button', { name: 'Refresh Legacy key' }).click();
+  await page.getByRole('status').filter({ hasText: /Refreshed Legacy key\./ }).waitFor({ state: 'visible' });
+  await waitForCondition(
+    async () => (await legacyCard.innerText()).includes('Limit: $30.00'),
+    'refreshed legacy connection should show verified usage',
+  );
+  const verifiedText = await legacyCard.innerText();
+  assert.ok(verifiedText.includes('Remaining: $20.00'));
+  assert.equal(verifiedText.includes('Unverified snapshot'), false);
+  assert.equal(verifiedText.includes('saved without balance provenance'), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('refresh cannot overwrite a connection disconnected while it is in flight', async () => {
   upstream.openRouter = () => ({
     status: 200,

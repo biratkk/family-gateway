@@ -52,6 +52,13 @@ function usageSummary(connection: ConnectionView): { label: string; figure: stri
       detail: `${connection.providerName} usage tracking is not available yet. This connection only proves the API key works.`,
     };
   }
+  if (usage.needsRefresh) {
+    return {
+      label: 'Unverified snapshot',
+      figure: 'Refresh required',
+      detail: usage.note,
+    };
+  }
   if (!usage.providerLimitKnown || usage.limitUnits === null) {
     return {
       label: 'Limit unknown',

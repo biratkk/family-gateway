@@ -42,6 +42,20 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
     );
   }
 
+  if (usage.needsRefresh) {
+    return (
+      <div className="mt-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge variant="outline" className={WARN_BADGE_CLASS}>
+            Unverified snapshot
+          </Badge>
+          <span className="small muted">Stored usage is hidden until you refresh this connection.</span>
+        </div>
+        <p className="ledger-row__body mt-2">{usage.note}</p>
+      </div>
+    );
+  }
+
   if (!usage.providerLimitKnown || usage.limitUnits === null) {
     return (
       <div className="mt-3">

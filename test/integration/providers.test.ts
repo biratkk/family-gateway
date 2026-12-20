@@ -5,6 +5,7 @@ import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.t
 import { createHarness, devSignIn, type BrowserSession, type TestHarness } from '../helpers/test-app.ts';
 import { decryptSecret } from '../../src/lib/crypto.ts';
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
+import { OPENROUTER_BALANCE_PROVENANCE } from '../../src/providers/openrouter.ts';
 import type { ConnectionView } from '../../src/domain/connections.ts';
 import type { ProviderInfo } from '../../src/domain/providers.ts';
 
@@ -322,6 +323,60 @@ test('an older refresh response cannot overwrite a newer refresh snapshot', asyn
     .prepare('SELECT refresh_version FROM provider_connections WHERE id = ?')
     .get(created.connection.id) as { refresh_version: number };
   assert.equal(row.refresh_version, 1);
+});
+
+test('OpenRouter rows without balance provenance stay unverified until refreshed', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Legacy key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
+  });
+  const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-legacy-provenance-444444', label: 'Legacy key' }))
+    .json() as { connection: ConnectionView };
+  harness.db
+    .prepare(
+      `UPDATE provider_connections
+       SET provider_meta_json = ?, provider_limit_units = 20000000, provider_used_units = 5000000,
+           provider_remaining_units = 15000000, provider_reset_at = '2026-12-21T00:00:00.000Z',
+           provider_limit_source = 'reported'
+       WHERE id = ?`,
+    )
+    .run(JSON.stringify({ resetCadence: 'weekly' }), created.connection.id);
+
+  const listed = (await ada.request({ method: 'GET', url: '/api/providers' })).json() as { connections: ConnectionView[] };
+  const unverified = listed.connections.find((item) => item.id === created.connection.id)!;
+  assert.equal(unverified.usage.needsRefresh, true);
+  assert.equal(unverified.usage.providerLimitKnown, false);
+  assert.equal(unverified.usage.limitUnits, null);
+  assert.equal(unverified.usage.usedUnits, null);
+  assert.equal(unverified.usage.remainingUnits, null);
+  assert.equal(unverified.usage.remainingCalculated, false);
+  assert.equal(unverified.usage.source, 'unknown');
+  assert.match(unverified.usage.note, /saved without balance provenance/);
+  assert.match(unverified.usage.note, /hidden until you refresh/);
+
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Legacy key', limit: 30, limit_remaining: 20, usage: 10, limit_reset: 'daily' } },
+  });
+  const refreshed = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/refresh`,
+    csrf: true,
+  });
+  assert.equal(refreshed.statusCode, 200, refreshed.body);
+  const verified = (refreshed.json() as { connection: ConnectionView }).connection.usage;
+  assert.equal(verified.needsRefresh, false);
+  assert.equal(verified.providerLimitKnown, true);
+  assert.equal(verified.limitUnits, 30_000_000);
+  assert.equal(verified.usedUnits, 10_000_000);
+  assert.equal(verified.remainingUnits, 20_000_000);
+  assert.equal(verified.source, 'provider_reported');
+  const meta = JSON.parse(
+    (harness.db.prepare('SELECT provider_meta_json FROM provider_connections WHERE id = ?').get(created.connection.id) as {
+      provider_meta_json: string;
+    }).provider_meta_json,
+  ) as { balanceProvenance?: number };
+  assert.equal(meta.balanceProvenance, OPENROUTER_BALANCE_PROVENANCE);
 });
 
 test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {

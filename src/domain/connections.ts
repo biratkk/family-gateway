@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret, maskSecret, newId } from '../lib/crypto.t
 import { badRequest, conflict, notFound } from '../lib/errors.ts';
 import { requireTrimmedString } from '../lib/validate.ts';
 import { verifierFor } from '../providers/index.ts';
+import { OPENROUTER_BALANCE_PROVENANCE } from '../providers/openrouter.ts';
 import type { VerificationSnapshot } from '../providers/types.ts';
 import { recordAudit } from './audit.ts';
 import { notify } from './notifications.ts';
@@ -81,11 +82,27 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
       usedUnits: null,
       remainingUnits: null,
       remainingCalculated: false,
+      needsRefresh: false,
       resetsAt: null,
       resetCadence: null,
       resetTimeEstimated: false,
       source: 'unknown',
       note: info.tracking.reason,
+    };
+  }
+  if (meta.balanceProvenance !== OPENROUTER_BALANCE_PROVENANCE) {
+    return {
+      providerLimitKnown: false,
+      limitUnits: null,
+      usedUnits: null,
+      remainingUnits: null,
+      remainingCalculated: false,
+      needsRefresh: true,
+      resetsAt: null,
+      resetCadence: null,
+      resetTimeEstimated: false,
+      source: 'unknown',
+      note: 'This OpenRouter connection was saved without balance provenance. Stored usage is unverified and hidden until you refresh the connection.',
     };
   }
   if (row.provider_limit_source === 'reported' && row.provider_limit_units !== null) {
@@ -116,6 +133,7 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
       usedUnits: row.provider_used_units,
       remainingUnits: row.provider_remaining_units,
       remainingCalculated,
+      needsRefresh: false,
       resetsAt: row.provider_reset_at,
       resetCadence,
       resetTimeEstimated,
@@ -129,6 +147,7 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
     usedUnits: row.provider_used_units,
     remainingUnits: null,
     remainingCalculated: false,
+    needsRefresh: false,
     resetsAt: null,
     resetCadence: null,
     resetTimeEstimated: false,
