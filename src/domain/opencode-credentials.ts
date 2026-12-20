@@ -14,7 +14,7 @@ export const OPENCODE_PILOT_BILLING_NOTICE =
   'Calls use your own OpenRouter API key and can incur charges on your account. The output cap is a requested provider parameter, not a spending limit or bill guarantee; provider billing and model behavior are authoritative.';
 
 export const OPENCODE_PILOT_CANCELLATION_NOTICE =
-  'Cancellation is best effort. Revoking a credential, disconnecting the provider, or closing the client aborts active upstream requests where Family Gateway can. Tokens, generation, or charges OpenRouter or the model provider already incurred cannot be undone.';
+  'Revoking a credential or disconnecting the provider blocks new calls immediately. Family Gateway only attempts to cancel already active calls where it can; cancellation is best effort. Tokens, generation, or charges OpenRouter or the model provider already incurred cannot be undone.';
 
 const OPENCODE_TOKEN_PREFIX = 'fgw_oc_';
 const OPENCODE_TOKEN_PREFIX_LENGTH = OPENCODE_TOKEN_PREFIX.length + 6;

@@ -52,6 +52,8 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
     const toolsText = await page.locator('body').innerText();
     assert.match(toolsText, /your account can incur charges/i);
     assert.match(toolsText, /not a spending limit or bill guarantee/i);
+    assert.match(toolsText, /blocks new calls immediately/i);
+    assert.match(toolsText, /only attempts to cancel already active calls/i);
     assert.match(toolsText, /already incurred cannot be undone/i);
     assert.match(toolsText, /confirm the provider and model terms/i);
     assert.ok(!toolsText.includes('image input'), 'pilot UI must not claim image-input support');
@@ -99,6 +101,9 @@ test('OpenCode pilot UI issues a one-time credential, hides it after reload, and
     await page.getByText(/Revoked E2E Laptop/).waitFor({ state: 'visible' });
     const revokedRow = credentialsSection.locator('article.ledger-row').filter({ hasText: 'E2E Laptop' });
     await revokedRow.getByText('Revoked', { exact: true }).waitFor({ state: 'visible' });
+    assert.match(await revokedRow.innerText(), /New calls are blocked immediately/);
+    assert.match(await revokedRow.innerText(), /only attempted to cancel calls that were already active/);
+    assert.match(await page.locator('body').innerText(), /New calls are blocked immediately.*cancel already active calls/s);
     assert.equal(await revokedRow.getByRole('button', { name: /Revoke/ }).count(), 0);
 
     const proxyResponse = await fetch(`${server.baseUrl}/api/tools/opencode/v1/chat/completions`, {

@@ -134,7 +134,9 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
         current.map((item) => (item.id === result.credential.id ? result.credential : item)),
       );
       if (issued?.credential.id === result.credential.id) setIssued(null);
-      setNote(`Revoked ${result.credential.name}. Any OpenCode client using it will be refused.`);
+      setNote(
+        `Revoked ${result.credential.name}. New calls are blocked immediately. Family Gateway only attempts to cancel already active calls; charges already incurred cannot be undone.`,
+      );
     } catch (revokeFailure) {
       setError(errorMessage(revokeFailure));
     } finally {
@@ -285,7 +287,8 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
           Your OpenCode credentials
         </h2>
         <p className="section-lede">
-          Revoking a credential stops any OpenCode client using it without touching your provider connection.
+          Revoking a credential blocks new calls immediately and only attempts to cancel calls that are already active.
+          Cancellation is best effort and cannot undo charges already incurred.
         </p>
         {credentials.length === 0 ? (
           <p className="section-lede mt-6">No OpenCode credentials issued yet.</p>
@@ -318,7 +321,7 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
                       ? 'Bound to an active OpenRouter connection and the configured pilot tier. Requests are limited to this one model; no sharing, subscriptions, or fallback are used.'
                       : active
                         ? 'This credential is not usable because its OpenRouter connection is disconnected or the pilot model settings changed. Revoke it and issue a new credential.'
-                        : 'This credential is revoked and cannot be used for OpenCode calls.'}
+                        : 'This credential is revoked. New calls are blocked immediately; Family Gateway only attempted to cancel calls that were already active. Charges already incurred cannot be undone.'}
                   </p>
                   {active ? (
                     <div className="btn-row mt-4">
