@@ -669,6 +669,57 @@ test('output caps are always bounded for upstream calls, conflicts are rejected,
   assert.equal(chatRequests().length, 0, 'rejected caps never reach OpenRouter');
 });
 
+test('upstream redirects are rejected without contacting the redirected host', async () => {
+  const redirectTarget = await startMockOpenCodeUpstream();
+  try {
+    const { connection } = await connectOpenRouter(ada);
+    const issued = await issueCredential(ada, connection.id);
+    upstream.requests.length = 0;
+    upstream.onChat = () => ({
+      status: 302,
+      headers: { location: `${redirectTarget.baseUrl}/redirect-target` },
+      body: { should_not_be_followed: true },
+    });
+    const redirected = await chat(issued.token, {
+      model: 'standard',
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+    assert.equal(redirected.statusCode, 502);
+    assert.equal((redirected.json() as { error: { code: string } }).error.code, 'provider_redirect_rejected');
+    assert.ok(!redirected.body.includes(redirectTarget.baseUrl));
+    assert.equal(redirectTarget.requests.length, 0, 'redirected host receives no request');
+    assert.equal(chatRequests().length, 1);
+    assert.equal(latestUsageEvent(issued.credential.id)?.status, 'failed');
+    assert.equal(latestUsageEvent(issued.credential.id)?.error_code, 'provider_redirect_rejected');
+
+    upstream.requests.length = 0;
+    upstream.onKey = () => ({
+      status: 307,
+      headers: { location: `${redirectTarget.baseUrl}/redirect-key` },
+      body: { should_not_be_followed: true },
+    });
+    const keyRedirect = await ada.request({
+      method: 'POST',
+      url: '/api/providers/connections',
+      payload: {
+        provider: 'openrouter',
+        apiKey: 'sk-or-v1-redirect-test-key-123456',
+        label: 'Redirect key',
+      },
+      csrf: true,
+    });
+    assert.equal(keyRedirect.statusCode, 502);
+    assert.equal((keyRedirect.json() as { error: { code: string } }).error.code, 'provider_redirect_rejected');
+    assert.equal(redirectTarget.requests.length, 0, 'verification redirect never reaches the redirected host');
+    const saved = harness.db
+      .prepare("SELECT COUNT(*) AS count FROM provider_connections WHERE label = 'Redirect key'")
+      .get() as { count: number };
+    assert.equal(saved.count, 0);
+  } finally {
+    await redirectTarget.close();
+  }
+});
+
 test('upstream errors are mapped safely without echoing provider bodies or falling back', async () => {
   const { connection } = await connectOpenRouter(ada);
   const issued = await issueCredential(ada, connection.id);

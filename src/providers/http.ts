@@ -18,8 +18,9 @@ export async function fetchUpstream(
   fetchImpl: FetchLike,
   timeoutMs: number,
 ): Promise<Response> {
+  let response: Response;
   try {
-    return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
   } catch {
     throw new AppError(
       502,
@@ -27,6 +28,15 @@ export async function fetchUpstream(
       `Could not reach ${providerName} to verify the key. Check your connection and try again. Nothing was saved.`,
     );
   }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new AppError(
+      502,
+      'provider_redirect_rejected',
+      `${providerName} returned a redirect, which Family Gateway does not follow. Nothing was saved.`,
+    );
+  }
+  return response;
 }
 
 export function assertUpstreamOk(providerName: string, response: Response): void {

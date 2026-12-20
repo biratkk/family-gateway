@@ -183,6 +183,7 @@ export async function proxyOpenCodeChatCompletion(
         accept: sanitized.stream ? 'text/event-stream' : 'application/json',
       },
       body: JSON.stringify(sanitized.upstreamBody),
+      redirect: 'manual',
       signal: controller.signal,
     });
   } catch {
@@ -193,6 +194,18 @@ export async function proxyOpenCodeChatCompletion(
       502,
       'provider_unreachable',
       'Could not reach OpenRouter for this call. Check your connection and try again. No fallback was attempted.',
+    );
+  }
+
+  if (upstream.status >= 300 && upstream.status < 400) {
+    await upstream.body?.cancel().catch(() => undefined);
+    clearTimeout(timeout);
+    request.raw.off('aborted', abort);
+    recordFailed(ctx, caller, 'provider_redirect_rejected', startedAt);
+    throw new AppError(
+      502,
+      'provider_redirect_rejected',
+      'OpenRouter returned a redirect, which Family Gateway does not follow. No fallback was attempted.',
     );
   }
 
