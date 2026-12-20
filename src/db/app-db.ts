@@ -19,6 +19,7 @@ export interface PostgresConnectionConfig {
 
 export interface PostgresDatabaseConfig {
   driver: 'postgres';
+  schema: string;
   connection: PostgresConnectionConfig;
   migrationConnection?: PostgresConnectionConfig;
   poolMax: number;

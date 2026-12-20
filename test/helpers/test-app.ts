@@ -1,6 +1,5 @@
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { randomBytes } from 'node:crypto';
-import pg from 'pg';
 import { buildApp } from '../../src/app.ts';
 import { OidcClient } from '../../src/auth/oidc.ts';
 import { loadConfig, type Config } from '../../src/config.ts';
@@ -9,7 +8,7 @@ import { migrateDatabase, openAppDatabase, type Db } from '../../src/db/open-dat
 import { RateLimiter } from '../../src/lib/rate-limit.ts';
 import { ManualClock } from '../../src/lib/time.ts';
 import type { MockOidcProvider } from './mock-oidc.ts';
-import { getLoopbackTestDatabaseUrl } from './test-database.ts';
+import { createTestAdminClient, getLoopbackTestDatabaseUrl, parseLoopbackTestDatabaseUrl, type TestDatabaseConnection } from './test-database.ts';
 
 export const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString('base64');
 
@@ -57,9 +56,11 @@ export async function createHarness(options: {
   let schema: string | undefined;
   let ownsSchema = false;
   let testDatabaseUrl: string | null = null;
+  let testDatabaseConnection: TestDatabaseConnection | null = null;
   if (backend === 'postgres') {
     testDatabaseUrl = getLoopbackTestDatabaseUrl();
     if (!testDatabaseUrl) throw new Error('TEST_DATABASE_URL is required for the PostgreSQL test backend.');
+    testDatabaseConnection = parseLoopbackTestDatabaseUrl(testDatabaseUrl);
     schema = options.schema ?? `fg_test_${randomBytes(6).toString('hex')}`;
     ownsSchema = !options.schema;
     env.DATABASE_URL = testDatabaseUrl;
@@ -89,11 +90,8 @@ export async function createHarness(options: {
     close: async () => {
       await app.close();
       await db.close();
-      if (ownsSchema && schema && testDatabaseUrl) {
-        const client = new pg.Client({
-          connectionString: testDatabaseUrl,
-          ssl: false,
-        });
+      if (ownsSchema && schema && testDatabaseConnection) {
+        const client = createTestAdminClient(testDatabaseConnection);
         await client.connect();
         try {
           await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

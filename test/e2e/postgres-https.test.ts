@@ -12,11 +12,18 @@ import { chromium } from 'playwright';
 import { startE2EServer } from '../helpers/e2e-server.ts';
 import { startMockOidcProvider } from '../helpers/mock-oidc.ts';
 import { startMockUpstream } from '../helpers/mock-upstream.ts';
-import { getLoopbackTestDatabaseUrl } from '../helpers/test-database.ts';
+import {
+  createTestAdminClient,
+  getLoopbackTestDatabaseUrl,
+  parseLoopbackTestDatabaseUrl,
+  testDatabaseClientConfig,
+  type TestDatabaseConnection,
+} from '../helpers/test-database.ts';
 import { makeTestConfig } from '../helpers/test-app.ts';
 import { migrateDatabase } from '../../src/db/open-database.ts';
 
 const adminUrl = getLoopbackTestDatabaseUrl() ?? undefined;
+const adminConnection: TestDatabaseConnection | null = adminUrl ? parseLoopbackTestDatabaseUrl(adminUrl) : null;
 const skip = adminUrl ? false : 'TEST_DATABASE_URL must point to a loopback disposable PostgreSQL test database';
 
 function uniqueName(prefix: string): string {
@@ -63,10 +70,14 @@ function createCertificate(directory: string): { key: string; cert: string; cert
   return { key: readFileSync(keyPath, 'utf8'), cert: readFileSync(certPath, 'utf8'), certPath };
 }
 
-async function createDisposableDatabase(): Promise<{ url: string; drop(): Promise<void> }> {
-  if (!adminUrl) throw new Error('TEST_DATABASE_URL is not set.');
+async function createDisposableDatabase(): Promise<{
+  url: string;
+  connection: TestDatabaseConnection;
+  drop(): Promise<void>;
+}> {
+  if (!adminUrl || !adminConnection) throw new Error('TEST_DATABASE_URL is not set.');
   const name = uniqueName('fg_e2e');
-  const admin = new pg.Client({ connectionString: adminUrl, ssl: false });
+  const admin = createTestAdminClient(adminConnection);
   await admin.connect();
   try {
     await admin.query(`CREATE DATABASE "${name}"`);
@@ -75,10 +86,12 @@ async function createDisposableDatabase(): Promise<{ url: string; drop(): Promis
   }
   const url = new URL(adminUrl);
   url.pathname = `/${name}`;
+  const connection: TestDatabaseConnection = { ...adminConnection, database: name };
   return {
     url: url.toString(),
+    connection,
     drop: async () => {
-      const cleanup = new pg.Client({ connectionString: adminUrl, ssl: false });
+      const cleanup = createTestAdminClient(adminConnection);
       await cleanup.connect();
       try {
         await cleanup.query(
@@ -189,8 +202,8 @@ test(
         timeout: 10_000,
       });
       assert.notEqual(unmigratedStartup.status, 0, 'server must refuse to serve an uninitialized PostgreSQL database');
-      assert.match(unmigratedStartup.stderr, /schema is not initialized/);
-      const unmigratedClient = new pg.Client({ connectionString: database.url, ssl: false });
+      assert.match(unmigratedStartup.stderr, /schema.*is not initialized/);
+      const unmigratedClient = new pg.Client(testDatabaseClientConfig(database.connection));
       await unmigratedClient.connect();
       try {
         const tables = await unmigratedClient.query<{ n: string }>(
@@ -320,7 +333,7 @@ test(
 
       await page.getByRole('button', { name: 'Disconnect Proxy key' }).click();
       await page.getByText(/Disconnected Proxy key/).waitFor({ state: 'visible' });
-      const admin = new pg.Client({ connectionString: database.url, ssl: false });
+      const admin = new pg.Client(testDatabaseClientConfig(database.connection));
       await admin.connect();
       try {
         const row = await admin.query<{

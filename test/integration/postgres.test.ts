@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import pg from 'pg';
-import { startMockOidcProvider } from '../helpers/mock-oidc.ts';
+import {
+  createTestAdminClient,
+  getLoopbackTestDatabaseUrl,
+  parseLoopbackTestDatabaseUrl,
+  type TestDatabaseConnection,
+} from '../helpers/test-database.ts';import { startMockOidcProvider } from '../helpers/mock-oidc.ts';
 import { startMockUpstream } from '../helpers/mock-upstream.ts';
 import {
   BrowserSession,
@@ -11,7 +16,6 @@ import {
   makeTestConfig,
   type TestHarness,
 } from '../helpers/test-app.ts';
-import { getLoopbackTestDatabaseUrl } from '../helpers/test-database.ts';
 import { decryptSecret } from '../../src/lib/crypto.ts';
 import { ManualClock } from '../../src/lib/time.ts';
 import { migrateDatabase, openAppDatabase } from '../../src/db/open-database.ts';
@@ -20,6 +24,9 @@ import { upsertOidcUser } from '../../src/auth/users.ts';
 import { createGroup } from '../../src/domain/groups.ts';
 
 const TEST_DATABASE_URL = getLoopbackTestDatabaseUrl() ?? undefined;
+const TEST_DATABASE_CONNECTION: TestDatabaseConnection | null = TEST_DATABASE_URL
+  ? parseLoopbackTestDatabaseUrl(TEST_DATABASE_URL)
+  : null;
 const skip = TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL is not set';
 
 function uniqueName(prefix: string): string {
@@ -44,8 +51,8 @@ function directConfig(): PostgresDatabaseConfig {
 }
 
 async function withAdmin<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
-  if (!TEST_DATABASE_URL) throw new Error('TEST_DATABASE_URL is not set.');
-  const client = new pg.Client({ connectionString: TEST_DATABASE_URL, ssl: false });
+  if (!TEST_DATABASE_CONNECTION) throw new Error('TEST_DATABASE_URL is not set.');
+  const client = createTestAdminClient(TEST_DATABASE_CONNECTION);
   await client.connect();
   try {
     return await fn(client);
@@ -420,6 +427,25 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
     await dropSchema(schema);
   }
 
+  const contractSchema = uniqueName('fg_schema_contract');
+  await withAdmin(async (client) => {
+    await client.query(`CREATE SCHEMA "${contractSchema}"`);
+  });
+  try {
+    await migrateDatabase(directConfig(), { schema: contractSchema });
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".users RENAME COLUMN name TO display_name`);
+    });
+    await assert.rejects(openAppDatabase(directConfig(), { schema: contractSchema }), /does not match the supported schema.*users/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".users RENAME COLUMN display_name TO name`);
+      await client.query(`DROP INDEX "${contractSchema}".requests_one_pending`);
+    });
+    await assert.rejects(openAppDatabase(directConfig(), { schema: contractSchema }), /missing expected indexes: requests_one_pending/);
+  } finally {
+    await dropSchema(contractSchema);
+  }
+
   const failedSchema = uniqueName('fg_migrate_fail');
   await withAdmin(async (client) => {
     await client.query(`CREATE SCHEMA "${failedSchema}"`);
@@ -439,9 +465,8 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
   }
 });
 
-test('PostgreSQL serving process uses runtime credentials only, requires separate migration, and fails closed on missing grants', { skip }, async () => {
+test('PostgreSQL serving process uses runtime credentials only, requires separate migration, and enforces schema and grant contracts', { skip }, async () => {
   const schema = uniqueName('fg_role_schema');
-  const missingTableSchema = uniqueName('fg_missing_table_grants');
   const missingSequenceSchema = uniqueName('fg_missing_sequence_grants');
   const role = uniqueName('fg_app_role');
   const password = 'fg_app_password_123';
@@ -454,13 +479,15 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
     databaseName = database;
     await client.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
     await client.query(`GRANT CONNECT ON DATABASE "${database}" TO "${role}"`);
-    for (const targetSchema of [schema, missingTableSchema, missingSequenceSchema]) {
+    for (const targetSchema of [schema, missingSequenceSchema]) {
       await client.query(`CREATE SCHEMA "${targetSchema}"`);
       await client.query(`GRANT USAGE ON SCHEMA "${targetSchema}" TO "${role}"`);
     }
-    await client.query(
-      `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${schema}" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${role}"`,
-    );
+    for (const targetSchema of [schema, missingSequenceSchema]) {
+      await client.query(
+        `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${targetSchema}" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${role}"`,
+      );
+    }
     await client.query(
       `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${schema}" GRANT USAGE, SELECT ON SEQUENCES TO "${role}"`,
     );
@@ -494,9 +521,9 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
       'serving must not create schema objects or use migration credentials',
     );
     const tableCount = await withAdmin(async (client) => {
-      await client.query(`SET search_path TO "${schema}"`);
       const result = await client.query<{ n: number }>(
-        "SELECT COUNT(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')",
+        "SELECT COUNT(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
+        [schema],
       );
       return result.rows[0]!.n;
     });
@@ -521,22 +548,25 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
     await assert.rejects(db.run('CREATE TABLE should_be_denied (id INTEGER)'), /permission denied|must be owner/);
     await assert.rejects(db.run('DROP TABLE users'), /permission denied|must be owner/);
 
-    await migrateDatabase(migrationDatabase, { schema: missingTableSchema });
     await withAdmin(async (client) => {
-      await client.query(`GRANT SELECT ON TABLE "${missingTableSchema}".schema_migrations TO "${role}"`);
+      await client.query(`REVOKE UPDATE ON TABLE "${schema}".users FROM "${role}"`);
     });
     await assert.rejects(
-      openAppDatabase(migrationDatabase, { schema: missingTableSchema }),
-      /missing required grants.*users \(SELECT, INSERT, UPDATE, DELETE\)/,
-      'runtime role without table grants must fail closed',
+      openAppDatabase(migrationDatabase, { schema }),
+      /missing required grants.*users \(UPDATE\)/,
+      'runtime role missing an existing table grant must fail closed',
+    );
+    await assert.rejects(
+      migrateDatabase(migrationDatabase, { schema }),
+      /missing required grants.*users \(UPDATE\)/,
+      'db:migrate also verifies the runtime role contract after migrations',
     );
 
-    await migrateDatabase(migrationDatabase, { schema: missingSequenceSchema });
-    await withAdmin(async (client) => {
-      await client.query(
-        `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${missingSequenceSchema}" TO "${role}"`,
-      );
-    });
+    await assert.rejects(
+      migrateDatabase(migrationDatabase, { schema: missingSequenceSchema }),
+      /missing required grants.*users_seq_seq \(USAGE\)/,
+      'db:migrate must fail closed when default sequence privileges are missing',
+    );
     await assert.rejects(
       openAppDatabase(migrationDatabase, { schema: missingSequenceSchema }),
       /missing required grants.*users_seq_seq \(USAGE\)/,
@@ -545,7 +575,7 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
   } finally {
     await db?.close();
     await withAdmin(async (client) => {
-      for (const targetSchema of [schema, missingTableSchema, missingSequenceSchema]) {
+      for (const targetSchema of [schema, missingSequenceSchema]) {
         await client.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`);
       }
       await client.query(`REVOKE ALL PRIVILEGES ON DATABASE "${databaseName}" FROM "${role}"`);

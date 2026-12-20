@@ -94,6 +94,43 @@ test('PostgreSQL URL query parameters cannot override validated TLS or connectio
   );
 });
 
+test('PostgreSQL schema target and migration/runtime database name are explicitly validated', () => {
+  const defaults = postgresDatabase(
+    makeTestConfig({ DATABASE_URL: 'postgresql://user:secret@db.example/fg' }),
+  );
+  assert.equal(defaults.schema, 'public');
+  const customSchema = postgresDatabase(
+    makeTestConfig({ DATABASE_URL: 'postgresql://user:secret@db.example/fg', DATABASE_SCHEMA: 'gateway_app' }),
+  );
+  assert.equal(customSchema.schema, 'gateway_app');
+  for (const schema of ['Public', 'bad-schema', 'a;drop schema', '']) {
+    if (schema === '') continue;
+    assert.throws(
+      () =>
+        makeTestConfig({
+          DATABASE_URL: 'postgresql://user:secret@db.example/fg',
+          DATABASE_SCHEMA: schema,
+        }),
+      ConfigError,
+    );
+  }
+  assert.throws(
+    () =>
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@db.example/fg',
+        DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/other_database',
+      }),
+    (error: unknown) => error instanceof ConfigError && /same database name/.test(error.message),
+  );
+  const separateEndpoint = postgresDatabase(
+    makeTestConfig({
+      DATABASE_URL: 'postgresql://user:secret@db-public.example/fg',
+      DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db-private.example/fg',
+    }),
+  );
+  assert.equal(separateEndpoint.migrationConnection?.host, 'db-private.example');
+});
+
 test('verified TLS supports a configured CA certificate and rejects mismatched CA settings', () => {
   const directory = mkdtempSync(join(tmpdir(), 'family-gateway-ca-'));
   const caPath = join(directory, 'ca.pem');

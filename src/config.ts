@@ -277,6 +277,14 @@ function parseTrustedProxies(raw: string | undefined): string[] {
   return [...new Set(proxies)];
 }
 
+function parseDatabaseSchema(raw: string | undefined): string {
+  const schema = raw?.trim() || 'public';
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) {
+    throw new ConfigError('DATABASE_SCHEMA must be a lowercase PostgreSQL schema identifier.');
+  }
+  return schema;
+}
+
 function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseConfig {
   const rawUrl = env.DATABASE_URL?.trim();
   if (!rawUrl) {
@@ -302,8 +310,12 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
     'DATABASE_MIGRATION_URL',
     'DATABASE_SSL_CA_PATH',
   );
+  if (migrationConnection && migrationConnection.database !== connection.database) {
+    throw new ConfigError('DATABASE_MIGRATION_URL must target the same database name as DATABASE_URL.');
+  }
   const database: PostgresDatabaseConfig = {
     driver: 'postgres',
+    schema: parseDatabaseSchema(env.DATABASE_SCHEMA),
     connection,
     ...(migrationConnection ? { migrationConnection } : {}),
     poolMax: parsePositiveInt('DATABASE_POOL_MAX', env.DATABASE_POOL_MAX, 10),

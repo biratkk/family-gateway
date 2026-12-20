@@ -246,3 +246,59 @@ export const POSTGRES_APP_TABLES = [
 ] as const;
 
 export const POSTGRES_APP_SEQUENCES = POSTGRES_APP_TABLES.map((table) => `${table}_seq_seq`);
+
+export const POSTGRES_REQUIRED_COLUMNS: Readonly<Record<(typeof POSTGRES_APP_TABLES)[number], readonly string[]>> = {
+  users: ['seq', 'id', 'oidc_issuer', 'oidc_subject', 'email', 'email_verified', 'name', 'avatar_url', 'created_at'],
+  sessions: ['seq', 'id', 'user_id', 'csrf_token', 'created_at', 'expires_at', 'last_seen_at'],
+  oidc_states: ['seq', 'state_hash', 'code_verifier', 'nonce', 'return_to', 'created_at', 'expires_at'],
+  groups: ['seq', 'id', 'name', 'owner_id', 'created_at'],
+  memberships: ['seq', 'group_id', 'user_id', 'role', 'joined_at'],
+  invitations: ['seq', 'id', 'group_id', 'email', 'token_hash', 'created_by', 'created_at', 'expires_at', 'revoked_at', 'accepted_at', 'accepted_by'],
+  provider_connections: [
+    'seq', 'id', 'user_id', 'provider', 'label', 'credential_ciphertext', 'credential_iv', 'credential_tag',
+    'credential_hint', 'status', 'sharing_capability', 'tracking_capability', 'provider_limit_units',
+    'provider_used_units', 'provider_remaining_units', 'provider_reset_at', 'provider_limit_source',
+    'provider_meta_json', 'created_at', 'verified_at', 'revoked_at', 'refresh_version',
+  ],
+  gateway_allowances: ['seq', 'id', 'connection_id', 'user_id', 'window_start', 'window_end', 'total_units', 'created_at', 'updated_at'],
+  requests: [
+    'seq', 'id', 'group_id', 'requester_id', 'recipient_id', 'recipient_connection_id', 'provider', 'percent',
+    'total_allowance_units', 'requested_units', 'window_start', 'window_end', 'status', 'message',
+    'created_at', 'decided_at', 'decided_by', 'expired_at',
+  ],
+  shares: [
+    'seq', 'id', 'request_id', 'group_id', 'requester_id', 'recipient_id', 'recipient_connection_id', 'provider',
+    'window_start', 'window_end', 'granted_units', 'reserved_units', 'spent_units', 'status', 'created_at', 'updated_at',
+  ],
+  gateway_credentials: [
+    'seq', 'id', 'user_id', 'tool', 'name', 'token_hash', 'token_prefix', 'created_at', 'last_used_at',
+    'revoked_at', 'connection_id', 'model_slug', 'tier_alias',
+  ],
+  usage_events: [
+    'seq', 'id', 'user_id', 'credential_id', 'share_id', 'provider', 'model', 'tier', 'prompt_tokens',
+    'completion_tokens', 'reserved_units', 'actual_units', 'cost_source', 'status', 'error_code',
+    'latency_ms', 'created_at',
+  ],
+  notifications: ['seq', 'id', 'user_id', 'kind', 'title', 'body', 'link', 'read_at', 'created_at'],
+  audit_events: ['seq', 'id', 'group_id', 'actor_id', 'action', 'subject_type', 'subject_id', 'metadata_json', 'created_at'],
+};
+
+export const POSTGRES_REQUIRED_INDEXES = [
+  'sessions_user_idx',
+  'memberships_user_idx',
+  'invitations_group_idx',
+  'provider_connections_user_idx',
+  'requests_group_idx',
+  'requests_recipient_idx',
+  'requests_requester_idx',
+  'requests_one_pending',
+  'shares_requester_idx',
+  'shares_recipient_idx',
+  'shares_request_idx',
+  'gateway_credentials_user_idx',
+  'usage_events_user_idx',
+  'usage_events_share_idx',
+  'notifications_user_idx',
+  'audit_events_group_idx',
+  'gateway_credentials_connection_idx',
+] as const;
