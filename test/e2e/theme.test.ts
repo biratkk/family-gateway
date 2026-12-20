@@ -245,7 +245,11 @@ async function auditContrast(page: Page, label: string): Promise<void> {
   }
 }
 
-async function assertControlBorderContrast(page: Page, label: string): Promise<void> {
+async function assertControlBorderContrast(
+  page: Page,
+  label: string,
+  expectations: { requireDropdownMenu?: boolean; requireSelectMenu?: boolean; requireThemeOption?: boolean } = {},
+): Promise<BorderAuditElement[]> {
   const report: BorderAuditElement[] = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 1;
@@ -299,7 +303,12 @@ async function assertControlBorderContrast(page: Page, label: string): Promise<v
       const rect = element.getBoundingClientRect();
       if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
       if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return [];
-      if (element.getAttribute('aria-hidden') === 'true' || (element as HTMLElement).tabIndex < 0) return [];
+      if (
+        element.tagName === 'SELECT' &&
+        (element.getAttribute('aria-hidden') === 'true' || (element as HTMLElement).tabIndex < 0 || style.opacity === '0')
+      ) {
+        return [];
+      }
       if (element.closest('.sr-only')) return [];
       const borderColor = style.borderTopColor;
       const ownBackground = effectiveBackground(element);
@@ -317,6 +326,24 @@ async function assertControlBorderContrast(page: Page, label: string): Promise<v
     });
   });
   assert.ok(report.length > 0, `${label}: expected visible interactive controls to audit`);
+  if (expectations.requireDropdownMenu) {
+    assert.ok(
+      report.some((element) => element.selector.startsWith('dropdown-menu-content')),
+      `${label}: visible dropdown menu content must be measured, got ${report.map((element) => element.selector).join(', ')}`,
+    );
+  }
+  if (expectations.requireSelectMenu) {
+    assert.ok(
+      report.some((element) => element.selector.startsWith('select-content')),
+      `${label}: visible select menu content must be measured, got ${report.map((element) => element.selector).join(', ')}`,
+    );
+  }
+  if (expectations.requireThemeOption) {
+    assert.ok(
+      report.some((element) => element.selector.includes('theme-option')),
+      `${label}: visible theme options must be measured, got ${report.map((element) => element.selector).join(', ')}`,
+    );
+  }
   for (const element of report) {
     assert.ok(element.borderWidth >= 1, `${label}: ${element.tag} ${element.selector} has a visible border`);
     assert.ok(
@@ -328,6 +355,7 @@ async function assertControlBorderContrast(page: Page, label: string): Promise<v
       `${label}: ${element.tag} ${element.selector} "${element.text}" border contrast against its surrounding surface is ${element.borderParent.toFixed(2)}:1, expected at least 3:1`,
     );
   }
+  return report;
 }
 
 test('system default follows the browser color scheme live and stays in sync across tabs', async () => {
@@ -701,14 +729,14 @@ test('interactive controls, theme toggles, and menus keep 3:1 border contrast on
     await assertControlBorderContrast(page, `${theme} landing`);
     await page.getByTestId('theme-menu-trigger').click();
     await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'visible' });
-    await assertControlBorderContrast(page, `${theme} theme menu`);
+    await assertControlBorderContrast(page, `${theme} theme menu`, { requireDropdownMenu: true });
     await page.keyboard.press('Escape');
     await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'hidden' });
 
     await page.setViewportSize({ width: 375, height: 900 });
     await page.getByRole('button', { name: 'Open menu' }).click();
     await page.locator('#site-menu').waitFor({ state: 'visible' });
-    await assertControlBorderContrast(page, `${theme} mobile menu`);
+    await assertControlBorderContrast(page, `${theme} mobile menu`, { requireThemeOption: true });
     await page.keyboard.press('Escape');
     await page.locator('#site-menu').waitFor({ state: 'hidden' });
 
@@ -734,7 +762,7 @@ test('interactive controls, theme toggles, and menus keep 3:1 border contrast on
     await assertControlBorderContrast(page, `${theme} providers form`);
     await page.locator('#connect-provider').click();
     await page.locator('[data-slot="select-content"]').waitFor({ state: 'visible' });
-    await assertControlBorderContrast(page, `${theme} select menu`);
+    await assertControlBorderContrast(page, `${theme} select menu`, { requireSelectMenu: true });
     await page.keyboard.press('Escape');
     await page.locator('[data-slot="select-content"]').waitFor({ state: 'detached' });
 
