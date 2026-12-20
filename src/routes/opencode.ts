@@ -11,6 +11,7 @@ import {
 import { tooManyRequests } from '../lib/errors.ts';
 import { buildOpenCodeChatRequest } from '../opencode/chat-request.ts';
 import { proxyOpenCodeChatCompletion } from '../opencode/proxy.ts';
+import { OPENCODE_TOKEN_WINDOW_MS, opencodeTokenBudgetKey } from '../opencode/token-budget.ts';
 
 function bodyOf(request: { body?: unknown }): Record<string, unknown> {
   return (request.body ?? {}) as Record<string, unknown>;
@@ -80,9 +81,9 @@ export function registerOpenCodeRoutes(app: FastifyInstance, ctx: AppContext): v
       maxOutputTokens: ctx.config.opencodePilot.maxOutputTokens,
     });
     const tokens = ctx.rateLimiter.consume(
-      `opencode-tokens:${caller.userId}`,
+      opencodeTokenBudgetKey(caller.userId),
       ctx.config.rateLimits.aiTokensPerMinute,
-      60_000,
+      OPENCODE_TOKEN_WINDOW_MS,
       sanitized.estimatedTokens,
     );
     if (!tokens.allowed) {
@@ -92,6 +93,6 @@ export function registerOpenCodeRoutes(app: FastifyInstance, ctx: AppContext): v
         tokens.retryAfterSeconds,
       );
     }
-    return proxyOpenCodeChatCompletion(ctx, request, reply, caller, sanitized);
+    return proxyOpenCodeChatCompletion(ctx, request, reply, caller, sanitized, tokens.entryId);
   });
 }

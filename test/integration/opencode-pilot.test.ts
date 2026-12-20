@@ -818,6 +818,47 @@ test('upstream errors are mapped safely without echoing provider bodies or falli
   assert.equal(latestUsageEvent(issued.credential.id)?.error_code, 'provider_error');
 });
 
+test('provider-reported usage reconciles the preflight token budget entry', async () => {
+  const savedLimit = harness.ctx.config.rateLimits.aiTokensPerMinute;
+  try {
+    harness.ctx.config.rateLimits.aiTokensPerMinute = 1000;
+    harness.ctx.rateLimiter = new RateLimiter(harness.clock);
+    const { connection } = await connectOpenRouter(ada, 'Reconciliation key');
+    const issued = await issueCredential(ada, connection.id);
+    upstream.requests.length = 0;
+    upstream.onChat = () => ({
+      status: 200,
+      body: {
+        id: 'chatcmpl-reconcile',
+        object: 'chat.completion',
+        created: 1,
+        model: PILOT_SLUG,
+        choices: [{ index: 0, message: { role: 'assistant', content: 'Reconciled.' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 500, completion_tokens: 400, total_tokens: 900 },
+      },
+    });
+    const payload = {
+      model: 'standard',
+      messages: [{ role: 'user', content: 'short' }],
+      max_tokens: 100,
+    };
+    const first = await chat(issued.token, payload);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(chatRequests().length, 1);
+    const usage = latestUsageEvent(issued.credential.id)!;
+    assert.equal(usage.prompt_tokens, 500);
+    assert.equal(usage.completion_tokens, 400);
+
+    const second = await chat(issued.token, payload);
+    assert.equal(second.statusCode, 429);
+    assert.equal((second.json() as { error: { code: string } }).error.code, 'rate_limited');
+    assert.equal(chatRequests().length, 1, 'reconciled reported usage blocks the next call before dispatch');
+  } finally {
+    harness.ctx.config.rateLimits.aiTokensPerMinute = savedLimit;
+    harness.ctx.rateLimiter = new RateLimiter(harness.clock);
+  }
+});
+
 test('AI call and token rate limits reject before contacting OpenRouter', async () => {
   const limited = await createHarness({
     env: {

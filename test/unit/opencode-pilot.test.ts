@@ -12,6 +12,8 @@ import {
   acquireOpenCodePilotLease,
   OpenCodePilotSingleProcessError,
 } from '../../src/opencode/process-lock.ts';
+import { RateLimiter } from '../../src/lib/rate-limit.ts';
+import { ManualClock } from '../../src/lib/time.ts';
 import { makeTestConfig } from '../helpers/test-app.ts';
 
 test('OpenCode pilot is disabled by default and ignores unset model settings', () => {
@@ -198,6 +200,25 @@ test('chat request sanitizer maps accepted aliases to the one configured model a
       ),
     /only accepts text message parts/,
   );
+});
+
+test('rate limiter reconciles a preflight reservation entry with reported usage', () => {
+  const clock = new ManualClock('2026-12-20T10:00:00Z');
+  const limiter = new RateLimiter(clock);
+  const first = limiter.consume('tokens', 100, 60_000, 80);
+  assert.equal(first.allowed, true);
+  assert.notEqual(first.entryId, null);
+  limiter.reconcile('tokens', first.entryId, 30, 60_000);
+  assert.equal(limiter.consume('tokens', 100, 60_000, 70).allowed, true, 'lower reported usage frees budget');
+  assert.equal(limiter.consume('tokens', 100, 60_000, 1).allowed, false);
+
+  const over = limiter.consume('other', 100, 60_000, 20);
+  assert.equal(over.allowed, true);
+  limiter.reconcile('other', over.entryId, 90, 60_000);
+  assert.equal(limiter.consume('other', 100, 60_000, 20).allowed, false, 'higher reported usage consumes extra budget');
+  limiter.reconcile('other', over.entryId, 90, 60_000);
+  limiter.reconcile('other', null, 90, 60_000);
+  limiter.reconcile('other', over.entryId, -1, 60_000);
 });
 
 test('downstream closure detection covers aborted requests, destroyed sockets, and finished replies', () => {

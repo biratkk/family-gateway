@@ -9,6 +9,7 @@ import { AppError } from '../lib/errors.ts';
 import { registerOpenCodeCall, type OpenCodeCancelReason } from './active-calls.ts';
 import type { SanitizedChatRequest } from './chat-request.ts';
 import { isDownstreamClosed } from './downstream.ts';
+import { OPENCODE_TOKEN_WINDOW_MS, opencodeTokenBudgetKey } from './token-budget.ts';
 
 interface ProviderUsage {
   promptTokens: number | null;
@@ -194,6 +195,7 @@ export async function proxyOpenCodeChatCompletion(
   reply: FastifyReply,
   caller: OpenCodeCaller,
   sanitized: SanitizedChatRequest,
+  tokenReservationId: number | null,
 ): Promise<void> {
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -230,7 +232,23 @@ export async function proxyOpenCodeChatCompletion(
     if (failed) {
       recordFailed(ctx, caller, errorCode ?? abortReason ?? 'provider_stream_error', startedAt);
     } else {
-      recordCompleted(ctx, caller, usage ?? { promptTokens: null, completionTokens: null }, startedAt);
+      const reportedUsage = usage ?? { promptTokens: null, completionTokens: null };
+      recordCompleted(ctx, caller, reportedUsage, startedAt);
+      if (
+        tokenReservationId !== null &&
+        reportedUsage.promptTokens !== null &&
+        reportedUsage.completionTokens !== null
+      ) {
+        const actualTokens = reportedUsage.promptTokens + reportedUsage.completionTokens;
+        if (Number.isSafeInteger(actualTokens)) {
+          ctx.rateLimiter.reconcile(
+            opencodeTokenBudgetKey(caller.userId),
+            tokenReservationId,
+            actualTokens,
+            OPENCODE_TOKEN_WINDOW_MS,
+          );
+        }
+      }
     }
   };
 
