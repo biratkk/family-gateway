@@ -143,10 +143,10 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
       logoLoaded: logo.complete && logo.naturalWidth > 0,
     };
   });
-  assert.notEqual(design.bodyBackground, design.frameBackground, 'the canvas sits on a distinct light grey outer background');
+  assert.notEqual(design.bodyBackground, design.frameBackground, 'the canvas sits on a distinct warm cream outer background');
   assert.equal(design.frameRadius, 4, 'the dashboard canvas uses the 4px UI radius');
-  assert.match(design.titleFont, /Manrope/, 'the display sans is used for headings');
-  assert.equal(Number(design.titleWeight), 600, 'display headings use weight 600');
+  assert.match(design.titleFont, /Georgia/, 'the Exploremiam editorial serif is used for the landing display moment');
+  assert.equal(Number(design.titleWeight), 400, 'landing display headings use the roman serif weight');
   assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');
   assert.equal(design.navCtaShadow.includes('inset'), false, 'primary nav CTA has no decorative inset shadow');
   assert.equal(design.primaryShadow.includes('inset'), false, 'primary buttons have no decorative inset shadow');

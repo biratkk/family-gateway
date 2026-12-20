@@ -17,7 +17,7 @@ const badgeVariants = cva(
         outline:
           "border-[var(--color-rule-2)] bg-[var(--color-card)] text-[var(--color-ink-2)]",
         ghost: "border-transparent bg-transparent text-[var(--color-ink-2)]",
-        link: "h-auto border-transparent bg-transparent px-0 text-[var(--color-accent)] underline-offset-4 hover:underline",
+        link: "h-auto border-transparent bg-transparent px-0 text-[var(--color-accent-strong)] underline-offset-4 hover:underline",
       },
     },
     defaultVariants: {

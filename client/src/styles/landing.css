@@ -53,11 +53,11 @@
 .landing-page .hero-title {
   max-width: 12ch;
   margin-inline: 0;
-  font-family: var(--font-display);
-  font-size: clamp(2.9rem, 6vw, 5.4rem);
-  font-weight: 600;
-  line-height: 0.96;
-  letter-spacing: -0.03em;
+  font-family: var(--font-serif);
+  font-size: clamp(2.9rem, 5.8vw, 5.4rem);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
   text-align: left;
   text-wrap: balance;
 }
@@ -82,7 +82,7 @@
   min-height: 48px;
   padding-inline: var(--space-6);
   border-radius: var(--radius-base);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .landing-page .hero-foot {
@@ -231,10 +231,10 @@
 .landing-page .doc-title {
   max-width: 22ch;
   margin-inline: auto;
-  font-family: var(--font-display);
-  font-size: clamp(1.75rem, 3.3vw, 2.625rem);
-  font-weight: 600;
-  line-height: 1.15;
+  font-family: var(--font-serif);
+  font-size: clamp(1.85rem, 3.3vw, 2.75rem);
+  font-weight: 400;
+  line-height: 1.12;
   letter-spacing: 0;
   text-wrap: balance;
 }
