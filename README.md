@@ -16,7 +16,7 @@ Allowance sharing stays switched off until a provider is verified as supporting 
 
 ## Setup
 
-For the official provider terms and sharing verification gaps, see [Provider sharing research](docs/provider-sharing-research.md).
+For sign-in setup, Google/Vercel/Railway checklists, current feature status, and a troubleshooting table, see [Setup and troubleshooting](docs/setup-and-troubleshooting.md). For the official provider terms and sharing verification gaps, see [Provider sharing research](docs/provider-sharing-research.md).
 
 ```sh
 npm install
@@ -184,6 +184,7 @@ Set `NODE_ENV=production`, an `https://` `APP_BASE_URL`, and `DATABASE_URL` for 
 
 ## Project layout
 
+- `docs/`: provider sharing research and setup/troubleshooting guides.
 - `src/` server code: `auth/`, `domain/`, `routes/`, `providers/`, `db/`, `lib/`, `static.ts`.
 - `client/` React web client: `src/pages/`, `src/components/`, `src/lib/`, `src/styles/`.
 - `tokens.css` design tokens (Garden Ledger theme).
