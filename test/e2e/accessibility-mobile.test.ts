@@ -827,3 +827,75 @@ test('provider key errors mark and focus the key only for key rejections, clear 
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+test('provider select keeps focus on the next field after keyboard selection and returns focus on Escape', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'select-focus');
+
+  await page.goto(`${server.baseUrl}/signin`);
+  await page.locator('#dev-email').waitFor({ state: 'visible' });
+  await page.locator('#dev-email').fill('a11y.select.focus@example.test');
+  await page.locator('#dev-name').fill('Select Focus');
+  await page.getByRole('button', { name: 'Sign in for development' }).click();
+  await page.waitForURL(/\/app$/);
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+
+  const select = page.locator('#connect-provider');
+  for (let run = 0; run < 12; run += 1) {
+    await select.focus();
+    await page.keyboard.press('Space');
+    await page.getByRole('listbox').waitFor({ state: 'visible' });
+    await page.keyboard.press('Home');
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Anthropic');
+    await page.keyboard.press('Enter');
+
+    let tabs = 0;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const activeId = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+      if (activeId === 'connect-key') break;
+      await page.keyboard.press('Tab');
+      tabs += 1;
+    }
+    assert.ok(tabs <= 30, `run ${run}: Tab reaches the provider API key input after selecting`);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'connect-key',
+      `run ${run}: Tab lands on the provider API key input immediately after selection`,
+    );
+    await page.waitForTimeout(300);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'connect-key',
+      `run ${run}: focus remains on the provider API key input past the select close delay`,
+    );
+    assert.equal(await page.getByRole('listbox').count(), 0, `run ${run}: the select list stays closed`);
+  }
+
+  for (let run = 0; run < 3; run += 1) {
+    await select.focus();
+    await page.keyboard.press('Space');
+    await page.getByRole('listbox').waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await page.getByRole('listbox').waitFor({ state: 'detached' });
+    await page.waitForTimeout(300);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'connect-provider',
+      `Escape run ${run}: closing returns focus to the select trigger`,
+    );
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'connect-key');
+    await page.waitForTimeout(300);
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id),
+      'connect-key',
+      `Escape run ${run}: tabbing after Escape keeps focus on the next input`,
+    );
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
