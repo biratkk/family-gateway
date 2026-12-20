@@ -1,0 +1,366 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, test } from 'node:test';
+import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.ts';
+import { createHarness, devSignIn, type BrowserSession, type TestHarness } from '../helpers/test-app.ts';
+import { decryptSecret } from '../../src/lib/crypto.ts';
+import { RateLimiter } from '../../src/lib/rate-limit.ts';
+import type { ConnectionView } from '../../src/domain/connections.ts';
+import type { ProviderInfo } from '../../src/domain/providers.ts';
+
+let upstream: MockUpstream;
+let harness: TestHarness;
+let ada: BrowserSession;
+let eve: BrowserSession;
+
+const OPENROUTER_KEY = 'sk-or-v1-test-secret-key-123456';
+const ANTHROPIC_KEY = 'sk-ant-api03-test-secret-abcdef';
+const OPENAI_KEY = 'sk-proj-test-secret-abcdef';
+
+before(async () => {
+  upstream = await startMockUpstream();
+  harness = await createHarness({
+    env: {
+      AUTH_DEV_MODE: 'true',
+      OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+      ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
+      OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
+    },
+  });
+  ada = await devSignIn(harness.app, 'ada@example.test', 'Ada Lovelace');
+  eve = await devSignIn(harness.app, 'eve@example.test', 'Eve Outsider');
+});
+
+beforeEach(() => {
+  harness.ctx.rateLimiter = new RateLimiter(harness.clock);
+});
+
+after(async () => {
+  await harness.close();
+  await upstream.close();
+});
+
+async function connect(browser: BrowserSession, payload: Record<string, unknown>) {
+  return browser.request({ method: 'POST', url: '/api/providers/connections', payload, csrf: true });
+}
+
+test('OpenRouter connection reports a real provider limit, spend, and reset when the key has them', async () => {
+  upstream.requests.length = 0;
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Family key', limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
+  });
+  const response = await connect(ada, { provider: 'openrouter', apiKey: OPENROUTER_KEY, label: 'OpenRouter key' });
+  assert.equal(response.statusCode, 201, response.body);
+  assert.ok(!response.body.includes(OPENROUTER_KEY), 'API key never appears in the response');
+  const connection = (response.json() as { connection: ConnectionView }).connection;
+  assert.equal(connection.provider, 'openrouter');
+  assert.equal(connection.status, 'active');
+  assert.equal(connection.credentialHint, 'sk-o…3456');
+  assert.equal(connection.capabilityLabel, 'Usage tracking only');
+  assert.equal(connection.sharing.capability, 'unsupported');
+  assert.equal(connection.tracking.capability, 'supported');
+  assert.equal(connection.usage.providerLimitKnown, true);
+  assert.equal(connection.usage.source, 'provider_reported');
+  assert.equal(connection.usage.limitUnits, 20_000_000);
+  assert.equal(connection.usage.usedUnits, 5_000_000);
+  assert.equal(connection.usage.remainingUnits, 15_000_000);
+  assert.equal(connection.usage.resetCadence, 'weekly');
+  assert.equal(connection.usage.resetsAt, '2026-12-21T00:00:00.000Z');
+
+  const upstreamCall = upstream.requests.find((r) => r.path === '/openrouter/key');
+  assert.ok(upstreamCall);
+  assert.equal(upstreamCall.authorization, `Bearer ${OPENROUTER_KEY}`);
+
+  const row = harness.db
+    .prepare('SELECT credential_ciphertext, credential_iv, credential_tag, credential_hint, sharing_capability, tracking_capability FROM provider_connections WHERE id = ?')
+    .get(connection.id) as {
+    credential_ciphertext: string;
+    credential_iv: string;
+    credential_tag: string;
+    credential_hint: string;
+    sharing_capability: string;
+    tracking_capability: string;
+  };
+  assert.ok(!row.credential_ciphertext.includes(OPENROUTER_KEY));
+  assert.notEqual(row.credential_ciphertext, OPENROUTER_KEY);
+  assert.equal(
+    decryptSecret(
+      { ciphertext: row.credential_ciphertext, iv: row.credential_iv, tag: row.credential_tag },
+      harness.ctx.config.encryptionKey,
+    ),
+    OPENROUTER_KEY,
+  );
+  assert.equal(row.credential_hint, 'sk-o…3456');
+
+  const listed = await ada.request({ method: 'GET', url: '/api/providers' });
+  assert.equal(listed.statusCode, 200);
+  assert.ok(!listed.body.includes(OPENROUTER_KEY));
+  const body = listed.json() as { providers: ProviderInfo[]; connections: ConnectionView[] };
+  assert.equal(body.providers.length, 3);
+  assert.ok(body.providers.every((p) => p.sharing.capability === 'unsupported'), 'no launch provider is marked shareable');
+  assert.ok(body.connections.some((c) => c.id === connection.id));
+});
+
+test('OpenRouter without a key limit shows spend but never a confirmed balance', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'No limit key', limit: null, limit_remaining: null, usage: 2.5, limit_reset: null } },
+  });
+  const response = await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-no-limit-key-999999' });
+  assert.equal(response.statusCode, 201, response.body);
+  const connection = (response.json() as { connection: ConnectionView }).connection;
+  assert.equal(connection.label, 'OpenRouter key');
+  assert.equal(connection.usage.providerLimitKnown, false);
+  assert.equal(connection.usage.limitUnits, null);
+  assert.equal(connection.usage.remainingUnits, null);
+  assert.equal(connection.usage.resetsAt, null);
+  assert.equal(connection.usage.usedUnits, 2_500_000);
+  assert.equal(connection.usage.source, 'unknown');
+  assert.match(connection.usage.note, /remaining balance is unknown/);
+});
+
+test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {
+  const before = (harness.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n;
+
+  upstream.openRouter = () => ({ status: 401, body: { error: { message: 'No auth' } } });
+  const rejected = await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-rejected-secret-000000' });
+  assert.equal(rejected.statusCode, 400);
+  assert.equal((rejected.json() as { error: { code: string } }).error.code, 'provider_key_rejected');
+  assert.ok(!rejected.body.includes('rejected-secret'));
+
+  upstream.openRouter = () => ({ status: 500, body: { error: 'boom' } });
+  const errored = await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-error-secret-000000' });
+  assert.equal(errored.statusCode, 502);
+  assert.equal((errored.json() as { error: { code: string } }).error.code, 'provider_error');
+
+  upstream.openRouter = () => ({ status: 200, body: { unexpected: true } });
+  const malformed = await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-malformed-secret-00000' });
+  assert.equal(malformed.statusCode, 502);
+
+  const invalid = await connect(ada, { provider: 'openrouter', apiKey: 'short' });
+  assert.equal(invalid.statusCode, 400);
+  const unknown = await connect(ada, { provider: 'gemini', apiKey: 'sk-or-v1-whatever-000000' });
+  assert.equal(unknown.statusCode, 400);
+  const withCsrf = await ada.request({
+    method: 'POST',
+    url: '/api/providers/connections',
+    payload: { provider: 'openrouter', apiKey: OPENROUTER_KEY },
+  });
+  assert.equal(withCsrf.statusCode, 403);
+
+  const afterCount = (harness.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n;
+  assert.equal(afterCount, before);
+
+  const broken = await createHarness({ env: { AUTH_DEV_MODE: 'true', OPENROUTER_BASE_URL: 'http://127.0.0.1:1' } });
+  try {
+    const browser = await devSignIn(broken.app, 'offline@example.test');
+    const response = await browser.request({
+      method: 'POST',
+      url: '/api/providers/connections',
+      payload: { provider: 'openrouter', apiKey: OPENROUTER_KEY },
+      csrf: true,
+    });
+    assert.equal(response.statusCode, 502);
+    assert.equal((response.json() as { error: { code: string } }).error.code, 'provider_unreachable');
+    assert.equal((broken.db.prepare('SELECT COUNT(*) AS n FROM provider_connections').get() as { n: number }).n, 0);
+  } finally {
+    await broken.close();
+  }
+});
+
+test('Anthropic and OpenAI keys are verified with their real headers and labelled Neither yet', async () => {
+  upstream.requests.length = 0;
+  upstream.anthropic = () => ({ status: 200, body: { data: [{ id: 'claude-model' }] } });
+  upstream.openai = () => ({ status: 200, body: { data: [{ id: 'gpt-model' }] } });
+
+  const anthropicResponse = await connect(ada, { provider: 'anthropic', apiKey: ANTHROPIC_KEY, label: 'Claude key' });
+  assert.equal(anthropicResponse.statusCode, 201, anthropicResponse.body);
+  const anthropicConnection = (anthropicResponse.json() as { connection: ConnectionView }).connection;
+  assert.equal(anthropicConnection.capabilityLabel, 'Neither yet');
+  assert.equal(anthropicConnection.sharing.capability, 'unsupported');
+  assert.equal(anthropicConnection.tracking.capability, 'unavailable');
+  assert.equal(anthropicConnection.usage.providerLimitKnown, false);
+  assert.equal(anthropicConnection.usage.limitUnits, null);
+  assert.equal(anthropicConnection.usage.remainingUnits, null);
+  assert.equal(anthropicConnection.usage.usedUnits, null);
+  const anthropicCall = upstream.requests.find((r) => r.path === '/anthropic/v1/models');
+  assert.equal(anthropicCall?.apiKey, ANTHROPIC_KEY);
+  assert.equal(anthropicCall?.anthropicVersion, '2023-06-01');
+
+  const openaiResponse = await connect(ada, { provider: 'openai', apiKey: OPENAI_KEY, label: 'OpenAI key' });
+  assert.equal(openaiResponse.statusCode, 201, openaiResponse.body);
+  const openaiConnection = (openaiResponse.json() as { connection: ConnectionView }).connection;
+  assert.equal(openaiConnection.capabilityLabel, 'Neither yet');
+  assert.equal(openaiConnection.usage.limitUnits, null);
+  const openaiCall = upstream.requests.find((r) => r.path === '/openai/v1/models');
+  assert.equal(openaiCall?.authorization, `Bearer ${OPENAI_KEY}`);
+
+  upstream.anthropic = () => ({ status: 401, body: { error: 'bad key' } });
+  const anthropicRejected = await connect(ada, { provider: 'anthropic', apiKey: 'sk-ant-api03-bad-key-000000' });
+  assert.equal(anthropicRejected.statusCode, 400);
+  assert.equal((anthropicRejected.json() as { error: { code: string } }).error.code, 'provider_key_rejected');
+});
+
+test('connections are private to their owner and can be refreshed', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Refresh key', limit: 10, limit_remaining: 9.5, usage: 0.5, limit_reset: 'daily' } },
+  });
+  const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-refresh-key-777777' })).json() as {
+    connection: ConnectionView;
+  };
+  const id = created.connection.id;
+
+  const eveList = (await eve.request({ method: 'GET', url: '/api/providers' })).json() as { connections: ConnectionView[] };
+  assert.ok(!eveList.connections.some((c) => c.id === id));
+
+  const eveRefresh = await eve.request({
+    method: 'POST',
+    url: `/api/providers/connections/${id}/refresh`,
+    csrf: true,
+  });
+  assert.equal(eveRefresh.statusCode, 404);
+  const eveDisconnect = await eve.request({
+    method: 'POST',
+    url: `/api/providers/connections/${id}/disconnect`,
+    csrf: true,
+  });
+  assert.equal(eveDisconnect.statusCode, 404);
+
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Refresh key', limit: 10, limit_remaining: 8, usage: 2, limit_reset: 'daily' } },
+  });
+  const refreshed = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${id}/refresh`,
+    csrf: true,
+  });
+  assert.equal(refreshed.statusCode, 200, refreshed.body);
+  const updated = (refreshed.json() as { connection: ConnectionView }).connection;
+  assert.equal(updated.usage.remainingUnits, 8_000_000);
+  assert.equal(updated.usage.usedUnits, 2_000_000);
+  assert.equal(updated.usage.resetsAt, '2026-12-17T00:00:00.000Z');
+
+  const withoutCsrf = await ada.request({ method: 'POST', url: `/api/providers/connections/${id}/refresh` });
+  assert.equal(withoutCsrf.statusCode, 403);
+
+  upstream.openRouter = () => ({ status: 401, body: {} });
+  const failedRefresh = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${id}/refresh`,
+    csrf: true,
+  });
+  assert.equal(failedRefresh.statusCode, 400);
+  const stillThere = await ada.request({ method: 'GET', url: '/api/providers' });
+  const stored = (stillThere.json() as { connections: ConnectionView[] }).connections.find((c) => c.id === id)!;
+  assert.equal(stored.status, 'active');
+  assert.equal(stored.usage.remainingUnits, 8_000_000, 'a failed refresh keeps the last verified snapshot');
+});
+
+function seedCommitments(connectionId: string, recipientId: string, requesterId: string) {
+  const now = harness.clock.now().toISOString();
+  const windowStart = '2026-12-14T00:00:00.000Z';
+  const windowEnd = '2026-12-21T00:00:00.000Z';
+  const groupId = `grp_test_${Math.random().toString(36).slice(2)}`;
+  harness.db.prepare("INSERT INTO groups (id, name, owner_id, created_at) VALUES (?, 'Fixture House', ?, ?)").run(groupId, recipientId, now);
+  harness.db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(groupId, recipientId, now);
+  harness.db.prepare("INSERT INTO memberships (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(groupId, requesterId, now);
+  const requestId = `req_test_${Math.random().toString(36).slice(2)}`;
+  harness.db
+    .prepare(
+      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+        total_allowance_units, requested_units, window_start, window_end, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'openrouter', 10, 1000000, 100000, ?, ?, 'approved', ?)`,
+    )
+    .run(requestId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now);
+  const shareId = `shr_test_${Math.random().toString(36).slice(2)}`;
+  harness.db
+    .prepare(
+      `INSERT INTO shares (id, request_id, group_id, requester_id, recipient_id, recipient_connection_id, provider,
+        window_start, window_end, granted_units, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'openrouter', ?, ?, 100000, 'active', ?, ?)`,
+    )
+    .run(shareId, requestId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now, now);
+  const pendingId = `req_test_${Math.random().toString(36).slice(2)}`;
+  harness.db
+    .prepare(
+      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+        total_allowance_units, requested_units, window_start, window_end, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'openrouter', 5, 1000000, 50000, ?, ?, 'pending', ?)`,
+    )
+    .run(pendingId, groupId, requesterId, recipientId, connectionId, windowStart, windowEnd, now);
+  return { groupId, requestId, shareId, pendingId };
+}
+
+test('disconnecting a provider revokes active shares, cancels pending requests, and notifies the requester', async () => {
+  upstream.openRouter = () => ({ status: 200, body: { data: { limit: 30, limit_remaining: 25, usage: 5, limit_reset: 'weekly' } } });
+  const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-shared-key-555555' })).json() as {
+    connection: ConnectionView;
+  };
+  const adaSession = (await ada.request({ method: 'GET', url: '/api/session' })).json() as { user: { id: string } };
+  const eveSession = (await eve.request({ method: 'GET', url: '/api/session' })).json() as { user: { id: string } };
+  const fixture = seedCommitments(created.connection.id, adaSession.user.id, eveSession.user.id);
+
+  const disconnected = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/disconnect`,
+    csrf: true,
+  });
+  assert.equal(disconnected.statusCode, 200, disconnected.body);
+  const result = disconnected.json() as { connection: ConnectionView; revokedShares: number; canceledRequests: number };
+  assert.equal(result.connection.status, 'revoked');
+  assert.ok(result.connection.revokedAt);
+  assert.equal(result.revokedShares, 1);
+  assert.equal(result.canceledRequests, 1);
+
+  const share = harness.db.prepare('SELECT status FROM shares WHERE id = ?').get(fixture.shareId) as { status: string };
+  assert.equal(share.status, 'revoked');
+  const pending = harness.db.prepare('SELECT status, decided_at, decided_by FROM requests WHERE id = ?').get(fixture.pendingId) as {
+    status: string;
+    decided_at: string | null;
+    decided_by: string | null;
+  };
+  assert.equal(pending.status, 'canceled');
+  assert.ok(pending.decided_at);
+  assert.equal(pending.decided_by, adaSession.user.id);
+
+  const eveNotifications = (await eve.request({ method: 'GET', url: '/api/notifications' })).json() as {
+    notifications: Array<{ kind: string }>;
+  };
+  assert.ok(eveNotifications.notifications.some((n) => n.kind === 'share.revoked'));
+  assert.ok(eveNotifications.notifications.some((n) => n.kind === 'request.canceled'));
+
+  const refreshAfter = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/refresh`,
+    csrf: true,
+  });
+  assert.equal(refreshAfter.statusCode, 409);
+  const disconnectAgain = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/disconnect`,
+    csrf: true,
+  });
+  assert.equal(disconnectAgain.statusCode, 409);
+});
+
+test('removing or leaving a group stops that group’s shares and pending requests', async () => {
+  upstream.openRouter = () => ({ status: 200, body: { data: { limit: 30, limit_remaining: 25, usage: 5, limit_reset: 'weekly' } } });
+  const adaSession = (await ada.request({ method: 'GET', url: '/api/session' })).json() as { user: { id: string } };
+  const eveSession = (await eve.request({ method: 'GET', url: '/api/session' })).json() as { user: { id: string } };
+  const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-leave-key-444444' })).json() as {
+    connection: ConnectionView;
+  };
+  const fixture = seedCommitments(created.connection.id, adaSession.user.id, eveSession.user.id);
+
+  const leave = await eve.request({ method: 'POST', url: `/api/groups/${fixture.groupId}/leave`, csrf: true });
+  assert.equal(leave.statusCode, 200, leave.body);
+  const leaveResult = leave.json() as { revokedShares: number; canceledRequests: number };
+  assert.equal(leaveResult.revokedShares, 1);
+  assert.equal(leaveResult.canceledRequests, 1);
+  const share = harness.db.prepare('SELECT status FROM shares WHERE id = ?').get(fixture.shareId) as { status: string };
+  assert.equal(share.status, 'revoked');
+  const pending = harness.db.prepare('SELECT status FROM requests WHERE id = ?').get(fixture.pendingId) as { status: string };
+  assert.equal(pending.status, 'canceled');
+});

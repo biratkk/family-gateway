@@ -11,6 +11,8 @@ export interface OidcConfig {
 
 export interface UpstreamConfig {
   openrouterBaseUrl: string;
+  anthropicBaseUrl: string;
+  openaiBaseUrl: string;
   requestTimeoutMs: number;
 }
 
@@ -120,6 +122,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     oidc,
     upstream: {
       openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
+      anthropicBaseUrl: (env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com').replace(/\/+$/, ''),
+      openaiBaseUrl: (env.OPENAI_BASE_URL ?? 'https://api.openai.com').replace(/\/+$/, ''),
       requestTimeoutMs: parsePositiveInt('UPSTREAM_TIMEOUT_MS', env.UPSTREAM_TIMEOUT_MS, 60_000),
     },
     rateLimits: {

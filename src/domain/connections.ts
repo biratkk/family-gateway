@@ -1,0 +1,339 @@
+import type { AppContext } from '../context.ts';
+import { inImmediateTransaction } from '../db/index.ts';
+import { decryptSecret, encryptSecret, maskSecret, newId } from '../lib/crypto.ts';
+import { badRequest, conflict, notFound } from '../lib/errors.ts';
+import { requireTrimmedString } from '../lib/validate.ts';
+import { verifierFor } from '../providers/index.ts';
+import type { VerificationSnapshot } from '../providers/types.ts';
+import { recordAudit } from './audit.ts';
+import { notify } from './notifications.ts';
+import {
+  isProviderId,
+  providerInfo,
+  type ConnectionUsage,
+  type ProviderId,
+  type SharingCapability,
+  type TrackingCapability,
+} from './providers.ts';
+
+export interface ConnectionView {
+  id: string;
+  provider: ProviderId;
+  providerName: string;
+  label: string;
+  status: 'active' | 'revoked';
+  credentialHint: string;
+  capabilityLabel: string;
+  sharing: { capability: SharingCapability; summary: string; reason: string };
+  tracking: { capability: TrackingCapability; summary: string; reason: string };
+  usage: ConnectionUsage;
+  note: string;
+  createdAt: string;
+  verifiedAt: string | null;
+  revokedAt: string | null;
+}
+
+interface ConnectionRow {
+  id: string;
+  user_id: string;
+  provider: ProviderId;
+  label: string;
+  credential_ciphertext: string;
+  credential_iv: string;
+  credential_tag: string;
+  credential_hint: string;
+  status: 'active' | 'revoked';
+  provider_limit_units: number | null;
+  provider_used_units: number | null;
+  provider_remaining_units: number | null;
+  provider_reset_at: string | null;
+  provider_limit_source: 'reported' | 'unknown';
+  provider_meta_json: string | null;
+  created_at: string;
+  verified_at: string | null;
+  revoked_at: string | null;
+}
+
+const CONNECTION_COLUMNS = `
+  id, user_id, provider, label, credential_ciphertext, credential_iv, credential_tag, credential_hint, status,
+  provider_limit_units, provider_used_units, provider_remaining_units, provider_reset_at, provider_limit_source,
+  provider_meta_json, created_at, verified_at, revoked_at
+`;
+
+function parseMeta(row: ConnectionRow): Record<string, unknown> {
+  if (!row.provider_meta_json) return {};
+  try {
+    const parsed = JSON.parse(row.provider_meta_json) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function usageFor(row: ConnectionRow, meta: Record<string, unknown>): ConnectionUsage {
+  const info = providerInfo(row.provider);
+  const resetCadence = typeof meta.resetCadence === 'string' ? meta.resetCadence : null;
+  if (info.tracking.capability !== 'supported') {
+    return {
+      providerLimitKnown: false,
+      limitUnits: null,
+      usedUnits: null,
+      remainingUnits: null,
+      resetsAt: null,
+      resetCadence: null,
+      source: 'unknown',
+      note: info.tracking.reason,
+    };
+  }
+  if (row.provider_limit_source === 'reported' && row.provider_limit_units !== null) {
+    const note = row.provider_reset_at
+      ? `Limit reported by OpenRouter for this key. The next reset is calculated from the key’s ${resetCadence ?? 'reported'} reset cadence.`
+      : 'Limit reported by OpenRouter for this key. OpenRouter did not supply a reset time.';
+    return {
+      providerLimitKnown: true,
+      limitUnits: row.provider_limit_units,
+      usedUnits: row.provider_used_units ?? 0,
+      remainingUnits: row.provider_remaining_units,
+      resetsAt: row.provider_reset_at,
+      resetCadence,
+      source: 'provider_reported',
+      note,
+    };
+  }
+  return {
+    providerLimitKnown: false,
+    limitUnits: null,
+    usedUnits: row.provider_used_units,
+    remainingUnits: null,
+    resetsAt: null,
+    resetCadence: null,
+    source: 'unknown',
+    note: 'OpenRouter reports no limit for this key. Spend to date is shown, but the remaining balance is unknown.',
+  };
+}
+
+function toView(row: ConnectionRow): ConnectionView {
+  const info = providerInfo(row.provider);
+  const meta = parseMeta(row);
+  return {
+    id: row.id,
+    provider: row.provider,
+    providerName: info.name,
+    label: row.label,
+    status: row.status,
+    credentialHint: row.credential_hint,
+    capabilityLabel: info.capabilityLabel,
+    sharing: info.sharing,
+    tracking: info.tracking,
+    usage: usageFor(row, meta),
+    note: info.note,
+    createdAt: row.created_at,
+    verifiedAt: row.verified_at,
+    revokedAt: row.revoked_at,
+  };
+}
+
+function getRow(ctx: AppContext, connectionId: string): ConnectionRow | undefined {
+  return ctx.db.prepare(`SELECT ${CONNECTION_COLUMNS} FROM provider_connections WHERE id = ?`).get(connectionId) as
+    | ConnectionRow
+    | undefined;
+}
+
+function getOwnedRow(ctx: AppContext, userId: string, connectionId: string): ConnectionRow {
+  const row = getRow(ctx, connectionId);
+  if (!row || row.user_id !== userId) throw notFound('That provider connection does not exist.');
+  return row;
+}
+
+function validateApiKey(value: unknown): string {
+  if (typeof value !== 'string') throw badRequest('invalid_api_key', 'Enter the provider API key.');
+  const trimmed = value.trim();
+  if (trimmed.length < 8 || trimmed.length > 512 || !/^[\x21-\x7e]+$/.test(trimmed)) {
+    throw badRequest('invalid_api_key', 'That does not look like a valid API key. Paste the key without spaces or line breaks.');
+  }
+  return trimmed;
+}
+
+export async function connectProvider(
+  ctx: AppContext,
+  userId: string,
+  input: { provider?: unknown; apiKey?: unknown; label?: unknown },
+): Promise<ConnectionView> {
+  if (!isProviderId(input.provider)) throw badRequest('unknown_provider', 'Choose Anthropic, OpenAI, or OpenRouter.');
+  const provider = input.provider;
+  const info = providerInfo(provider);
+  const apiKey = validateApiKey(input.apiKey);
+  const label =
+    input.label === undefined || input.label === null || input.label === ''
+      ? `${info.name} key`
+      : requireTrimmedString(input.label, 'Connection label', 1, 60);
+
+  const snapshot: VerificationSnapshot = await verifierFor(provider)({
+    apiKey,
+    config: ctx.config,
+    fetchImpl: ctx.fetchImpl,
+    clock: ctx.clock,
+  });
+
+  const encrypted = encryptSecret(apiKey, ctx.config.encryptionKey);
+  const id = newId('con');
+  const now = ctx.clock.now().toISOString();
+  ctx.db
+    .prepare(
+      `INSERT INTO provider_connections (
+        id, user_id, provider, label, credential_ciphertext, credential_iv, credential_tag, credential_hint,
+        status, sharing_capability, tracking_capability, provider_limit_units, provider_used_units,
+        provider_remaining_units, provider_reset_at, provider_limit_source, provider_meta_json, created_at, verified_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      userId,
+      provider,
+      label,
+      encrypted.ciphertext,
+      encrypted.iv,
+      encrypted.tag,
+      maskSecret(apiKey),
+      info.sharing.capability,
+      info.tracking.capability,
+      snapshot.providerLimitUnits,
+      snapshot.providerUsedUnits,
+      snapshot.providerRemainingUnits,
+      snapshot.providerResetAt,
+      snapshot.providerLimitSource,
+      JSON.stringify(snapshot.meta),
+      now,
+      now,
+    );
+  recordAudit(ctx.db, {
+    actorId: userId,
+    action: 'provider.connected',
+    subjectType: 'provider_connection',
+    subjectId: id,
+    metadata: { provider },
+    at: now,
+  });
+  return toView(getRow(ctx, id)!);
+}
+
+export function listConnections(ctx: AppContext, userId: string): ConnectionView[] {
+  const rows = ctx.db
+    .prepare(
+      `SELECT ${CONNECTION_COLUMNS} FROM provider_connections WHERE user_id = ? ORDER BY created_at DESC, rowid DESC`,
+    )
+    .all(userId) as unknown as ConnectionRow[];
+  return rows.map(toView);
+}
+
+export function getConnection(ctx: AppContext, userId: string, connectionId: string): ConnectionView {
+  return toView(getOwnedRow(ctx, userId, connectionId));
+}
+
+export async function refreshConnection(
+  ctx: AppContext,
+  userId: string,
+  connectionId: string,
+): Promise<ConnectionView> {
+  const row = getOwnedRow(ctx, userId, connectionId);
+  if (row.status !== 'active') throw conflict('connection_revoked', 'This provider connection was disconnected.');
+  const apiKey = decryptSecret(
+    { ciphertext: row.credential_ciphertext, iv: row.credential_iv, tag: row.credential_tag },
+    ctx.config.encryptionKey,
+  );
+  const snapshot = await verifierFor(row.provider)({
+    apiKey,
+    config: ctx.config,
+    fetchImpl: ctx.fetchImpl,
+    clock: ctx.clock,
+  });
+  const now = ctx.clock.now().toISOString();
+  ctx.db
+    .prepare(
+      `UPDATE provider_connections SET
+        provider_limit_units = ?, provider_used_units = ?, provider_remaining_units = ?, provider_reset_at = ?,
+        provider_limit_source = ?, provider_meta_json = ?, verified_at = ?
+       WHERE id = ? AND user_id = ?`,
+    )
+    .run(
+      snapshot.providerLimitUnits,
+      snapshot.providerUsedUnits,
+      snapshot.providerRemainingUnits,
+      snapshot.providerResetAt,
+      snapshot.providerLimitSource,
+      JSON.stringify(snapshot.meta),
+      now,
+      row.id,
+      userId,
+    );
+  return toView(getRow(ctx, row.id)!);
+}
+
+export function disconnectProvider(
+  ctx: AppContext,
+  userId: string,
+  connectionId: string,
+): { connection: ConnectionView; revokedShares: number; canceledRequests: number } {
+  const now = ctx.clock.now().toISOString();
+  return inImmediateTransaction(ctx.db, () => {
+    const row = getOwnedRow(ctx, userId, connectionId);
+    if (row.status !== 'active') throw conflict('connection_revoked', 'This provider connection is already disconnected.');
+    const info = providerInfo(row.provider);
+    ctx.db
+      .prepare("UPDATE provider_connections SET status = 'revoked', revoked_at = ? WHERE id = ?")
+      .run(now, row.id);
+
+    const activeShares = ctx.db
+      .prepare("SELECT id, requester_id FROM shares WHERE recipient_connection_id = ? AND status = 'active'")
+      .all(row.id) as unknown as Array<{ id: string; requester_id: string }>;
+    ctx.db
+      .prepare("UPDATE shares SET status = 'revoked', updated_at = ? WHERE recipient_connection_id = ? AND status = 'active'")
+      .run(now, row.id);
+    const pendingRequests = ctx.db
+      .prepare("SELECT id, requester_id FROM requests WHERE recipient_connection_id = ? AND status = 'pending'")
+      .all(row.id) as unknown as Array<{ id: string; requester_id: string }>;
+    ctx.db
+      .prepare(
+        "UPDATE requests SET status = 'canceled', decided_at = ?, decided_by = ? WHERE recipient_connection_id = ? AND status = 'pending'",
+      )
+      .run(now, userId, row.id);
+
+    const notified = new Set<string>();
+    for (const share of activeShares) {
+      if (notified.has(share.requester_id)) continue;
+      notified.add(share.requester_id);
+      notify(ctx.db, {
+        userId: share.requester_id,
+        kind: 'share.revoked',
+        title: `Shared ${info.name} allowance stopped`,
+        body: 'The provider connection behind this shared allowance ended, so no more calls can use it.',
+        link: '/app',
+        at: now,
+      });
+    }
+    for (const request of pendingRequests) {
+      notify(ctx.db, {
+        userId: request.requester_id,
+        kind: 'request.canceled',
+        title: 'A request was canceled',
+        body: `The recipient disconnected their ${info.name} connection, so the pending request was canceled.`,
+        link: '/app',
+        at: now,
+      });
+    }
+    recordAudit(ctx.db, {
+      actorId: userId,
+      action: 'provider.disconnected',
+      subjectType: 'provider_connection',
+      subjectId: row.id,
+      metadata: { provider: row.provider, revokedShares: activeShares.length, canceledRequests: pendingRequests.length },
+      at: now,
+    });
+    return {
+      connection: toView(getRow(ctx, row.id)!),
+      revokedShares: activeShares.length,
+      canceledRequests: pendingRequests.length,
+    };
+  });
+}
+
