@@ -258,8 +258,9 @@ export function DashboardPage() {
 
       <Alert className={WARN_ALERT_CLASS} role="status">
         <span className="block font-semibold">Sharing is off for now.</span>
-        No launch provider has verified that allowance sharing between accounts is allowed. Requests are refused with
-        the reason, no balances change, and Family Gateway never falls back to spending a provider key without consent.{' '}
+        No launch provider has verified that allowance sharing between accounts is allowed. There is no request form
+        while sharing is gated; open a group to see why each provider is unavailable. No balances change, and Family
+        Gateway never falls back to spending a provider key without consent.{' '}
         <Link to="/app/providers">See what each connection supports</Link>.
       </Alert>
 
@@ -430,8 +431,8 @@ export function DashboardPage() {
 
         {data.requests.length === 0 ? (
           <p className="section-lede mt-6">
-            No requests involving you yet. You can try a request from inside a group to see the server’s explanation
-            for why sharing is blocked, or wait until a provider is verified.
+            No requests involving you yet. Open a group to see why sharing is unavailable for each provider. Requests
+            can be sent only after a provider verifies a supported sharing mechanism.
           </p>
         ) : (
           <div className="ledger">

@@ -7,23 +7,16 @@ import { Button } from '../components/ui/button.tsx';
 import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { Label } from '../components/ui/label.tsx';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../components/ui/select.tsx';
-import { Textarea } from '../components/ui/textarea.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
-import { formatDate, formatDateTime, formatUsd, windowResetLabel } from '../lib/format.ts';
+import { formatDate, formatDateTime, formatUsd } from '../lib/format.ts';
+import { buildSharingReadiness } from '../lib/sharing-readiness.ts';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
 import type {
   ActivityRecord,
   CreatedInvitation,
   GroupDetail,
   InvitationSummary,
-  ProviderId,
+  ProviderInfo,
   RequestSummary,
 } from '../lib/types.ts';
 
@@ -32,12 +25,6 @@ interface GroupPayload {
   invitations: InvitationSummary[];
   activity: ActivityRecord[];
 }
-
-const PROVIDER_OPTIONS: Array<{ id: ProviderId; name: string }> = [
-  { id: 'anthropic', name: 'Anthropic' },
-  { id: 'openai', name: 'OpenAI' },
-  { id: 'openrouter', name: 'OpenRouter' },
-];
 
 type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
 
@@ -91,6 +78,7 @@ export function GroupPage() {
   const navigate = useNavigate();
   const [payload, setPayload] = React.useState<GroupPayload | null>(null);
   const [requests, setRequests] = React.useState<RequestSummary[]>([]);
+  const [providers, setProviders] = React.useState<ProviderInfo[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
@@ -101,19 +89,16 @@ export function GroupPage() {
   const [createdInvite, setCreatedInvite] = React.useState<CreatedInvitation | null>(null);
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
 
-  const [recipientId, setRecipientId] = React.useState('');
-  const [provider, setProvider] = React.useState<ProviderId>('openrouter');
-  const [percent, setPercent] = React.useState('50');
-  const [message, setMessage] = React.useState('');
-
   const load = React.useCallback(async () => {
     try {
-      const [groupRes, requestRes] = await Promise.all([
+      const [groupRes, requestRes, providerRes] = await Promise.all([
         apiRequest<GroupPayload>(`/api/groups/${encodeURIComponent(groupId)}`),
         apiRequest<{ requests: RequestSummary[] }>(`/api/groups/${encodeURIComponent(groupId)}/requests`),
+        apiRequest<{ providers: ProviderInfo[] }>('/api/providers'),
       ]);
       setPayload(groupRes);
       setRequests(requestRes.requests);
+      setProviders(providerRes.providers);
       setLoadError(null);
     } catch (error) {
       setLoadError(errorMessage(error));
@@ -129,12 +114,7 @@ export function GroupPage() {
 
   const members = payload?.group.members ?? [];
   const otherMembers = members.filter((member) => member.userId !== session.user.id);
-
-  React.useEffect(() => {
-    if (!otherMembers.some((member) => member.userId === recipientId)) {
-      setRecipientId(otherMembers[0]?.userId ?? '');
-    }
-  }, [otherMembers, recipientId]);
+  const readiness = buildSharingReadiness(providers);
 
   if (loading) {
     return <p className="loading-line">Opening group…</p>;
@@ -158,9 +138,6 @@ export function GroupPage() {
   const { group, invitations, activity } = payload;
   const isOwner = group.role === 'owner';
   const memberCount = group.members.length;
-  const selectedRecipient = otherMembers.find((member) => member.userId === recipientId);
-  const selectedProvider = PROVIDER_OPTIONS.find((option) => option.id === provider) ?? PROVIDER_OPTIONS[0]!;
-  const parsedPercent = Number(percent);
 
   async function runAction(id: string, work: () => Promise<void>) {
     setBusy(id);
@@ -227,29 +204,6 @@ export function GroupPage() {
     });
   }
 
-  async function sendRequest(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    await runAction('request', async () => {
-      if (!selectedRecipient) throw new Error('Invite another member before sending a request.');
-      if (!Number.isInteger(parsedPercent) || parsedPercent < 1 || parsedPercent > 100) {
-        throw new Error('Enter a whole percentage between 1 and 100.');
-      }
-      await apiRequest(`/api/groups/${encodeURIComponent(group.id)}/requests`, {
-        method: 'POST',
-        body: {
-          recipientId: selectedRecipient.userId,
-          provider: selectedProvider.id,
-          percent: parsedPercent,
-          message: message.trim() || undefined,
-        },
-        csrfToken: session.csrfToken,
-      });
-      setMessage('');
-      setActionNote('Request sent. Nothing changes until the recipient approves.');
-      await load();
-    });
-  }
-
   async function requestAction(request: RequestSummary, action: 'cancel' | 'decline') {
     await runAction(`${action}:${request.id}`, async () => {
       await apiRequest(
@@ -307,108 +261,74 @@ export function GroupPage() {
           Requests
         </h2>
         <p className="section-lede">
-          Ask another member for a percentage of their total allowance for the current weekly window. Requests are
-          refused for providers that have not verified allowance sharing.
+          Sharing is off for every provider until one verifies a supported allowance-sharing mechanism. This read-only
+          view shows why each provider cannot be used for an allowance request and where a real next step exists.
+          Approval, reservation, and balance changes stay off.
         </p>
 
         {otherMembers.length === 0 ? (
-          <p className="section-lede mt-6">
+          <p className="section-lede mt-4">
             {isOwner
-              ? 'Invite another member below before sending a request.'
-              : 'This group has no other members yet. Ask the owner to invite someone.'}
+              ? 'Invite another member below to make this a shared group. Sharing stays off for every provider.'
+              : 'This group has no other members yet. Ask the owner to invite someone. Sharing stays off for every provider.'}
           </p>
-        ) : (
-          <form className="form-panel" onSubmit={sendRequest} noValidate>
-            <div className="form-grid form-grid--3">
-              <Field>
-                <FieldLabel htmlFor="request-recipient">Ask</FieldLabel>
-                <Select value={recipientId} onValueChange={setRecipientId}>
-                  <SelectTrigger id="request-recipient" className="w-full">
-                    <SelectValue placeholder="Choose a member" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {otherMembers.map((member) => (
-                      <SelectItem key={member.userId} value={member.userId}>
-                        {member.name} ({member.email})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="request-provider">Provider</FieldLabel>
-                <Select value={provider} onValueChange={(value) => setProvider(value as ProviderId)}>
-                  <SelectTrigger id="request-provider" className="w-full">
-                    <SelectValue placeholder="Choose provider" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PROVIDER_OPTIONS.map((option) => (
-                      <SelectItem key={option.id} value={option.id}>
-                        {option.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="request-percent">Percentage of their total allowance</FieldLabel>
-                <Input
-                  id="request-percent"
-                  name="percent"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={100}
-                  step={1}
-                  value={percent}
-                  onChange={(event) => setPercent(event.target.value)}
-                />
-              </Field>
-            </div>
-            <Field>
-              <FieldLabel htmlFor="request-message">Message (optional)</FieldLabel>
-              <Textarea
-                id="request-message"
-                name="message"
-                maxLength={240}
-                placeholder="Why do you need it, and until when?"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-              />
-            </Field>
+        ) : null}
 
-            <Alert className={WARN_ALERT_CLASS} role="status">
-              <span className="block font-semibold">Before you send</span>
-              <span className="block">
-                Provider: <strong>{selectedProvider.name}</strong> · Recipient:{' '}
-                <strong>{selectedRecipient?.name ?? '—'}</strong>
-              </span>
-              <span className="block">
-                Amount:{' '}
-                <strong>
-                  {Number.isInteger(parsedPercent) && parsedPercent >= 1 && parsedPercent <= 100 ? parsedPercent : '—'}%
-                </strong>{' '}
-                of their <strong>total</strong> {selectedProvider.name} allowance for this window — calculated from
-                their total allowance, not what is left.
-              </span>
-              <span className="block">
-                Window resets: <strong>{windowResetLabel()}</strong>. Unused shared allowance never carries into the next
-                window.
-              </span>
-              <span className="block mt-2">
-                No launch provider has verified allowance sharing, so the server will refuse this request with an
-                explanation and change no balances.
-              </span>
-            </Alert>
-
-            <div className="form-actions">
-              <Button type="submit" disabled={busy === 'request'} aria-busy={busy === 'request'}>
-                {busy === 'request' ? 'Sending…' : 'Send request'}
-              </Button>
-              <span className="xs muted">Both balances stay unchanged until the recipient approves.</span>
-            </div>
-          </form>
-        )}
+        <div className="form-panel" data-testid="sharing-readiness" aria-labelledby="sharing-readiness-title">
+          <div>
+            <h3 className="ledger-row__title" id="sharing-readiness-title">
+              Sharing readiness
+            </h3>
+            <p className="small muted">Read-only. Nothing here creates a request or changes a balance.</p>
+          </div>
+          <Alert className={WARN_ALERT_CLASS} role="status">
+            <span className="block font-semibold">No request can be sent from this group yet.</span>
+            <span className="block">
+              Approval, reservation, and balance changes remain gated until a provider supports and Family Gateway
+              verifies an allowance-sharing mechanism. Nothing on this page creates a request or changes a balance.
+            </span>
+          </Alert>
+          <div className="ledger">
+            {readiness.map(({ provider, nextStep }) => (
+              <article
+                className="ledger-row"
+                key={provider.id}
+                tabIndex={0}
+                aria-labelledby={`readiness-${provider.id}-title`}
+                aria-describedby={`readiness-${provider.id}-sharing readiness-${provider.id}-tracking`}
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <h3 className="ledger-row__title" id={`readiness-${provider.id}-title`}>
+                    {provider.name}
+                  </h3>
+                  <Badge variant="outline" className={WARN_BADGE_CLASS}>
+                    {provider.sharing.summary}
+                  </Badge>
+                  <Badge variant={provider.tracking.capability === 'supported' ? 'default' : 'secondary'}>
+                    {provider.tracking.summary}
+                  </Badge>
+                </div>
+                <p className="ledger-row__body" id={`readiness-${provider.id}-sharing`}>
+                  <strong>
+                    {provider.sharing.capability === 'supported' ? 'Sharing:' : 'Why sharing is unavailable:'}
+                  </strong>{' '}
+                  {provider.sharing.reason}
+                </p>
+                <p className="ledger-row__body" id={`readiness-${provider.id}-tracking`}>
+                  <strong>Usage tracking:</strong> {provider.tracking.reason}
+                </p>
+                {nextStep ? (
+                  <div className="btn-row">
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={nextStep.to}>{nextStep.label}</Link>
+                    </Button>
+                    <span className="xs muted">{nextStep.detail}</span>
+                  </div>
+                ) : null}
+              </article>
+            ))}
+          </div>
+        </div>
 
         {requests.length > 0 ? (
           <div className="ledger mt-8">

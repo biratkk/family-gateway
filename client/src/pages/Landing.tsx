@@ -110,7 +110,7 @@ export function LandingPage() {
           <h1 className="hero-title">Share the AI usage you don’t need.</h1>
           <p className="hero-lede">
             Family Gateway is a private ledger for your household or group. Create a private group, see which provider
-            limits are real, and prepare allowance requests that stay blocked until a provider allows sharing. Nothing
+            limits are real, and check why allowance requests stay blocked until a provider allows sharing. Nothing
             moves until both sides agree — and nothing moves at all unless the provider allows it.
           </p>
           <div className="hero-actions">
@@ -166,18 +166,19 @@ export function LandingPage() {
               <Alert className={WARN_ALERT_CLASS} role="status">
                 <span className="block font-semibold">Sharing is not switched on.</span>
                 No launch provider — Anthropic, OpenAI, or OpenRouter — has confirmed that transferring allowance between
-                accounts is allowed. Requests sent today are refused with the reason, both balances stay unchanged, and
-                no provider limit is raised.
+                accounts is allowed. There is no request form while sharing is gated; the group page shows the reason
+                for each provider, both balances stay unchanged, and no provider limit is raised.
               </Alert>
             </div>
             <ol className="steps">
               <li>
                 <div>
-                  <h3>Ask for a percentage</h3>
+                  <h3>Check sharing readiness</h3>
                   <p>
-                    Pick a group member, a provider they have connected, and a percentage of their total allowance for
-                    the current window. Before you send, the form shows the provider, recipient, percentage, and window
-                    reset. The server refuses the request with the reason while sharing is gated.
+                    Open a group to see why each provider cannot be shared yet and where a real next step exists. There
+                    is no request form while sharing is gated, so no request is recorded and no balance changes. Once a
+                    provider supports sharing, the form will show the provider, recipient, percentage, and window reset
+                    before anything is sent.
                   </p>
                 </div>
               </li>
