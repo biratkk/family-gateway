@@ -84,7 +84,7 @@ export function InvitePage() {
     return (
       <div className="container auth-wrap">
         <div className="auth-panel">
-          <h1 className="page-title">Invitation not found.</h1>
+          <h1 className="page-title">Invitation not found</h1>
           <Alert variant="destructive" className="mt-6" role="alert">
             {error ?? 'This invitation link is not valid.'}
           </Alert>

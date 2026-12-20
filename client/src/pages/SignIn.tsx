@@ -47,7 +47,7 @@ export function SignInPage() {
     return (
       <div className="container auth-wrap">
         <div className="auth-panel">
-          <h1 className="page-title">You’re signed in.</h1>
+          <h1 className="page-title">You’re signed in</h1>
           <p className="page-lede">
             Signed in as <strong>{session.user.name}</strong> ({session.user.email}).
           </p>

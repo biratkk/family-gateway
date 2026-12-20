@@ -274,7 +274,7 @@ export function GroupPage() {
           </p>
         ) : null}
 
-        <div className="form-panel" data-testid="sharing-readiness" aria-labelledby="sharing-readiness-title">
+        <section className="form-panel" data-testid="sharing-readiness" aria-labelledby="sharing-readiness-title">
           <div>
             <h3 className="ledger-row__title" id="sharing-readiness-title">
               Sharing readiness
@@ -328,7 +328,7 @@ export function GroupPage() {
               </article>
             ))}
           </div>
-        </div>
+        </section>
 
         {requests.length > 0 ? (
           <div className="ledger mt-8">

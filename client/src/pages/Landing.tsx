@@ -103,7 +103,7 @@ const PREVIEW_STEPS = ['Request a percentage of the current window', 'Recipient 
 
 function ReadinessPreview() {
   return (
-    <div className="preview-panel" aria-label="Sharing readiness preview">
+    <aside className="preview-panel" aria-label="Sharing readiness preview">
       <div className="preview-head">
         <div>
           <p className="preview-kicker">Sharing readiness</p>
@@ -146,7 +146,7 @@ function ReadinessPreview() {
           ))}
         </ol>
       </div>
-    </div>
+    </aside>
   );
 }
 
@@ -348,7 +348,7 @@ export function LandingPage() {
         <div className="container">
           <div className="doc-panel">
             <h2 className="doc-title" id="rules-title">
-              House rules.
+              House rules
             </h2>
             <div className="doc-grid doc-grid--asym">
               <div className="prose">
