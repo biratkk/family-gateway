@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { loadConfig } from './config.ts';
 import { openDatabase, type Db } from './db/index.ts';
-import { DatabaseWriterLockError } from './db/writer-lock.ts';
+import { DatabaseWriterLockError, HardlinkedDatabaseError } from './db/writer-lock.ts';
 import { buildApp } from './app.ts';
 import { OidcClient } from './auth/oidc.ts';
 import { RateLimiter } from './lib/rate-limit.ts';
@@ -24,9 +24,11 @@ if (!config.oidc && !config.authDevMode) {
 
 let db: Db;
 try {
-  db = openDatabase(config.databasePath);
+  db = openDatabase(config.databasePath, { rejectHardlinkedFiles: config.opencodePilot.enabled });
 } catch (error) {
-  console.error(error instanceof DatabaseWriterLockError ? error.message : error);
+  console.error(
+    error instanceof DatabaseWriterLockError || error instanceof HardlinkedDatabaseError ? error.message : error,
+  );
   process.exit(1);
 }
 const clock = systemClock;

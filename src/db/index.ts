@@ -2,13 +2,18 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS } from './schema.ts';
-import { acquireDatabaseWriterLock } from './writer-lock.ts';
+import { acquireDatabaseWriterLock, assertDatabaseNotHardlinked } from './writer-lock.ts';
 
 export type Db = DatabaseSync;
 
+export interface OpenDatabaseOptions {
+  rejectHardlinkedFiles?: boolean;
+}
+
 const pendingWalTruncations = new WeakSet<Db>();
 
-export function openDatabase(path: string): Db {
+export function openDatabase(path: string, options: OpenDatabaseOptions = {}): Db {
+  if (path !== ':memory:' && options.rejectHardlinkedFiles) assertDatabaseNotHardlinked(path);
   const lease = path === ':memory:' ? null : acquireDatabaseWriterLock(path);
   let db: DatabaseSync | null = null;
   try {

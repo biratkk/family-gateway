@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -12,6 +12,13 @@ export class DatabaseWriterLockError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'DatabaseWriterLockError';
+  }
+}
+
+export class HardlinkedDatabaseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'HardlinkedDatabaseError';
   }
 }
 
@@ -46,6 +53,32 @@ export function canonicalDatabasePath(databasePath: string): string {
   return canonicalizePath(databasePath);
 }
 
+export function assertDatabaseNotHardlinked(databasePath: string): void {
+  if (databasePath === ':memory:') return;
+  const canonicalPath = canonicalDatabasePath(databasePath);
+  const candidates = [
+    canonicalPath,
+    `${canonicalPath}-wal`,
+    `${canonicalPath}-shm`,
+    `${canonicalPath}-journal`,
+  ];
+  for (const candidate of candidates) {
+    let stats;
+    try {
+      stats = statSync(candidate);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') continue;
+      throw error;
+    }
+    if (stats.isFile() && stats.nlink > 1) {
+      throw new HardlinkedDatabaseError(
+        `Refusing to use a hardlinked SQLite database file for the OpenCode pilot: ${candidate} has ${stats.nlink} hard links. The sidecar writer lock is keyed by canonical pathname and cannot detect hardlink aliases. Remove the hard link or disable OPENCODE_PILOT_ENABLED.`,
+      );
+    }
+  }
+}
+
 export function acquireDatabaseWriterLock(databasePath: string): DatabaseWriterLease {
   if (databasePath === ':memory:') {
     return {
@@ -69,7 +102,7 @@ export function acquireDatabaseWriterLock(databasePath: string): DatabaseWriterL
   } catch (error) {
     db?.close();
     throw new DatabaseWriterLockError(
-      `Family Gateway requires a single-process, single-writer deployment per database, but it could not acquire the exclusive lock for ${canonicalPath} (${lockPath}). Another Family Gateway process is using this database.`,
+      `Family Gateway could not acquire the cooperative single-writer sidecar lock for ${canonicalPath} (${lockPath}). Another Family Gateway process resolving the same canonical database pathname is using this database. This sidecar lock does not prevent direct SQLite or external writers, and hardlink aliases are unsupported.`,
       { cause: error },
     );
   }

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +20,7 @@ import {
   acquireDatabaseWriterLock,
   canonicalDatabasePath,
   DatabaseWriterLockError,
+  HardlinkedDatabaseError,
 } from '../../src/db/writer-lock.ts';
 
 const openDatabaseUrl = pathToFileURL(join(import.meta.dirname, '../../src/db/index.ts')).href;
@@ -83,7 +94,7 @@ test('all gateway writers, including pilot-disabled processes, lock before openi
     const lease = acquireDatabaseWriterLock(databasePath);
     const blockedBeforeMigration = runOpenChild(databasePath);
     assert.notEqual(blockedBeforeMigration.status, 0);
-    assert.match(blockedBeforeMigration.stderr, /single-writer deployment per database|Another Family Gateway process/);
+    assert.match(blockedBeforeMigration.stderr, /cooperative single-writer sidecar lock|Another Family Gateway process/);
     assert.equal(existsSync(databasePath), false, 'blocked process must not create or migrate the database');
     lease.release();
 
@@ -96,10 +107,7 @@ test('all gateway writers, including pilot-disabled processes, lock before openi
       symlinkSync(databasePath, aliasPath);
       const blockedDisabledPilot = runOpenChild(aliasPath);
       assert.notEqual(blockedDisabledPilot.status, 0, 'pilot-disabled process must also be refused');
-      assert.match(
-        blockedDisabledPilot.stderr,
-        /single-writer deployment per database|Another Family Gateway process/,
-      );
+      assert.match(blockedDisabledPilot.stderr, /cooperative single-writer sidecar lock|Another Family Gateway process/);
     } finally {
       holder.close();
     }
@@ -107,6 +115,37 @@ test('all gateway writers, including pilot-disabled processes, lock before openi
     const afterRelease = runOpenChild(aliasPath);
     assert.equal(afterRelease.status, 0, afterRelease.stderr);
     assert.match(afterRelease.stdout, /migrations=[1-9]\d*/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('pilot-enabled database opening rejects existing hardlinked database and sidecar files', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'family-gateway-hardlink-'));
+  const databasePath = join(directory, 'gateway.sqlite');
+  const hardlinkPath = join(directory, 'gateway-hardlink.sqlite');
+  try {
+    const initial = openDatabase(databasePath);
+    initial.close();
+    linkSync(databasePath, hardlinkPath);
+    assert.equal(statSync(databasePath).nlink, 2);
+    assert.throws(
+      () => openDatabase(databasePath, { rejectHardlinkedFiles: true }),
+      HardlinkedDatabaseError,
+    );
+    const allowedWhenPilotDisabled = openDatabase(databasePath);
+    allowedWhenPilotDisabled.close();
+
+    const sidecarDatabasePath = join(directory, 'sidecar.sqlite');
+    const sidecarWalPath = `${sidecarDatabasePath}-wal`;
+    const sidecarWalAlias = join(directory, 'wal-alias');
+    writeFileSync(sidecarDatabasePath, '');
+    writeFileSync(sidecarWalPath, '');
+    linkSync(sidecarWalPath, sidecarWalAlias);
+    assert.throws(
+      () => openDatabase(sidecarDatabasePath, { rejectHardlinkedFiles: true }),
+      HardlinkedDatabaseError,
+    );
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
