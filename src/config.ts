@@ -1,0 +1,138 @@
+export type AppEnv = 'development' | 'test' | 'production';
+
+export interface OidcConfig {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  discoveryUrl?: string;
+  scopes: string;
+}
+
+export interface UpstreamConfig {
+  openrouterBaseUrl: string;
+  requestTimeoutMs: number;
+}
+
+export interface RateLimitConfig {
+  authPerMinute: number;
+  mutationsPerMinute: number;
+  aiCallsPerMinute: number;
+  aiTokensPerMinute: number;
+}
+
+export interface Config {
+  env: AppEnv;
+  port: number;
+  host: string;
+  databasePath: string;
+  appBaseUrl: string;
+  sessionCookieName: string;
+  sessionTtlHours: number;
+  encryptionKey: Buffer;
+  authDevMode: boolean;
+  oidc: OidcConfig | null;
+  upstream: UpstreamConfig;
+  rateLimits: RateLimitConfig;
+  trustProxy: boolean;
+  maxBodyBytes: number;
+}
+
+export class ConfigError extends Error {}
+
+const DEV_ENCRYPTION_KEY = Buffer.alloc(32, 7);
+
+function parseBool(value: string | undefined, fallback: boolean): boolean {
+  if (value === undefined || value === '') return fallback;
+  if (['1', 'true', 'yes', 'on'].includes(value.toLowerCase())) return true;
+  if (['0', 'false', 'no', 'off'].includes(value.toLowerCase())) return false;
+  throw new ConfigError(`Expected a boolean (true/false) but got "${value}".`);
+}
+
+function parsePositiveInt(name: string, value: string | undefined, fallback: number): number {
+  if (value === undefined || value === '') return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ConfigError(`${name} must be a positive integer.`);
+  }
+  return parsed;
+}
+
+function parseEncryptionKey(raw: string | undefined): Buffer {
+  if (!raw) throw new ConfigError('FAMILY_GATEWAY_ENCRYPTION_KEY is required. Generate one with: openssl rand -base64 32');
+  const key = Buffer.from(raw, 'base64');
+  if (key.length !== 32) {
+    throw new ConfigError('FAMILY_GATEWAY_ENCRYPTION_KEY must decode to exactly 32 bytes (use: openssl rand -base64 32).');
+  }
+  return key;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const appEnv = (env.NODE_ENV ?? 'development') as AppEnv;
+  if (!['development', 'test', 'production'].includes(appEnv)) {
+    throw new ConfigError(`NODE_ENV must be development, test, or production (got "${appEnv}").`);
+  }
+  const port = parsePositiveInt('PORT', env.PORT, 3000);
+  const appBaseUrl = (env.APP_BASE_URL ?? `http://localhost:${port}`).replace(/\/+$/, '');
+  const authDevMode = parseBool(env.AUTH_DEV_MODE, false);
+  if (authDevMode && appEnv === 'production') {
+    throw new ConfigError('AUTH_DEV_MODE cannot be enabled when NODE_ENV=production.');
+  }
+  if (appEnv === 'production' && !appBaseUrl.startsWith('https://')) {
+    throw new ConfigError('APP_BASE_URL must use https:// in production.');
+  }
+
+  const encryptionKeyRaw = env.FAMILY_GATEWAY_ENCRYPTION_KEY;
+  let encryptionKey: Buffer;
+  if (encryptionKeyRaw) {
+    encryptionKey = parseEncryptionKey(encryptionKeyRaw);
+  } else if (appEnv === 'test') {
+    encryptionKey = DEV_ENCRYPTION_KEY;
+  } else {
+    throw new ConfigError('FAMILY_GATEWAY_ENCRYPTION_KEY is required. Generate one with: openssl rand -base64 32');
+  }
+
+  let oidc: OidcConfig | null = null;
+  if (env.OIDC_CLIENT_ID && env.OIDC_CLIENT_SECRET) {
+    oidc = {
+      issuer: env.OIDC_ISSUER ?? 'https://accounts.google.com',
+      clientId: env.OIDC_CLIENT_ID,
+      clientSecret: env.OIDC_CLIENT_SECRET,
+      redirectUri: env.OIDC_REDIRECT_URI ?? `${appBaseUrl}/auth/callback`,
+      discoveryUrl: env.OIDC_DISCOVERY_URL || undefined,
+      // Only the scopes needed to sign the user in. No AI-provider scopes are ever requested.
+      scopes: 'openid email profile',
+    };
+  }
+
+  const maxBodyBytes = parsePositiveInt('MAX_BODY_BYTES', env.MAX_BODY_BYTES, 1_000_000);
+
+  return {
+    env: appEnv,
+    port,
+    host: env.HOST ?? '127.0.0.1',
+    databasePath: env.DATABASE_PATH ?? './data/family-gateway.sqlite',
+    appBaseUrl,
+    sessionCookieName: 'fg_session',
+    sessionTtlHours: parsePositiveInt('SESSION_TTL_HOURS', env.SESSION_TTL_HOURS, 24 * 14),
+    encryptionKey,
+    authDevMode,
+    oidc,
+    upstream: {
+      openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
+      requestTimeoutMs: parsePositiveInt('UPSTREAM_TIMEOUT_MS', env.UPSTREAM_TIMEOUT_MS, 60_000),
+    },
+    rateLimits: {
+      authPerMinute: parsePositiveInt('RATE_LIMIT_AUTH_PER_MINUTE', env.RATE_LIMIT_AUTH_PER_MINUTE, 20),
+      mutationsPerMinute: parsePositiveInt('RATE_LIMIT_MUTATIONS_PER_MINUTE', env.RATE_LIMIT_MUTATIONS_PER_MINUTE, 60),
+      aiCallsPerMinute: parsePositiveInt('RATE_LIMIT_AI_CALLS_PER_MINUTE', env.RATE_LIMIT_AI_CALLS_PER_MINUTE, 60),
+      aiTokensPerMinute: parsePositiveInt('RATE_LIMIT_AI_TOKENS_PER_MINUTE', env.RATE_LIMIT_AI_TOKENS_PER_MINUTE, 500_000),
+    },
+    trustProxy: parseBool(env.TRUST_PROXY, false),
+    maxBodyBytes,
+  };
+}
+
+export function isSecureBaseUrl(config: Config): boolean {
+  return config.appBaseUrl.startsWith('https://');
+}
