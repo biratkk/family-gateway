@@ -40,9 +40,9 @@ export function DocsProvidersPage() {
           </li>
         </ul>
         <DocsCallout tone="warn" title="Sharing is off in Family Gateway">
-          No launch provider has a verified member-sharing mechanism in Family Gateway. Family Gateway never pools
-          subscription logins, treats a subscription as transferable, or spends from a connected key on someone else’s
-          behalf.
+          Family Gateway has no verified provider-supported member-sharing mechanism for any launch provider. Family
+          Gateway never pools subscription logins, treats a subscription as transferable, or spends from a connected key
+          on someone else’s behalf.
         </DocsCallout>
       </DocsSection>
 

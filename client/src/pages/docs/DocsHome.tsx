@@ -126,7 +126,10 @@ export function DocsHomePage() {
       </DocsSection>
 
       <DocsSection id="what-works-today" title="What works today">
-        <p>Every status below matches the product today. Nothing is switched on before a provider verifies it.</p>
+        <p>
+          Every status below matches the product today. Nothing is switched on before Family Gateway verifies a
+          provider-supported member-sharing mechanism.
+        </p>
         <ul className="docs-status-list">
           {STATUS_ROWS.map((row) => (
             <li className="docs-status-row" key={row.title}>

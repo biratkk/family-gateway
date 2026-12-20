@@ -17,6 +17,7 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
       'What works today',
       'Sharing is off for now.',
       'Family Gateway has no verified provider-approved allowance-sharing mechanism',
+      'Nothing is switched on before Family Gateway verifies a provider-supported member-sharing mechanism',
       'Disabled by default',
       'T3Code',
       'Pi',
