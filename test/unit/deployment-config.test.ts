@@ -176,7 +176,7 @@ test('deployment ignore files exclude local secrets and keys while env example s
   }
   assert.equal(railwayIgnoreLines.includes('scripts/'), false, 'unanchored scripts/ also ignores src/scripts/');
   const gitignoreLines = readFileSync(join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/).map((line) => line.trim());
-  for (const required of ['.env', '.env.*', '!.env.example', '*.pem', '*.key', '*.crt']) {
+  for (const required of ['.env', '.env.*', '!.env.example', '*.sqlite*', '*.pem', '*.key', '*.crt', '*.p12', '*.pfx']) {
     assert.ok(gitignoreLines.includes(required), `.gitignore must include ${required}`);
   }
   assert.ok(

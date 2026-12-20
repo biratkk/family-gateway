@@ -103,6 +103,7 @@ function stageVercelContext(): string {
   const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     cwd: ROOT,
     encoding: 'utf8',
+    env: isolatedGitEnv(),
   });
   assert.equal(listed.status, 0, `git ls-files failed: ${listed.stderr}`);
   const uploadCandidates = listed.stdout.split('\0').filter(Boolean);
