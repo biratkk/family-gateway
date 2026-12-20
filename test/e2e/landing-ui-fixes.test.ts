@@ -133,6 +133,28 @@ test('hero is centered and replaces the status mosaic with only small accessible
   );
   assert.deepEqual(logoHiddenStates, [null, null], 'hero logos are accessible');
   assert.equal(await page.getByRole('link', { name: 'See what works today' }).getAttribute('href'), '#what-works-today');
+  const availability = page.locator('.hero-availability');
+  assert.equal(
+    (await availability.innerText()).trim(),
+    'Private groups and OpenRouter usage today; allowance sharing is planned.',
+    'hero carries one quiet honest availability line near the CTA',
+  );
+  const availabilityLayout = await page.evaluate(() => {
+    const actions = document.querySelector('.hero-actions') as HTMLElement;
+    const line = document.querySelector('.hero-availability') as HTMLElement;
+    const actionsRect = actions.getBoundingClientRect();
+    const lineRect = line.getBoundingClientRect();
+    return {
+      gap: lineRect.top - actionsRect.bottom,
+      top: lineRect.top,
+      bottom: lineRect.bottom,
+      viewportHeight: window.innerHeight,
+      style: getComputedStyle(line).fontSize,
+    };
+  });
+  assert.ok(availabilityLayout.gap >= 0 && availabilityLayout.gap <= 32, 'availability line sits adjacent to the hero CTA');
+  assert.ok(availabilityLayout.top >= 0 && availabilityLayout.bottom <= availabilityLayout.viewportHeight, 'availability line is visible in the first viewport');
+  assert.ok(parseFloat(availabilityLayout.style) <= 14, 'availability line stays quiet and small');
 
   const geometry = await page.evaluate(() => {
     const section = document.querySelector('.hero') as HTMLElement;
@@ -203,6 +225,25 @@ test('hero is centered and replaces the status mosaic with only small accessible
   }
   assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer retains the essential sharing disclosure');
   assert.ok(bodyText.includes('Read Anthropic docs') && bodyText.includes('Read OpenAI docs') && bodyText.includes('Read OpenRouter docs'));
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(80);
+  const mobileAvailability = await page.evaluate(() => {
+    const actions = document.querySelector('.hero-actions') as HTMLElement;
+    const line = document.querySelector('.hero-availability') as HTMLElement;
+    const actionsRect = actions.getBoundingClientRect();
+    const lineRect = line.getBoundingClientRect();
+    return {
+      gap: lineRect.top - actionsRect.bottom,
+      top: lineRect.top,
+      bottom: lineRect.bottom,
+      viewportHeight: window.innerHeight,
+      text: line.innerText.trim(),
+    };
+  });
+  assert.equal(mobileAvailability.text, 'Private groups and OpenRouter usage today; allowance sharing is planned.');
+  assert.ok(mobileAvailability.gap >= 0 && mobileAvailability.gap <= 32, 'mobile availability line sits adjacent to the CTA');
+  assert.ok(mobileAvailability.top >= 0 && mobileAvailability.bottom <= mobileAvailability.viewportHeight, 'mobile availability line is visible in the first viewport');
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -419,7 +460,7 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   const lede = await section.locator('.doc-lede').innerText();
   assert.ok(lede.includes('How sharing could work'), 'flow heading copy says how sharing could work');
   assert.equal(/one request, one provider, one week/i.test(lede), true);
-  assert.equal(await section.getByRole('link', { name: 'Current availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
+  assert.equal(await section.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
   assert.equal(await section.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
   const sectionText = await section.innerText();
   assert.equal(sectionText.includes('Sharing is not switched on.'), false);
@@ -549,8 +590,16 @@ test('Read provider docs links are underlined by default and expose keyboard foc
 
   const availabilityLink = page.locator('#what-works-today .today-docs__availability a');
   assert.equal(await availabilityLink.getAttribute('href'), '/docs');
+  assert.equal((await availabilityLink.innerText()).trim(), 'Current availability and details in Docs');
   assert.match(await availabilityLink.evaluate((element) => getComputedStyle(element).textDecorationLine), /underline/);
   assert.equal(await page.locator('#what-works-today .provider-doc-links [aria-label*="opens in a new tab"]').count(), 3);
+  const contentDocLinkNames = await page.locator('#how-it-works a, #what-works-today a').evaluateAll((links) =>
+    links.map((link) => (link.getAttribute('aria-label') ?? link.textContent ?? '').trim().replace(/\s+/g, ' ')),
+  );
+  assert.equal(contentDocLinkNames.length, 5, 'landing content exposes five docs links');
+  assert.equal(new Set(contentDocLinkNames).size, contentDocLinkNames.length, 'docs links have unique accessible names');
+  assert.ok(contentDocLinkNames.includes('Sharing availability and details in Docs'));
+  assert.ok(contentDocLinkNames.includes('Current availability and details in Docs'));
 
   const focusedLinks: Array<{ text: string; outlineStyle: string; outlineWidth: number; outlineColor: string; outlineOffset: number }> = [];
   for (let attempt = 0; attempt < 80 && focusedLinks.length < 3; attempt += 1) {
@@ -628,10 +677,11 @@ test('What works today is a positive feature list that ticks only available feat
   }
   const featuresText = features.map((feature) => `${feature.title} ${feature.body}`).join(' ');
   assert.match(featuresText, /Create a private group, invite by email, revoke unused links, and remove members at once\./);
-  assert.match(featuresText, /Groups are visible only to their current members, and invitation details stay with the owner\./);
+  assert.match(featuresText, /Group content is visible to current members; only owners manage invitations and members\./);
   assert.match(featuresText, /Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose\./);
   assert.match(featuresText, /Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero\./);
   const featuresSectionText = await section.innerText();
+  assert.equal(featuresSectionText.includes('invitation details stay with the owner'), false, 'obsolete owner-only invitation visibility claim is removed');
   for (const unavailable of [
     'Allowance requests and sharing',
     'Coding tool connections',
@@ -687,6 +737,9 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
     assert.ok(rule.iconSize && rule.iconSize.width >= 16 && rule.iconSize.height >= 16 && rule.iconSize.width <= 24);
   }
   assert.ok(rules[0]?.body.includes('Provider keys are encrypted at rest'));
+  assert.ok(rules[0]?.body.includes('the full key is never returned to the browser, logged, or shown to other members'));
+  assert.ok(rules[0]?.body.includes('only a short hint and label are visible'));
+  assert.equal(rules[0]?.body.includes('Provider keys are encrypted at rest and never returned to the browser'), false);
   assert.ok(rules[1]?.body.includes('records usage amounts, not the content of your work'));
 
   assert.equal(await section.locator('.landing-closing, .landing-rules__stage').count(), 0, 'closing panel is removed');
@@ -861,6 +914,265 @@ test('landing links and the signed-in provider, tools, and docs pages still work
   await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
   await page.goto(`${server.baseUrl}/docs`);
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('every landing section shows a meaningful accessible illustration at all breakpoints with contrast and reduced-motion support', async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'illustrations');
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+
+  for (const width of [320, 375, 414, 768, 1024, 1280, 1440]) {
+    await assertNoOverflow(page, width, 900, `illustrations ${width}px`);
+    const report = await page.evaluate(() => {
+      const sections = [
+        { id: 'hero', selector: '.hero' },
+        { id: 'how-it-works', selector: '#how-it-works' },
+        { id: 'what-works-today', selector: '#what-works-today' },
+        { id: 'house-rules', selector: '#house-rules' },
+      ];
+      return sections.map(({ id, selector }) => {
+        const section = document.querySelector(selector) as HTMLElement;
+        const sectionRect = section.getBoundingClientRect();
+        const illustrations = Array.from(section.querySelectorAll<HTMLElement>('[data-illustration]'));
+        return {
+          id,
+          illustrationCount: illustrations.length,
+          items: illustrations.map((element) => {
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            const parts = element.matches('svg')
+              ? element.querySelectorAll('path, circle, rect, polyline, line').length
+              : element.querySelectorAll('[data-illustration] svg path, svg path, svg circle, svg rect, svg polyline, svg line').length;
+            return {
+              kind: element.getAttribute('data-illustration'),
+              visible:
+                style.display !== 'none' &&
+                style.visibility !== 'hidden' &&
+                parseFloat(style.opacity) > 0.5 &&
+                rect.width > 0 &&
+                rect.height > 0,
+              width: rect.width,
+              height: rect.height,
+              left: rect.left,
+              right: rect.right,
+              top: rect.top + window.scrollY,
+              bottom: rect.bottom + window.scrollY,
+              sectionTop: sectionRect.top + window.scrollY,
+              sectionBottom: sectionRect.bottom + window.scrollY,
+              svgParts: parts,
+              ariaLabel: element.getAttribute('aria-label'),
+              role: element.getAttribute('role'),
+            };
+          }),
+        };
+      });
+    });
+
+    const byId = Object.fromEntries(report.map((section) => [section.id, section]));
+    const hero = byId.hero?.items.find((item) => item.kind === 'hero-ledger');
+    assert.ok(hero, `${width}px: hero ledger illustration exists`);
+    assert.equal(hero.visible, true, `${width}px: hero ledger illustration is visible`);
+    assert.ok(hero.width >= 240 && hero.height >= 120, `${width}px: hero ledger has meaningful size (${hero.width}x${hero.height})`);
+    assert.ok(hero.left >= -1 && hero.right <= width + 1, `${width}px: hero ledger fits horizontally`);
+    assert.ok(hero.top >= hero.sectionTop - 1 && hero.bottom <= hero.sectionBottom + 1, `${width}px: hero ledger stays inside hero`);
+    assert.match(hero.ariaLabel ?? '', /Ledger preview/i, `${width}px: hero ledger is labelled`);
+
+    const flow = byId['how-it-works']?.items.find((item) => item.kind === 'planned-flow');
+    assert.ok(flow, `${width}px: planned flow illustration exists`);
+    assert.equal(flow.visible, true, `${width}px: planned flow illustration is visible`);
+    assert.equal(byId['how-it-works']?.illustrationCount, 1);
+    assert.ok(flow.width >= 240 && flow.height >= 140, `${width}px: planned flow has meaningful size (${flow.width}x${flow.height})`);
+    assert.ok(flow.left >= -1 && flow.right <= width + 1, `${width}px: planned flow fits horizontally`);
+    assert.ok(flow.top >= flow.sectionTop - 1 && flow.bottom <= flow.sectionBottom + 1, `${width}px: planned flow stays inside its section`);
+    assert.ok(flow.svgParts >= 4, `${width}px: planned flow draws meaningful SVG icons and arrows`);
+
+    const glyphs = byId['what-works-today']?.items ?? [];
+    assert.equal(glyphs.length, 4, `${width}px: every available feature has an illustration`);
+    for (const glyph of glyphs) {
+      assert.equal(glyph.kind, 'feature-glyph');
+      assert.equal(glyph.visible, true, `${width}px: feature glyph is visible`);
+      assert.ok(glyph.width >= 60 && glyph.height >= 40, `${width}px: feature glyph has meaningful size (${glyph.width}x${glyph.height})`);
+      assert.ok(glyph.left >= -1 && glyph.right <= width + 1, `${width}px: feature glyph fits horizontally`);
+      assert.ok(glyph.top >= glyph.sectionTop - 1 && glyph.bottom <= glyph.sectionBottom + 1, `${width}px: feature glyph stays inside its section`);
+      assert.ok(glyph.svgParts >= 4, `${width}px: feature glyph is a real SVG illustration`);
+    }
+
+    const rules = byId['house-rules']?.items.find((item) => item.kind === 'rules-ledger');
+    assert.ok(rules, `${width}px: house rules illustration exists`);
+    assert.equal(rules.visible, true, `${width}px: house rules illustration is visible`);
+    assert.ok(rules.width >= 200 && rules.height >= 80, `${width}px: house rules illustration has meaningful size (${rules.width}x${rules.height})`);
+    assert.ok(rules.left >= -1 && rules.right <= width + 1, `${width}px: house rules illustration fits horizontally`);
+    assert.ok(rules.top >= rules.sectionTop - 1 && rules.bottom <= rules.sectionBottom + 1, `${width}px: house rules illustration stays inside its section`);
+    assert.equal(rules.role, 'img');
+    assert.match(rules.ariaLabel ?? '', /Sealed ledger/i);
+    assert.ok(rules.svgParts >= 8, `${width}px: house rules illustration draws meaningful SVG shapes`);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForTimeout(80);
+  const heroLedger = page.locator('.hero-ledger');
+  assert.equal(
+    await heroLedger.getAttribute('aria-label'),
+    'Ledger preview: private groups and invitations, provider keys, and OpenRouter usage',
+  );
+  const ledgerText = await heroLedger.innerText();
+  for (const label of ['Ledger preview', 'Groups & invites', 'Provider keys', 'OpenRouter usage']) {
+    assert.ok(ledgerText.includes(label), `hero ledger shows ${label}`);
+  }
+  assert.equal(/\d/.test(ledgerText), false, 'hero ledger contains no invented usage figures or metrics');
+  assert.equal(await heroLedger.locator('.hero-ledger__sheet').getAttribute('aria-hidden'), 'true');
+  assert.equal(await heroLedger.locator('.hero-ledger__node').count(), 3);
+  assert.equal(await page.locator('.rules-illustration svg').getAttribute('aria-hidden'), 'true');
+  assert.equal(await page.locator('.feature-glyph[aria-hidden="true"]').count(), 4);
+
+  const normalMotion = await page.evaluate(() => {
+    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
+    const after = getComputedStyle(beam, '::after');
+    return { animationName: after.animationName, animationDuration: after.animationDuration, display: after.display };
+  });
+  assert.equal(normalMotion.animationName, 'ledger-beam-horizontal');
+  assert.ok(parseFloat(normalMotion.animationDuration) > 0.5);
+  assert.notEqual(normalMotion.display, 'none');
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.waitForTimeout(80);
+  const stackedMotion = await page.evaluate(() => {
+    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
+    const after = getComputedStyle(beam, '::after');
+    return { animationName: after.animationName, display: after.display };
+  });
+  assert.equal(stackedMotion.animationName, 'ledger-beam-vertical', 'stacked mobile connector animates along the vertical flow');
+  assert.notEqual(stackedMotion.display, 'none');
+
+  for (const theme of ['light', 'dark'] as const) {
+    const themeContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
+    const themePage = await themeContext.newPage();
+    const themeErrors = collectPageErrors(themePage, `illustration-contrast-${theme}`);
+    await themePage.goto(`${server.baseUrl}/`);
+    await themePage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    assert.equal(await themePage.evaluate(() => document.documentElement.dataset.theme), theme);
+    const contrastReport = await themePage.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context2d = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+      const rgba = (value: string): [number, number, number, number] => {
+        context2d.clearRect(0, 0, 1, 1);
+        context2d.fillStyle = '#000000';
+        context2d.fillStyle = value;
+        context2d.fillRect(0, 0, 1, 1);
+        const data = Array.from(context2d.getImageData(0, 0, 1, 1).data);
+        return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, data[3] ?? 0];
+      };
+      const linear = (channel: number): number => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = ([r, g, b]: [number, number, number, number]): number =>
+        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+      const ratio = (foreground: string, background: string): number => {
+        const fg = rgba(foreground);
+        const bg = rgba(background);
+        const fgLum = luminance(fg);
+        const bgLum = luminance(bg);
+        return (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
+      };
+      const effectiveBackground = (element: Element): string => {
+        let current: Element | null = element;
+        while (current) {
+          const value = getComputedStyle(current).backgroundColor;
+          if (rgba(value)[3] > 0) return value;
+          current = current.parentElement;
+        }
+        return 'rgb(255, 255, 255)';
+      };
+      const textElements = Array.from(
+        document.querySelectorAll(
+          '.hero-ledger__title, .hero-ledger__chip, .hero-ledger__node-title, .hero-ledger__node-meta',
+        ),
+      );
+      const text = textElements.map((element) => {
+        const style = getComputedStyle(element);
+        const background = effectiveBackground(element);
+        return {
+          text: (element.textContent ?? '').trim().slice(0, 32),
+          ratio: ratio(style.color, background),
+        };
+      });
+      const shapes = Array.from(
+        document.querySelectorAll(
+          '[data-illustration] path, [data-illustration] circle, [data-illustration] rect, [data-illustration] polyline, [data-illustration] line',
+        ),
+      );
+      const shapePairs: Array<{ kind: string; value: string; ratio: number }> = [];
+      for (const shape of shapes) {
+        const style = getComputedStyle(shape);
+        const background = effectiveBackground(shape);
+        const candidates: Array<[string, string, string]> = [
+          ['stroke', style.stroke, style.strokeOpacity],
+          ['fill', style.fill, style.fillOpacity],
+        ];
+        for (const [kind, value, opacity] of candidates) {
+          if (!value || value === 'none' || value === 'transparent' || value === 'rgba(0, 0, 0, 0)') continue;
+          if (value === 'currentcolor') continue;
+          if (parseFloat(opacity) <= 0.5) continue;
+          shapePairs.push({ kind, value, ratio: ratio(value, background) });
+        }
+      }
+      return {
+        text,
+        shapeCount: shapePairs.length,
+        lowText: text.filter((item) => item.ratio < 4.5),
+        lowShapes: shapePairs.filter((item) => item.ratio < 3).slice(0, 6),
+      };
+    });
+    assert.ok(contrastReport.text.length >= 8, `${theme}: illustration text is measured`);
+    assert.deepEqual(contrastReport.lowText, [], `${theme}: illustration text meets 4.5:1 contrast`);
+    assert.ok(contrastReport.shapeCount >= 20, `${theme}: illustration strokes/fills are measured`);
+    assert.deepEqual(contrastReport.lowShapes, [], `${theme}: illustration strokes and fills meet 3:1 contrast`);
+    assert.deepEqual(themeErrors, []);
+    await themeContext.close();
+  }
+
+  const reducedContext = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
+  const reducedPage = await reducedContext.newPage();
+  const reducedErrors = collectPageErrors(reducedPage, 'illustration-reduced');
+  await reducedPage.goto(`${server.baseUrl}/`);
+  await reducedPage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+  const reduced = await reducedPage.evaluate(() => {
+    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
+    const after = getComputedStyle(beam, '::after');
+    const illustrations = Array.from(document.querySelectorAll<HTMLElement>('[data-illustration]')).filter((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+    });
+    return {
+      animationName: after.animationName,
+      display: after.display,
+      illustrations: illustrations.length,
+    };
+  });
+  assert.equal(reduced.animationName, 'none', 'beam animation stops under reduced motion');
+  assert.equal(reduced.display, 'none', 'animated beam segment is hidden under reduced motion');
+  assert.ok(reduced.illustrations >= 7, 'illustrations remain visible without motion');
+  await assertNoOverflow(reducedPage, 320, 812, 'reduced motion illustrations');
+  await reducedPage.setViewportSize({ width: 1280, height: 900 });
+  await reducedPage.waitForTimeout(80);
+  const reducedDesktop = await reducedPage.evaluate(() => {
+    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
+    const after = getComputedStyle(beam, '::after');
+    return { animationName: after.animationName, display: after.display };
+  });
+  assert.equal(reducedDesktop.animationName, 'none', 'desktop beam animation stops under reduced motion');
+  assert.equal(reducedDesktop.display, 'none');
+  assert.deepEqual(reducedErrors, []);
+  await reducedContext.close();
 
   assert.deepEqual(errors, []);
   await context.close();

@@ -229,7 +229,7 @@ test('landing follows the centered editorial format with positive, truthful mark
   assert.match(howLede, /one request, one provider, one week/i);
   assert.equal(sentenceCount(howLede), 1);
   assert.equal(await how.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
-  assert.equal(await how.getByRole('link', { name: 'Current availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
+  assert.equal(await how.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
   assert.equal((await how.innerText()).includes('Sharing is not switched on.'), false);
   assert.equal((await how.innerText()).includes('How a request would work'), false);
 
@@ -262,7 +262,7 @@ test('landing follows the centered editorial format with positive, truthful mark
   const todayText = await todaySection.innerText();
   for (const expected of [
     'Create a private group, invite by email, revoke unused links, and remove members at once.',
-    'Groups are visible only to their current members, and invitation details stay with the owner.',
+    'Group content is visible to current members; only owners manage invitations and members.',
     'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
     'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
     'Current availability and details in Docs',
@@ -307,6 +307,7 @@ test('landing follows the centered editorial format with positive, truthful mark
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
     'A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.',
+    'Private groups and OpenRouter usage today; allowance sharing is planned.',
     'How sharing could work',
     'Planned',
     'What works today',
@@ -317,9 +318,10 @@ test('landing follows the centered editorial format with positive, truthful mark
     'Read Anthropic docs',
     'Read OpenAI docs',
     'Read OpenRouter docs',
+    'Sharing availability and details in Docs',
     'Current availability and details in Docs',
     'Credentials stay private',
-    'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
+    'Provider keys are encrypted at rest; the full key is never returned to the browser, logged, or shown to other members — only a short hint and label are visible.',
     'Every request you decline or cancel records who decided and when.',
     'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
@@ -345,6 +347,8 @@ test('landing follows the centered editorial format with positive, truthful mark
     'Start where the ground is solid.',
     'Compare providers',
     'How a request would work',
+    'Groups are visible only to their current members, and invitation details stay with the owner.',
+    'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
     'Sign-in: Google OpenID Connect',
     'Provider keys encrypted at rest',
     'Balances shown in the provider’s own units',
@@ -389,7 +393,7 @@ test('landing follows the centered editorial format with positive, truthful mark
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
   await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#what-works-today .provider-doc-links a').first().getAttribute('target'), '_blank');
-  await page.getByRole('link', { name: 'Current availability and details in Docs' }).first().click();
+  await page.getByRole('link', { name: 'Sharing availability and details in Docs' }).click();
   await page.waitForURL(/\/docs\/sharing$/);
   await page.getByRole('heading', { level: 1, name: 'Sharing availability', exact: true }).waitFor({ state: 'visible' });
 
