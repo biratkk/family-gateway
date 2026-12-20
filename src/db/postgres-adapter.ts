@@ -3,9 +3,13 @@ import { assertMigrationHistory } from './migrations.ts';
 import {
   POSTGRES_APP_SEQUENCES,
   POSTGRES_APP_TABLES,
+  POSTGRES_CHECK_CONSTRAINTS,
+  POSTGRES_FOREIGN_KEYS,
+  POSTGRES_INDEX_CONTRACT,
   POSTGRES_MIGRATIONS,
+  POSTGRES_PRIMARY_KEYS,
   POSTGRES_REQUIRED_COLUMNS,
-  POSTGRES_REQUIRED_INDEXES,
+  POSTGRES_UNIQUE_CONSTRAINTS,
 } from './postgres-schema.ts';
 import type { Db, PostgresConnectionConfig, PostgresDatabaseConfig } from './app-db.ts';
 
@@ -158,7 +162,27 @@ async function migrateWithClient(client: pg.Client, schema: string): Promise<voi
   }
 }
 
-async function verifySchemaVersion(client: pg.PoolClient, schema: string): Promise<void> {
+function normalizeExpression(expression: string): string {
+  return expression.replace(/::text/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeSqlToken(expression: string): string {
+  return expression.replace(/\s+/g, '');
+}
+
+async function verifySchemaTarget(client: pg.PoolClient, schema: string): Promise<void> {
+  const result = await client.query<{ current_schema: string | null }>(
+    'SELECT current_schema() AS current_schema',
+  );
+  const actual = result.rows[0]?.current_schema;
+  if (actual !== schema) {
+    throw new Error(
+      `Database connection resolved schema "${actual ?? 'none'}", but this build requires schema "${schema}".`,
+    );
+  }
+}
+
+async function verifyInitialized(client: pg.PoolClient, schema: string): Promise<void> {
   const table = await client.query<{ table_name: string | null }>(
     "SELECT to_regclass(format('%I.%I', $1::text, 'schema_migrations'))::text AS table_name",
     [schema],
@@ -168,43 +192,22 @@ async function verifySchemaVersion(client: pg.PoolClient, schema: string): Promi
       `Database schema "${schema}" is not initialized. Run \`npm run db:migrate\` before starting the server.`,
     );
   }
-  let appliedResult: pg.QueryResult<{ version: number }>;
-  try {
-    appliedResult = await client.query<{ version: number }>(
-      `SELECT version FROM ${quoteIdentifier(schema)}.schema_migrations`,
-    );
-  } catch (error) {
-    if ((error as { code?: string }).code === '42501') {
-      throw new Error('Database runtime role lacks the required SELECT grant on schema_migrations.');
-    }
-    throw error;
-  }
-  const applied = new Set(appliedResult.rows.map((row) => row.version));
-  assertMigrationHistory(applied, POSTGRES_MIGRATIONS.length);
-  const missing = POSTGRES_MIGRATIONS.map((_, index) => index + 1).filter((version) => !applied.has(version));
-  if (missing.length > 0) {
-    throw new Error(
-      `Database schema "${schema}" is missing migrations ${missing.join(', ')}. Run \`npm run db:migrate\` with the migration role before starting the server.`,
-    );
-  }
 }
 
-async function verifyGrants(client: pg.PoolClient, schema: string): Promise<void> {
-  const schemaPrivilege = await client.query<{ current_schema: string | null; can_use: boolean }>(
-    "SELECT current_schema() AS current_schema, has_schema_privilege(current_user, $1, 'USAGE') AS can_use",
+async function verifyGrantsAndRelations(client: pg.PoolClient, schema: string): Promise<void> {
+  const schemaPrivilege = await client.query<{ can_use: boolean }>(
+    "SELECT has_schema_privilege(current_user, $1::text, 'USAGE') AS can_use",
     [schema],
   );
-  const schemaRow = schemaPrivilege.rows[0];
-  if (schemaRow?.current_schema !== schema) {
-    throw new Error(
-      `Database connection resolved schema "${schemaRow?.current_schema ?? 'none'}", but this build requires schema "${schema}".`,
-    );
-  }
-  if (!schemaRow.can_use) {
-    throw new Error(`Database runtime role cannot use schema "${schema}" (missing USAGE grant).`);
-  }
   const userResult = await client.query<{ current_user: string }>('SELECT current_user');
   const role = userResult.rows[0]?.current_user ?? 'runtime role';
+  const missingGrants: string[] = [];
+  if (!schemaPrivilege.rows[0]?.can_use) missingGrants.push(`schema "${schema}" (USAGE)`);
+  const migrationGrant = await client.query<{ can_select: boolean }>(
+    "SELECT has_table_privilege(current_user, to_regclass(format('%I.%I', $1::text, 'schema_migrations')), 'SELECT') AS can_select",
+    [schema],
+  );
+  if (!migrationGrant.rows[0]?.can_select) missingGrants.push('schema_migrations (SELECT)');
   const tableRows = await client.query<{
     relname: string;
     can_select: boolean;
@@ -229,59 +232,6 @@ async function verifyGrants(client: pg.PoolClient, schema: string): Promise<void
   if (missingTables.length > 0) {
     throw new Error(`Database schema "${schema}" is missing expected tables: ${missingTables.join(', ')}.`);
   }
-  const columnRows = await client.query<{ table_name: string; column_name: string }>(
-    `SELECT table_name, column_name
-     FROM information_schema.columns
-     WHERE table_schema = $1 AND table_name = ANY($2::text[])`,
-    [schema, POSTGRES_APP_TABLES],
-  );
-  const columnsByTable = new Map<string, string[]>();
-  for (const row of columnRows.rows) {
-    const existing = columnsByTable.get(row.table_name) ?? [];
-    existing.push(row.column_name);
-    columnsByTable.set(row.table_name, existing);
-  }
-  const schemaProblems: string[] = [];
-  for (const table of POSTGRES_APP_TABLES) {
-    const expected = [...POSTGRES_REQUIRED_COLUMNS[table]].sort();
-    const actual = [...(columnsByTable.get(table) ?? [])].sort();
-    if (expected.length !== actual.length || expected.some((column, index) => column !== actual[index])) {
-      const missingColumns = expected.filter((column) => !actual.includes(column));
-      const unexpectedColumns = actual.filter((column) => !expected.includes(column));
-      const details = [
-        missingColumns.length > 0 ? `missing columns: ${missingColumns.join(', ')}` : '',
-        unexpectedColumns.length > 0 ? `unexpected columns: ${unexpectedColumns.join(', ')}` : '',
-      ].filter(Boolean);
-      schemaProblems.push(`${table} (${details.join('; ') || 'column order or count mismatch'})`);
-    }
-  }
-  if (schemaProblems.length > 0) {
-    throw new Error(`Database schema "${schema}" does not match the supported schema: ${schemaProblems.join('; ')}.`);
-  }
-  const indexRows = await client.query<{ index_name: string }>(
-    `SELECT c.relname AS index_name
-     FROM pg_class c
-     JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = $1
-       AND c.relkind = 'i'
-       AND c.relname = ANY($2::text[])`,
-    [schema, POSTGRES_REQUIRED_INDEXES],
-  );
-  const existingIndexes = new Set(indexRows.rows.map((row) => row.index_name));
-  const missingIndexes = POSTGRES_REQUIRED_INDEXES.filter((index) => !existingIndexes.has(index));
-  if (missingIndexes.length > 0) {
-    throw new Error(`Database schema "${schema}" is missing expected indexes: ${missingIndexes.join(', ')}.`);
-  }
-  const missingGrants: string[] = [];
-  for (const table of POSTGRES_APP_TABLES) {
-    const row = tables.get(table)!;
-    const denied: string[] = [];
-    if (!row.can_select) denied.push('SELECT');
-    if (!row.can_insert) denied.push('INSERT');
-    if (!row.can_update) denied.push('UPDATE');
-    if (!row.can_delete) denied.push('DELETE');
-    if (denied.length > 0) missingGrants.push(`${table} (${denied.join(', ')})`);
-  }
   const sequenceRows = await client.query<{ relname: string; can_use: boolean }>(
     `SELECT c.relname,
             has_sequence_privilege(current_user, c.oid, 'USAGE') AS can_use
@@ -297,6 +247,15 @@ async function verifyGrants(client: pg.PoolClient, schema: string): Promise<void
   if (missingSequences.length > 0) {
     throw new Error(`Database schema "${schema}" is missing expected sequences: ${missingSequences.join(', ')}.`);
   }
+  for (const table of POSTGRES_APP_TABLES) {
+    const row = tables.get(table)!;
+    const denied: string[] = [];
+    if (!row.can_select) denied.push('SELECT');
+    if (!row.can_insert) denied.push('INSERT');
+    if (!row.can_update) denied.push('UPDATE');
+    if (!row.can_delete) denied.push('DELETE');
+    if (denied.length > 0) missingGrants.push(`${table} (${denied.join(', ')})`);
+  }
   for (const sequence of POSTGRES_APP_SEQUENCES) {
     if (!sequences.get(sequence)) missingGrants.push(`${sequence} (USAGE)`);
   }
@@ -307,14 +266,281 @@ async function verifyGrants(client: pg.PoolClient, schema: string): Promise<void
   }
 }
 
+async function verifySchemaVersion(client: pg.PoolClient, schema: string): Promise<void> {
+  const appliedResult = await client.query<{ version: number }>(
+    `SELECT version FROM ${quoteIdentifier(schema)}.schema_migrations`,
+  );
+  const applied = new Set(appliedResult.rows.map((row) => row.version));
+  assertMigrationHistory(applied, POSTGRES_MIGRATIONS.length);
+  const missing = POSTGRES_MIGRATIONS.map((_, index) => index + 1).filter((version) => !applied.has(version));
+  if (missing.length > 0) {
+    throw new Error(
+      `Database schema "${schema}" is missing migrations ${missing.join(', ')}. Run \`npm run db:migrate\` with the migration role before starting the server.`,
+    );
+  }
+}
+
+async function verifyColumns(client: pg.PoolClient, schema: string): Promise<string[]> {
+  const rows = await client.query<{ table_name: string; column_name: string; data_type: string; not_null: boolean }>(
+    `SELECT t.relname AS table_name,
+            a.attname AS column_name,
+            format_type(a.atttypid, a.atttypmod) AS data_type,
+            a.attnotnull AS not_null
+     FROM pg_attribute a
+     JOIN pg_class t ON t.oid = a.attrelid
+     JOIN pg_namespace n ON n.oid = t.relnamespace
+     WHERE n.nspname = $1
+       AND t.relname = ANY($2::text[])
+       AND a.attnum > 0
+       AND NOT a.attisdropped`,
+    [schema, POSTGRES_APP_TABLES],
+  );
+  const actualByTable = new Map<string, Map<string, { type: string; notNull: boolean }>>();
+  for (const row of rows.rows) {
+    let columns = actualByTable.get(row.table_name);
+    if (!columns) {
+      columns = new Map();
+      actualByTable.set(row.table_name, columns);
+    }
+    columns.set(row.column_name, { type: row.data_type, notNull: row.not_null });
+  }
+  const problems: string[] = [];
+  for (const table of POSTGRES_APP_TABLES) {
+    const expected = POSTGRES_REQUIRED_COLUMNS[table];
+    const actual = actualByTable.get(table) ?? new Map<string, { type: string; notNull: boolean }>();
+    for (const [column, expectedContract] of Object.entries(expected)) {
+      const found = actual.get(column);
+      if (!found) {
+        problems.push(`${table}.${column} (missing)`);
+        continue;
+      }
+      if (found.type !== expectedContract.type) {
+        problems.push(`${table}.${column} (expected type ${expectedContract.type}, found ${found.type})`);
+      }
+      if (found.notNull !== !expectedContract.nullable) {
+        problems.push(
+          `${table}.${column} (expected ${expectedContract.nullable ? 'nullable' : 'NOT NULL'}, found ${found.notNull ? 'NOT NULL' : 'nullable'})`,
+        );
+      }
+    }
+    for (const column of actual.keys()) {
+      if (!(column in expected)) problems.push(`${table}.${column} (unexpected column)`);
+    }
+  }
+  return problems;
+}
+
+interface ConstraintRow {
+  conname: string;
+  contype: string;
+  table_name: string;
+  referenced_table: string | null;
+  confdeltype: string | null;
+  confupdtype: string | null;
+  columns: string[] | null;
+  referenced_columns: string[] | null;
+  check_definition: string | null;
+}
+
+async function verifyConstraints(client: pg.PoolClient, schema: string): Promise<string[]> {
+  const rows = await client.query<ConstraintRow>(
+    `SELECT con.conname,
+            con.contype,
+            tbl.relname AS table_name,
+            ref.relname AS referenced_table,
+            con.confdeltype,
+            con.confupdtype,
+            ARRAY(
+              SELECT a.attname::text
+              FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum
+              ORDER BY k.ord
+            ) AS columns,
+            ARRAY(
+              SELECT a.attname::text
+              FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum
+              ORDER BY k.ord
+            ) AS referenced_columns,
+            CASE WHEN con.contype = 'c' THEN pg_get_constraintdef(con.oid) ELSE NULL END AS check_definition
+     FROM pg_constraint con
+     JOIN pg_class tbl ON tbl.oid = con.conrelid
+     JOIN pg_namespace n ON n.oid = con.connamespace
+     LEFT JOIN pg_class ref ON ref.oid = con.confrelid
+     WHERE n.nspname = $1
+       AND tbl.relname = ANY($2::text[])
+       AND con.contype IN ('p', 'u', 'f', 'c')`,
+    [schema, POSTGRES_APP_TABLES],
+  );
+  const problems: string[] = [];
+  const primaryKeys = new Map<string, string[]>();
+  const uniqueConstraints = new Set<string>();
+  const foreignKeys = new Set<string>();
+  const checksByTable = new Map<string, string[]>();
+  for (const row of rows.rows) {
+    const columns = row.columns ?? [];
+    const referencedColumns = row.referenced_columns ?? [];
+    if (row.contype === 'p') {
+      if (primaryKeys.has(row.table_name)) problems.push(`${row.table_name} (duplicate primary key)`);
+      primaryKeys.set(row.table_name, columns);
+    } else if (row.contype === 'u') {
+      uniqueConstraints.add(`${row.table_name}(${columns.join(',')})`);
+    } else if (row.contype === 'f') {
+      if (row.confupdtype !== 'a') problems.push(`${row.table_name}(${columns.join(',')}) (foreign key update action changed)`);
+      const onDelete =
+        row.confdeltype === 'a' ? 'no_action' : row.confdeltype === 'c' ? 'cascade' : row.confdeltype === 'n' ? 'set_null' : row.confdeltype;
+      foreignKeys.add(
+        `${row.table_name}(${columns.join(',')})->${row.referenced_table}(${referencedColumns.join(',')}):${onDelete}`,
+      );
+    } else if (row.contype === 'c') {
+      const checks = checksByTable.get(row.table_name) ?? [];
+      checks.push(normalizeExpression(row.check_definition ?? ''));
+      checksByTable.set(row.table_name, checks);
+    }
+  }
+  for (const table of POSTGRES_APP_TABLES) {
+    const expectedPrimaryKey = [...POSTGRES_PRIMARY_KEYS[table]];
+    const actualPrimaryKey = primaryKeys.get(table);
+    if (!actualPrimaryKey || actualPrimaryKey.join(',') !== expectedPrimaryKey.join(',')) {
+      problems.push(
+        `${table} (primary key expected (${expectedPrimaryKey.join(', ')}), found ${actualPrimaryKey ? `(${actualPrimaryKey.join(', ')})` : 'none'})`,
+      );
+    }
+  }
+  const expectedUnique = new Set(
+    POSTGRES_UNIQUE_CONSTRAINTS.map((constraint) => `${constraint.table}(${constraint.columns.join(',')})`),
+  );
+  for (const unique of expectedUnique) {
+    if (!uniqueConstraints.has(unique)) problems.push(`missing unique constraint ${unique}`);
+  }
+  for (const unique of uniqueConstraints) {
+    if (!expectedUnique.has(unique)) problems.push(`unexpected unique constraint ${unique}`);
+  }
+  const expectedForeignKeys = new Set(
+    POSTGRES_FOREIGN_KEYS.map(
+      (key) =>
+        `${key.table}(${key.columns.join(',')})->${key.referencedTable}(${key.referencedColumns.join(',')}):${key.onDelete}`,
+    ),
+  );
+  for (const foreignKey of expectedForeignKeys) {
+    if (!foreignKeys.has(foreignKey)) problems.push(`missing foreign key ${foreignKey}`);
+  }
+  for (const foreignKey of foreignKeys) {
+    if (!expectedForeignKeys.has(foreignKey)) problems.push(`unexpected foreign key ${foreignKey}`);
+  }
+  for (const table of POSTGRES_APP_TABLES) {
+    const expectedChecks = POSTGRES_CHECK_CONSTRAINTS[table].map(normalizeExpression).sort();
+    const actualChecks = [...(checksByTable.get(table) ?? [])].sort();
+    if (expectedChecks.join('|') !== actualChecks.join('|')) {
+      problems.push(
+        `${table} (check constraints expected ${expectedChecks.join(' | ') || 'none'}, found ${actualChecks.join(' | ') || 'none'})`,
+      );
+    }
+  }
+  return problems;
+}
+
+async function verifyIndexes(client: pg.PoolClient, schema: string): Promise<string[]> {
+  const expectedNames = Object.keys(POSTGRES_INDEX_CONTRACT);
+  const rows = await client.query<{
+    index_name: string;
+    table_name: string;
+    indisunique: boolean;
+    indisvalid: boolean;
+    indisready: boolean;
+    indislive: boolean;
+    indnkeyatts: number;
+    indnatts: number;
+    predicate: string | null;
+    key_columns: string[];
+  }>(
+    `SELECT idx.relname AS index_name,
+            tbl.relname AS table_name,
+            i.indisunique,
+            i.indisvalid,
+            i.indisready,
+            i.indislive,
+            i.indnkeyatts,
+            i.indnatts,
+            pg_get_expr(i.indpred, i.indrelid) AS predicate,
+            ARRAY(
+              SELECT a.attname::text
+              FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = tbl.oid AND a.attnum = k.attnum
+              WHERE k.ord <= i.indnkeyatts
+              ORDER BY k.ord
+            ) AS key_columns
+     FROM pg_index i
+     JOIN pg_class idx ON idx.oid = i.indexrelid
+     JOIN pg_class tbl ON tbl.oid = i.indrelid
+     JOIN pg_namespace n ON n.oid = idx.relnamespace
+     WHERE n.nspname = $1 AND idx.relname = ANY($2::text[])`,
+    [schema, expectedNames],
+  );
+  const indexes = new Map(rows.rows.map((row) => [row.index_name, row]));
+  const problems: string[] = [];
+  for (const [name, expected] of Object.entries(POSTGRES_INDEX_CONTRACT)) {
+    const actual = indexes.get(name);
+    if (!actual) {
+      problems.push(`missing index ${name}`);
+      continue;
+    }
+    if (actual.table_name !== expected.table) {
+      problems.push(`${name} (expected on ${expected.table}, found on ${actual.table_name})`);
+    }
+    if (!actual.indisvalid || !actual.indisready || !actual.indislive) {
+      problems.push(`${name} (index is not valid/ready/live)`);
+    }
+    if (actual.indisunique !== expected.unique) {
+      problems.push(`${name} (expected unique=${String(expected.unique)}, found ${String(actual.indisunique)})`);
+    }
+    if (actual.indnkeyatts !== expected.keyColumns.length || actual.indnatts !== expected.keyColumns.length) {
+      problems.push(`${name} (expected ${expected.keyColumns.length} key columns, found ${actual.indnkeyatts} key/${actual.indnatts} total)`);
+    }
+    if ((actual.key_columns ?? []).join(',') !== expected.keyColumns.join(',')) {
+      problems.push(
+        `${name} (expected key columns (${expected.keyColumns.join(', ')}), found (${(actual.key_columns ?? []).join(', ')}))`,
+      );
+    }
+    const expectedPredicate = expected.predicate === null ? null : normalizeSqlToken(expected.predicate);
+    const actualPredicate = actual.predicate === null ? null : normalizeSqlToken(normalizeExpression(actual.predicate));
+    if (actualPredicate !== expectedPredicate) {
+      problems.push(
+        `${name} (expected predicate ${expectedPredicate ?? 'none'}, found ${actualPredicate ?? 'none'})`,
+      );
+    }
+  }
+  return problems;
+}
+
+async function verifySchemaShape(client: pg.PoolClient, schema: string): Promise<void> {
+  const columnProblems = await verifyColumns(client, schema);
+  if (columnProblems.length > 0) {
+    throw new Error(`Database schema "${schema}" does not match the supported schema: ${columnProblems.join('; ')}.`);
+  }
+  const constraintProblems = await verifyConstraints(client, schema);
+  if (constraintProblems.length > 0) {
+    throw new Error(
+      `Database schema "${schema}" has unsupported or missing constraints: ${constraintProblems.join('; ')}.`,
+    );
+  }
+  const indexProblems = await verifyIndexes(client, schema);
+  if (indexProblems.length > 0) {
+    throw new Error(`Database schema "${schema}" has unsupported or missing indexes: ${indexProblems.join('; ')}.`);
+  }
+}
+
 export async function verifyPostgresReadiness(pool: pg.Pool, schema: string): Promise<void> {
   assertSchemaName(schema);
   const client = await pool.connect();
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     try {
+      await verifySchemaTarget(client, schema);
+      await verifyInitialized(client, schema);
+      await verifyGrantsAndRelations(client, schema);
       await verifySchemaVersion(client, schema);
-      await verifyGrants(client, schema);
+      await verifySchemaShape(client, schema);
       await client.query('COMMIT');
     } catch (error) {
       try {
@@ -329,24 +555,51 @@ export async function verifyPostgresReadiness(pool: pg.Pool, schema: string): Pr
   }
 }
 
+async function readClusterIdentity(
+  client: pg.Client | pg.PoolClient,
+): Promise<{ systemIdentifier: string; database: string }> {
+  const result = await client.query<{ system_identifier: string; database: string }>(
+    'SELECT system_identifier::text AS system_identifier, current_database() AS database FROM pg_control_system()',
+  );
+  const row = result.rows[0];
+  if (!row?.system_identifier || !row.database) {
+    throw new Error('Could not read PostgreSQL cluster identity.');
+  }
+  return { systemIdentifier: row.system_identifier, database: row.database };
+}
+
 export async function migratePostgresDatabase(
   config: PostgresDatabaseConfig,
   options: OpenPostgresOptions = {},
 ): Promise<void> {
   const connection = config.migrationConnection ?? config.connection;
   const schema = resolvedSchema(config, options);
-  const client = new Client(connectionConfig(connection, config, schema));
-  await client.connect();
+  const migrationClient = new Client(connectionConfig(connection, config, schema));
+  await migrationClient.connect();
+  let runtimePool: pg.Pool | null = null;
   try {
-    await migrateWithClient(client, schema);
-  } finally {
-    await client.end().catch(() => undefined);
-  }
-  const runtimePool = new Pool(poolConfig(config.connection, config, schema));
-  try {
+    const migrationIdentity = await readClusterIdentity(migrationClient);
+    runtimePool = new Pool(poolConfig(config.connection, config, schema));
+    const runtimeClient = await runtimePool.connect();
+    let runtimeIdentity: { systemIdentifier: string; database: string };
+    try {
+      runtimeIdentity = await readClusterIdentity(runtimeClient);
+    } finally {
+      runtimeClient.release();
+    }
+    if (
+      runtimeIdentity.systemIdentifier !== migrationIdentity.systemIdentifier ||
+      runtimeIdentity.database !== migrationIdentity.database
+    ) {
+      throw new Error(
+        'DATABASE_URL and DATABASE_MIGRATION_URL do not resolve to the same PostgreSQL cluster and database; refusing to migrate or verify a mismatched target.',
+      );
+    }
+    await migrateWithClient(migrationClient, schema);
     await verifyPostgresReadiness(runtimePool, schema);
   } finally {
-    await runtimePool.end().catch(() => undefined);
+    await runtimePool?.end().catch(() => undefined);
+    await migrationClient.end().catch(() => undefined);
   }
 }
 

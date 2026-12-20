@@ -245,60 +245,334 @@ export const POSTGRES_APP_TABLES = [
   'audit_events',
 ] as const;
 
+export type PostgresAppTable = (typeof POSTGRES_APP_TABLES)[number];
+
 export const POSTGRES_APP_SEQUENCES = POSTGRES_APP_TABLES.map((table) => `${table}_seq_seq`);
 
-export const POSTGRES_REQUIRED_COLUMNS: Readonly<Record<(typeof POSTGRES_APP_TABLES)[number], readonly string[]>> = {
-  users: ['seq', 'id', 'oidc_issuer', 'oidc_subject', 'email', 'email_verified', 'name', 'avatar_url', 'created_at'],
-  sessions: ['seq', 'id', 'user_id', 'csrf_token', 'created_at', 'expires_at', 'last_seen_at'],
-  oidc_states: ['seq', 'state_hash', 'code_verifier', 'nonce', 'return_to', 'created_at', 'expires_at'],
-  groups: ['seq', 'id', 'name', 'owner_id', 'created_at'],
-  memberships: ['seq', 'group_id', 'user_id', 'role', 'joined_at'],
-  invitations: ['seq', 'id', 'group_id', 'email', 'token_hash', 'created_by', 'created_at', 'expires_at', 'revoked_at', 'accepted_at', 'accepted_by'],
-  provider_connections: [
-    'seq', 'id', 'user_id', 'provider', 'label', 'credential_ciphertext', 'credential_iv', 'credential_tag',
-    'credential_hint', 'status', 'sharing_capability', 'tracking_capability', 'provider_limit_units',
-    'provider_used_units', 'provider_remaining_units', 'provider_reset_at', 'provider_limit_source',
-    'provider_meta_json', 'created_at', 'verified_at', 'revoked_at', 'refresh_version',
-  ],
-  gateway_allowances: ['seq', 'id', 'connection_id', 'user_id', 'window_start', 'window_end', 'total_units', 'created_at', 'updated_at'],
-  requests: [
-    'seq', 'id', 'group_id', 'requester_id', 'recipient_id', 'recipient_connection_id', 'provider', 'percent',
-    'total_allowance_units', 'requested_units', 'window_start', 'window_end', 'status', 'message',
-    'created_at', 'decided_at', 'decided_by', 'expired_at',
-  ],
-  shares: [
-    'seq', 'id', 'request_id', 'group_id', 'requester_id', 'recipient_id', 'recipient_connection_id', 'provider',
-    'window_start', 'window_end', 'granted_units', 'reserved_units', 'spent_units', 'status', 'created_at', 'updated_at',
-  ],
-  gateway_credentials: [
-    'seq', 'id', 'user_id', 'tool', 'name', 'token_hash', 'token_prefix', 'created_at', 'last_used_at',
-    'revoked_at', 'connection_id', 'model_slug', 'tier_alias',
-  ],
-  usage_events: [
-    'seq', 'id', 'user_id', 'credential_id', 'share_id', 'provider', 'model', 'tier', 'prompt_tokens',
-    'completion_tokens', 'reserved_units', 'actual_units', 'cost_source', 'status', 'error_code',
-    'latency_ms', 'created_at',
-  ],
-  notifications: ['seq', 'id', 'user_id', 'kind', 'title', 'body', 'link', 'read_at', 'created_at'],
-  audit_events: ['seq', 'id', 'group_id', 'actor_id', 'action', 'subject_type', 'subject_id', 'metadata_json', 'created_at'],
+export interface PostgresColumnContract {
+  type: 'bigint' | 'integer' | 'text';
+  nullable: boolean;
+}
+
+const BIGINT_NOT_NULL: PostgresColumnContract = { type: 'bigint', nullable: false };
+const INTEGER_NOT_NULL: PostgresColumnContract = { type: 'integer', nullable: false };
+const INTEGER_NULLABLE: PostgresColumnContract = { type: 'integer', nullable: true };
+const TEXT_NOT_NULL: PostgresColumnContract = { type: 'text', nullable: false };
+const TEXT_NULLABLE: PostgresColumnContract = { type: 'text', nullable: true };
+
+export const POSTGRES_REQUIRED_COLUMNS: Readonly<Record<PostgresAppTable, Readonly<Record<string, PostgresColumnContract>>>> = {
+  users: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    oidc_issuer: TEXT_NOT_NULL,
+    oidc_subject: TEXT_NOT_NULL,
+    email: TEXT_NOT_NULL,
+    email_verified: INTEGER_NOT_NULL,
+    name: TEXT_NOT_NULL,
+    avatar_url: TEXT_NULLABLE,
+    created_at: TEXT_NOT_NULL,
+  },
+  sessions: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    csrf_token: TEXT_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+    expires_at: TEXT_NOT_NULL,
+    last_seen_at: TEXT_NOT_NULL,
+  },
+  oidc_states: {
+    seq: BIGINT_NOT_NULL,
+    state_hash: TEXT_NOT_NULL,
+    code_verifier: TEXT_NOT_NULL,
+    nonce: TEXT_NOT_NULL,
+    return_to: TEXT_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+    expires_at: TEXT_NOT_NULL,
+  },
+  groups: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    name: TEXT_NOT_NULL,
+    owner_id: TEXT_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+  },
+  memberships: {
+    seq: BIGINT_NOT_NULL,
+    group_id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    role: TEXT_NOT_NULL,
+    joined_at: TEXT_NOT_NULL,
+  },
+  invitations: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    group_id: TEXT_NOT_NULL,
+    email: TEXT_NOT_NULL,
+    token_hash: TEXT_NOT_NULL,
+    created_by: TEXT_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+    expires_at: TEXT_NOT_NULL,
+    revoked_at: TEXT_NULLABLE,
+    accepted_at: TEXT_NULLABLE,
+    accepted_by: TEXT_NULLABLE,
+  },
+  provider_connections: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    provider: TEXT_NOT_NULL,
+    label: TEXT_NOT_NULL,
+    credential_ciphertext: TEXT_NOT_NULL,
+    credential_iv: TEXT_NOT_NULL,
+    credential_tag: TEXT_NOT_NULL,
+    credential_hint: TEXT_NOT_NULL,
+    status: TEXT_NOT_NULL,
+    sharing_capability: TEXT_NOT_NULL,
+    tracking_capability: TEXT_NOT_NULL,
+    provider_limit_units: INTEGER_NULLABLE,
+    provider_used_units: INTEGER_NULLABLE,
+    provider_remaining_units: INTEGER_NULLABLE,
+    provider_reset_at: TEXT_NULLABLE,
+    provider_limit_source: TEXT_NOT_NULL,
+    provider_meta_json: TEXT_NULLABLE,
+    created_at: TEXT_NOT_NULL,
+    verified_at: TEXT_NULLABLE,
+    revoked_at: TEXT_NULLABLE,
+    refresh_version: INTEGER_NOT_NULL,
+  },
+  gateway_allowances: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    connection_id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    window_start: TEXT_NOT_NULL,
+    window_end: TEXT_NOT_NULL,
+    total_units: INTEGER_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+    updated_at: TEXT_NOT_NULL,
+  },
+  requests: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    group_id: TEXT_NOT_NULL,
+    requester_id: TEXT_NOT_NULL,
+    recipient_id: TEXT_NOT_NULL,
+    recipient_connection_id: TEXT_NOT_NULL,
+    provider: TEXT_NOT_NULL,
+    percent: INTEGER_NOT_NULL,
+    total_allowance_units: INTEGER_NOT_NULL,
+    requested_units: INTEGER_NOT_NULL,
+    window_start: TEXT_NOT_NULL,
+    window_end: TEXT_NOT_NULL,
+    status: TEXT_NOT_NULL,
+    message: TEXT_NULLABLE,
+    created_at: TEXT_NOT_NULL,
+    decided_at: TEXT_NULLABLE,
+    decided_by: TEXT_NULLABLE,
+    expired_at: TEXT_NULLABLE,
+  },
+  shares: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    request_id: TEXT_NOT_NULL,
+    group_id: TEXT_NOT_NULL,
+    requester_id: TEXT_NOT_NULL,
+    recipient_id: TEXT_NOT_NULL,
+    recipient_connection_id: TEXT_NOT_NULL,
+    provider: TEXT_NOT_NULL,
+    window_start: TEXT_NOT_NULL,
+    window_end: TEXT_NOT_NULL,
+    granted_units: INTEGER_NOT_NULL,
+    reserved_units: INTEGER_NOT_NULL,
+    spent_units: INTEGER_NOT_NULL,
+    status: TEXT_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+    updated_at: TEXT_NOT_NULL,
+  },
+  gateway_credentials: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    tool: TEXT_NOT_NULL,
+    name: TEXT_NOT_NULL,
+    token_hash: TEXT_NOT_NULL,
+    token_prefix: TEXT_NOT_NULL,
+    created_at: TEXT_NOT_NULL,
+    last_used_at: TEXT_NULLABLE,
+    revoked_at: TEXT_NULLABLE,
+    connection_id: TEXT_NULLABLE,
+    model_slug: TEXT_NULLABLE,
+    tier_alias: TEXT_NULLABLE,
+  },
+  usage_events: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    credential_id: TEXT_NULLABLE,
+    share_id: TEXT_NULLABLE,
+    provider: TEXT_NULLABLE,
+    model: TEXT_NULLABLE,
+    tier: TEXT_NULLABLE,
+    prompt_tokens: INTEGER_NULLABLE,
+    completion_tokens: INTEGER_NULLABLE,
+    reserved_units: INTEGER_NULLABLE,
+    actual_units: INTEGER_NULLABLE,
+    cost_source: TEXT_NOT_NULL,
+    status: TEXT_NOT_NULL,
+    error_code: TEXT_NULLABLE,
+    latency_ms: INTEGER_NULLABLE,
+    created_at: TEXT_NOT_NULL,
+  },
+  notifications: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    user_id: TEXT_NOT_NULL,
+    kind: TEXT_NOT_NULL,
+    title: TEXT_NOT_NULL,
+    body: TEXT_NOT_NULL,
+    link: TEXT_NULLABLE,
+    read_at: TEXT_NULLABLE,
+    created_at: TEXT_NOT_NULL,
+  },
+  audit_events: {
+    seq: BIGINT_NOT_NULL,
+    id: TEXT_NOT_NULL,
+    group_id: TEXT_NULLABLE,
+    actor_id: TEXT_NULLABLE,
+    action: TEXT_NOT_NULL,
+    subject_type: TEXT_NULLABLE,
+    subject_id: TEXT_NULLABLE,
+    metadata_json: TEXT_NULLABLE,
+    created_at: TEXT_NOT_NULL,
+  },
 };
 
-export const POSTGRES_REQUIRED_INDEXES = [
-  'sessions_user_idx',
-  'memberships_user_idx',
-  'invitations_group_idx',
-  'provider_connections_user_idx',
-  'requests_group_idx',
-  'requests_recipient_idx',
-  'requests_requester_idx',
-  'requests_one_pending',
-  'shares_requester_idx',
-  'shares_recipient_idx',
-  'shares_request_idx',
-  'gateway_credentials_user_idx',
-  'usage_events_user_idx',
-  'usage_events_share_idx',
-  'notifications_user_idx',
-  'audit_events_group_idx',
-  'gateway_credentials_connection_idx',
-] as const;
+export const POSTGRES_PRIMARY_KEYS: Readonly<Record<PostgresAppTable, readonly string[]>> = {
+  users: ['id'],
+  sessions: ['id'],
+  oidc_states: ['state_hash'],
+  groups: ['id'],
+  memberships: ['group_id', 'user_id'],
+  invitations: ['id'],
+  provider_connections: ['id'],
+  gateway_allowances: ['id'],
+  requests: ['id'],
+  shares: ['id'],
+  gateway_credentials: ['id'],
+  usage_events: ['id'],
+  notifications: ['id'],
+  audit_events: ['id'],
+};
+
+export interface PostgresUniqueContract {
+  table: PostgresAppTable;
+  columns: readonly string[];
+}
+
+export const POSTGRES_UNIQUE_CONSTRAINTS: readonly PostgresUniqueContract[] = [
+  { table: 'users', columns: ['oidc_issuer', 'oidc_subject'] },
+  { table: 'invitations', columns: ['token_hash'] },
+  { table: 'gateway_allowances', columns: ['connection_id', 'window_start'] },
+  { table: 'shares', columns: ['request_id'] },
+  { table: 'gateway_credentials', columns: ['token_hash'] },
+];
+
+export interface PostgresForeignKeyContract {
+  table: PostgresAppTable;
+  columns: readonly string[];
+  referencedTable: string;
+  referencedColumns: readonly string[];
+  onDelete: 'no_action' | 'cascade' | 'set_null';
+}
+
+export const POSTGRES_FOREIGN_KEYS: readonly PostgresForeignKeyContract[] = [
+  { table: 'sessions', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'groups', columns: ['owner_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'memberships', columns: ['group_id'], referencedTable: 'groups', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'memberships', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'invitations', columns: ['group_id'], referencedTable: 'groups', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'invitations', columns: ['created_by'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'provider_connections', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'gateway_allowances', columns: ['connection_id'], referencedTable: 'provider_connections', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'gateway_allowances', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'requests', columns: ['group_id'], referencedTable: 'groups', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'requests', columns: ['requester_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'requests', columns: ['recipient_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'requests', columns: ['recipient_connection_id'], referencedTable: 'provider_connections', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'shares', columns: ['request_id'], referencedTable: 'requests', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'shares', columns: ['group_id'], referencedTable: 'groups', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'shares', columns: ['requester_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'shares', columns: ['recipient_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'shares', columns: ['recipient_connection_id'], referencedTable: 'provider_connections', referencedColumns: ['id'], onDelete: 'no_action' },
+  { table: 'gateway_credentials', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'gateway_credentials', columns: ['connection_id'], referencedTable: 'provider_connections', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'usage_events', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+  { table: 'usage_events', columns: ['credential_id'], referencedTable: 'gateway_credentials', referencedColumns: ['id'], onDelete: 'set_null' },
+  { table: 'usage_events', columns: ['share_id'], referencedTable: 'shares', referencedColumns: ['id'], onDelete: 'set_null' },
+  { table: 'notifications', columns: ['user_id'], referencedTable: 'users', referencedColumns: ['id'], onDelete: 'cascade' },
+];
+
+export const POSTGRES_CHECK_CONSTRAINTS: Readonly<Record<PostgresAppTable, readonly string[]>> = {
+  users: [],
+  sessions: [],
+  oidc_states: [],
+  groups: [],
+  memberships: ["CHECK ((role = ANY (ARRAY['owner', 'member'])))"],
+  invitations: [],
+  provider_connections: ["CHECK ((status = ANY (ARRAY['active', 'revoked'])))"],
+  gateway_allowances: ['CHECK ((total_units > 0))'],
+  requests: [
+    'CHECK (((percent >= 1) AND (percent <= 100)))',
+    'CHECK ((requested_units > 0))',
+    "CHECK ((status = ANY (ARRAY['pending', 'approved', 'declined', 'canceled', 'expired'])))",
+  ],
+  shares: [
+    'CHECK (((reserved_units + spent_units) <= granted_units))',
+    'CHECK ((granted_units > 0))',
+    'CHECK ((reserved_units >= 0))',
+    'CHECK ((spent_units >= 0))',
+    "CHECK ((status = ANY (ARRAY['active', 'revoked', 'expired', 'exhausted'])))",
+  ],
+  gateway_credentials: ["CHECK ((tool = ANY (ARRAY['opencode', 't3code', 'pi', 'other'])))"],
+  usage_events: [
+    "CHECK ((cost_source = ANY (ARRAY['provider_reported', 'gateway_estimate'])))",
+    "CHECK ((status = ANY (ARRAY['completed', 'failed', 'rejected'])))",
+  ],
+  notifications: [],
+  audit_events: [],
+};
+
+export interface PostgresIndexContract {
+  table: PostgresAppTable;
+  unique: boolean;
+  predicate: string | null;
+  keyColumns: readonly string[];
+}
+
+export const POSTGRES_INDEX_CONTRACT: Readonly<Record<string, PostgresIndexContract>> = {
+  sessions_user_idx: { table: 'sessions', unique: false, predicate: null, keyColumns: ['user_id'] },
+  memberships_user_idx: { table: 'memberships', unique: false, predicate: null, keyColumns: ['user_id'] },
+  invitations_group_idx: { table: 'invitations', unique: false, predicate: null, keyColumns: ['group_id'] },
+  provider_connections_user_idx: { table: 'provider_connections', unique: false, predicate: null, keyColumns: ['user_id'] },
+  requests_group_idx: { table: 'requests', unique: false, predicate: null, keyColumns: ['group_id', 'created_at'] },
+  requests_recipient_idx: { table: 'requests', unique: false, predicate: null, keyColumns: ['recipient_id', 'status'] },
+  requests_requester_idx: { table: 'requests', unique: false, predicate: null, keyColumns: ['requester_id', 'created_at'] },
+  requests_one_pending: {
+    table: 'requests',
+    unique: true,
+    predicate: "(status = 'pending')",
+    keyColumns: ['group_id', 'requester_id', 'recipient_id', 'provider', 'window_start'],
+  },
+  shares_requester_idx: { table: 'shares', unique: false, predicate: null, keyColumns: ['requester_id', 'status'] },
+  shares_recipient_idx: { table: 'shares', unique: false, predicate: null, keyColumns: ['recipient_id', 'status'] },
+  shares_request_idx: { table: 'shares', unique: false, predicate: null, keyColumns: ['request_id'] },
+  gateway_credentials_user_idx: { table: 'gateway_credentials', unique: false, predicate: null, keyColumns: ['user_id'] },
+  usage_events_user_idx: { table: 'usage_events', unique: false, predicate: null, keyColumns: ['user_id', 'created_at'] },
+  usage_events_share_idx: { table: 'usage_events', unique: false, predicate: null, keyColumns: ['share_id'] },
+  notifications_user_idx: { table: 'notifications', unique: false, predicate: null, keyColumns: ['user_id', 'created_at'] },
+  audit_events_group_idx: { table: 'audit_events', unique: false, predicate: null, keyColumns: ['group_id', 'created_at'] },
+  gateway_credentials_connection_idx: { table: 'gateway_credentials', unique: false, predicate: null, keyColumns: ['connection_id'] },
+};
+
+export const POSTGRES_REQUIRED_INDEXES = Object.keys(POSTGRES_INDEX_CONTRACT);

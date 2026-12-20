@@ -155,6 +155,16 @@ test('verified TLS supports a configured CA certificate and rejects mismatched C
     const migrationDatabase = postgresDatabase(withMigration);
     assert.match(migrationDatabase.connection.sslCa ?? '', /TESTCA/);
     assert.match(migrationDatabase.migrationConnection?.sslCa ?? '', /MIGRATIONCA/);
+    const runtimeCaOnly = postgresDatabase(
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@db.example/fg?sslmode=verify-full',
+        DATABASE_SSL_CA_PATH: caPath,
+        DATABASE_MIGRATION_URL: 'postgresql://owner:secret@db.example/fg?sslmode=disable',
+      }),
+    );
+    assert.match(runtimeCaOnly.connection.sslCa ?? '', /TESTCA/);
+    assert.equal(runtimeCaOnly.migrationConnection?.sslMode, 'disable');
+    assert.equal(runtimeCaOnly.migrationConnection?.sslCa, undefined);
 
     assert.throws(
       () =>

@@ -33,7 +33,7 @@ export function parseLoopbackTestDatabaseUrl(raw: string): TestDatabaseConnectio
   const hostname = url.hostname.startsWith('[') && url.hostname.endsWith(']') ? url.hostname.slice(1, -1) : url.hostname;
   if (!NUMERIC_LOOPBACK_HOSTS.has(hostname)) {
     throw new Error(
-      'Refusing to use TEST_DATABASE_URL: the test harness only allows numeric loopback hosts (127.0.0.1 or ::1), not DNS names or remote hosts. Use a disposable local PostgreSQL instance.',
+      'Refusing to use TEST_DATABASE_URL: the test harness only allows numeric loopback hosts (127.0.0.1 or ::1), not DNS names or remote hosts. Use a disposable local PostgreSQL instance; loopback may be an SSH tunnel or port forward, which is never allowed.',
     );
   }
   if (url.search || raw.includes('?')) {

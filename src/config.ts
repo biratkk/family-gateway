@@ -300,13 +300,10 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
   }
   const connection = parsePostgresConnectionUrl(rawUrl, appEnv, env, 'DATABASE_URL', 'DATABASE_SSL_CA_PATH');
   if (!connection) throw new ConfigError('DATABASE_URL is required for PostgreSQL.');
-  const migrationCaPath = env.DATABASE_MIGRATION_SSL_CA_PATH ?? env.DATABASE_SSL_CA_PATH;
   const migrationConnection = parsePostgresConnectionUrl(
     env.DATABASE_MIGRATION_URL,
     appEnv,
-    migrationCaPath === env.DATABASE_SSL_CA_PATH
-      ? env
-      : { ...env, DATABASE_SSL_CA_PATH: migrationCaPath },
+    { ...env, DATABASE_SSL_CA_PATH: env.DATABASE_MIGRATION_SSL_CA_PATH },
     'DATABASE_MIGRATION_URL',
     'DATABASE_SSL_CA_PATH',
   );

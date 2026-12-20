@@ -1,67 +1,147 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createTestAdminClient, parseLoopbackTestDatabaseUrl } from '../helpers/test-database.ts';
+import pg from 'pg';
+import {
+  parseLoopbackTestDatabaseUrl,
+  testDatabaseClientConfig,
+  type TestDatabaseConnection,
+} from '../helpers/test-database.ts';
 import { makeTestConfig } from '../helpers/test-app.ts';
 import { migrateDatabase, openAppDatabase } from '../../src/db/open-database.ts';
 import { upsertOidcUser } from '../../src/auth/users.ts';
 import { ManualClock } from '../../src/lib/time.ts';
 
 const tlsDatabaseUrl = process.env.TEST_TLS_DATABASE_URL?.trim();
+const wrongHostDatabaseUrl = process.env.TEST_TLS_WRONG_HOST_DATABASE_URL?.trim();
 const caPath = process.env.TEST_TLS_CA_PATH?.trim();
 const wrongCaPath = process.env.TEST_TLS_WRONG_CA_PATH?.trim();
-const missingEnv = !tlsDatabaseUrl || !caPath || !wrongCaPath;
-const skip = missingEnv
-  ? 'Set TEST_TLS_DATABASE_URL, TEST_TLS_CA_PATH, and TEST_TLS_WRONG_CA_PATH to run TLS verification tests'
+const skip = !tlsDatabaseUrl || !wrongHostDatabaseUrl || !caPath || !wrongCaPath
+  ? 'Set TEST_TLS_DATABASE_URL, TEST_TLS_WRONG_HOST_DATABASE_URL, TEST_TLS_CA_PATH, and TEST_TLS_WRONG_CA_PATH to run TLS verification tests'
   : false;
-if (tlsDatabaseUrl) parseLoopbackTestDatabaseUrl(tlsDatabaseUrl);
-const tlsConnection = tlsDatabaseUrl ? parseLoopbackTestDatabaseUrl(tlsDatabaseUrl) : null;
+const tlsConnection: TestDatabaseConnection | null = tlsDatabaseUrl ? parseLoopbackTestDatabaseUrl(tlsDatabaseUrl) : null;
+const wrongHostConnection: TestDatabaseConnection | null = wrongHostDatabaseUrl
+  ? parseLoopbackTestDatabaseUrl(wrongHostDatabaseUrl)
+  : null;
 
-test('PostgreSQL verify-full succeeds with the configured CA and matching hostname and rejects a wrong CA', { skip }, async () => {
-  if (!tlsDatabaseUrl || !caPath || !wrongCaPath || !tlsConnection) throw new Error('TLS test environment missing');
+function createTlsAdminClient(connection: TestDatabaseConnection, ca: string): pg.Client {
+  return new pg.Client({
+    ...testDatabaseClientConfig(connection),
+    ssl: { rejectUnauthorized: true, ca },
+  });
+}
+
+test('PostgreSQL verify-full succeeds over TLS with the configured CA and matching hostname and rejects wrong CA or hostname', { skip }, async () => {
+  if (!tlsDatabaseUrl || !wrongHostDatabaseUrl || !caPath || !wrongCaPath || !tlsConnection || !wrongHostConnection) {
+    throw new Error('TLS test environment missing');
+  }
+  const ca = readFileSync(caPath, 'utf8');
+  const wrongCa = readFileSync(wrongCaPath, 'utf8');
   const schema = `fg_tls_ca_${randomBytes(5).toString('hex')}`;
-  const admin = createTestAdminClient(tlsConnection);
+  const admin = createTlsAdminClient(tlsConnection, ca);
   await admin.connect();
   try {
+    const sslRow = await admin.query<{ ssl: boolean }>(
+      'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()',
+    );
+    assert.equal(sslRow.rows[0]?.ssl, true, 'admin setup connection must use TLS');
     await admin.query(`CREATE SCHEMA "${schema}"`);
+    let db: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
+    try {
+      const baseEnv = {
+        DATABASE_URL: tlsDatabaseUrl,
+        DATABASE_SSL_MODE: 'verify-full',
+      };
+      const verifiedConfig = makeTestConfig({ ...baseEnv, DATABASE_SSL_CA_PATH: caPath });
+      if (verifiedConfig.database.driver !== 'postgres') throw new Error('expected postgres');
+      assert.equal(verifiedConfig.database.connection.sslMode, 'verify-full');
+      await migrateDatabase(verifiedConfig.database, { schema });
+      db = await openAppDatabase(verifiedConfig.database, { schema });
+      const user = await upsertOidcUser(
+        db,
+        { issuer: 'https://accounts.google.com', subject: 'tls-sub', email: 'tls@example.test', name: 'TLS User', avatarUrl: null },
+        new ManualClock('2026-12-16T12:00:00Z'),
+      );
+      assert.ok(user.id);
+      await db.close();
+      db = undefined;
+
+      const wrongCaConfig = makeTestConfig({ ...baseEnv, DATABASE_SSL_CA_PATH: wrongCaPath });
+      if (wrongCaConfig.database.driver !== 'postgres') throw new Error('expected postgres');
+      await assert.rejects(
+        openAppDatabase(wrongCaConfig.database, { schema }),
+        /self-signed certificate|certificate|unable to verify/i,
+        'verify-full must reject a server certificate signed by a different CA',
+      );
+
+      const wrongHostSchema = `fg_tls_host_${randomBytes(5).toString('hex')}`;
+      const wrongHostConfig = makeTestConfig({
+        DATABASE_URL: wrongHostDatabaseUrl,
+        DATABASE_SSL_MODE: 'verify-full',
+        DATABASE_SSL_CA_PATH: caPath,
+      });
+      if (wrongHostConfig.database.driver !== 'postgres') throw new Error('expected postgres');
+      await assert.rejects(
+        migrateDatabase(wrongHostConfig.database, { schema: wrongHostSchema }),
+        /Hostname\/IP address does not match certificate's altnames|altnames|does not match/i,
+        'verify-full must reject a trusted certificate for the wrong hostname',
+      );
+      await assert.rejects(
+        openAppDatabase(wrongHostConfig.database, { schema: wrongHostSchema }),
+        /Hostname\/IP address does not match certificate's altnames|altnames|does not match/i,
+        'runtime verify-full must reject a trusted certificate for the wrong hostname',
+      );
+    } finally {
+      await db?.close();
+    }
   } finally {
+    await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
     await admin.end();
   }
-  let db: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
-  try {
-    const baseEnv = {
-      DATABASE_URL: tlsDatabaseUrl,
-      DATABASE_SSL_MODE: 'verify-full',
-    };
-    const verifiedConfig = makeTestConfig({ ...baseEnv, DATABASE_SSL_CA_PATH: caPath });
-    if (verifiedConfig.database.driver !== 'postgres') throw new Error('expected postgres');
-    assert.equal(verifiedConfig.database.connection.sslMode, 'verify-full');
-    await migrateDatabase(verifiedConfig.database, { schema });
-    db = await openAppDatabase(verifiedConfig.database, { schema });
-    const user = await upsertOidcUser(
-      db,
-      { issuer: 'https://accounts.google.com', subject: 'tls-sub', email: 'tls@example.test', name: 'TLS User', avatarUrl: null },
-      new ManualClock('2026-12-16T12:00:00Z'),
-    );
-    assert.ok(user.id);
-    await db.close();
-    db = undefined;
+});
 
-    const wrongCaConfig = makeTestConfig({ ...baseEnv, DATABASE_SSL_CA_PATH: wrongCaPath });
-    if (wrongCaConfig.database.driver !== 'postgres') throw new Error('expected postgres');
-    await assert.rejects(
-      openAppDatabase(wrongCaConfig.database, { schema }),
-      /self-signed certificate|certificate|unable to verify/i,
-      'verify-full must reject a server certificate signed by a different CA',
-    );
-  } finally {
-    await db?.close();
-    const cleanup = createTestAdminClient(tlsConnection);
-    await cleanup.connect();
-    try {
-      await cleanup.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    } finally {
-      await cleanup.end();
+test(
+  'PostgreSQL migration and runtime endpoints must resolve to the same cluster and database',
+  { skip: skip || (process.env.TEST_DATABASE_URL?.trim() ? false : 'TEST_DATABASE_URL is not set') },
+  async () => {
+  const mainUrl = process.env.TEST_DATABASE_URL?.trim();
+  if (!tlsDatabaseUrl || !caPath || !tlsConnection) throw new Error('TLS test environment missing');
+  if (!mainUrl) throw new Error('TEST_DATABASE_URL is required');
+  parseLoopbackTestDatabaseUrl(mainUrl);
+  const runtimeUrl = new URL(tlsDatabaseUrl);
+  runtimeUrl.searchParams.set('sslmode', 'verify-full');
+  const migrationUrl = new URL(mainUrl);
+  migrationUrl.searchParams.set('sslmode', 'disable');
+  const config = makeTestConfig({
+    DATABASE_URL: runtimeUrl.toString(),
+    DATABASE_MIGRATION_URL: migrationUrl.toString(),
+    DATABASE_SSL_CA_PATH: caPath,
+  });
+  if (config.database.driver !== 'postgres') throw new Error('expected postgres');
+  assert.equal(config.database.connection.sslMode, 'verify-full');
+  assert.equal(config.database.migrationConnection?.sslMode, 'disable');
+  const schema = `fg_identity_${randomBytes(5).toString('hex')}`;
+  await assert.rejects(
+    migrateDatabase(config.database, { schema }),
+    /same PostgreSQL cluster and database/,
+    'different clusters with the same database name must fail closed before migration',
+  );
+  const mainConnection = parseLoopbackTestDatabaseUrl(mainUrl);
+  const mainAdmin = new pg.Client(testDatabaseClientConfig(mainConnection));
+  await mainAdmin.connect();
+  const tlsAdmin = createTlsAdminClient(tlsConnection, readFileSync(caPath, 'utf8'));
+  await tlsAdmin.connect();
+  try {
+    for (const admin of [mainAdmin, tlsAdmin]) {
+      const result = await admin.query<{ n: number }>(
+        'SELECT COUNT(*)::int AS n FROM pg_namespace WHERE nspname = $1',
+        [schema],
+      );
+      assert.equal(result.rows[0]?.n, 0, 'mismatched clusters must not be mutated');
     }
+  } finally {
+    await mainAdmin.end();
+    await tlsAdmin.end();
   }
 });

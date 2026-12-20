@@ -433,15 +433,96 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
   });
   try {
     await migrateDatabase(directConfig(), { schema: contractSchema });
+    const config = directConfig();
+    const assertUnsupported = async (pattern: RegExp) => {
+      await assert.rejects(openAppDatabase(config, { schema: contractSchema }), pattern);
+    };
+
     await withAdmin(async (client) => {
       await client.query(`ALTER TABLE "${contractSchema}".users RENAME COLUMN name TO display_name`);
     });
-    await assert.rejects(openAppDatabase(directConfig(), { schema: contractSchema }), /does not match the supported schema.*users/);
+    await assertUnsupported(/does not match the supported schema.*users\.name \(missing\)/);
     await withAdmin(async (client) => {
       await client.query(`ALTER TABLE "${contractSchema}".users RENAME COLUMN display_name TO name`);
+      await client.query(`ALTER TABLE "${contractSchema}".users ALTER COLUMN email TYPE integer USING 0`);
+    });
+    await assertUnsupported(/users\.email \(expected type text, found integer\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".users ALTER COLUMN email TYPE text USING email::text`);
+      await client.query(`ALTER TABLE "${contractSchema}".users ALTER COLUMN email DROP NOT NULL`);
+    });
+    await assertUnsupported(/users\.email \(expected NOT NULL, found nullable\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".users ALTER COLUMN email SET NOT NULL`);
+      await client.query(`ALTER TABLE "${contractSchema}".provider_connections DROP CONSTRAINT provider_connections_status_check`);
+    });
+    await assertUnsupported(/unsupported or missing constraints: provider_connections \(check constraints/);
+    await withAdmin(async (client) => {
+      await client.query(
+        `ALTER TABLE "${contractSchema}".provider_connections ADD CONSTRAINT provider_connections_status_check CHECK (status IN ('active', 'revoked'))`,
+      );
+      await client.query(`ALTER TABLE "${contractSchema}".invitations DROP CONSTRAINT invitations_token_hash_key`);
+    });
+    await assertUnsupported(/missing unique constraint invitations\(token_hash\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".invitations ADD UNIQUE (token_hash)`);
+      await client.query(`ALTER TABLE "${contractSchema}".sessions DROP CONSTRAINT sessions_pkey`);
+    });
+    await assertUnsupported(/sessions \(primary key expected \(id\), found none\)/);
+    await withAdmin(async (client) => {
+      await client.query(`ALTER TABLE "${contractSchema}".sessions ADD PRIMARY KEY (id)`);
+      await client.query(`ALTER TABLE "${contractSchema}".requests DROP CONSTRAINT requests_group_id_fkey`);
+    });
+    await assertUnsupported(/missing foreign key requests\(group_id\)->groups\(id\):cascade/);
+    await withAdmin(async (client) => {
+      await client.query(
+        `ALTER TABLE "${contractSchema}".requests ADD CONSTRAINT requests_group_id_fkey FOREIGN KEY (group_id) REFERENCES "${contractSchema}".groups(id) ON DELETE CASCADE`,
+      );
       await client.query(`DROP INDEX "${contractSchema}".requests_one_pending`);
     });
-    await assert.rejects(openAppDatabase(directConfig(), { schema: contractSchema }), /missing expected indexes: requests_one_pending/);
+    await assertUnsupported(/missing index requests_one_pending/);
+    await withAdmin(async (client) => {
+      await client.query(
+        `CREATE INDEX requests_one_pending ON "${contractSchema}".requests (group_id, requester_id, recipient_id, provider, window_start) WHERE status = 'pending'`,
+      );
+    });
+    await assertUnsupported(/requests_one_pending \(expected unique=true, found false\)/);
+    await withAdmin(async (client) => {
+      await client.query(`DROP INDEX "${contractSchema}".requests_one_pending`);
+      await client.query(
+        `CREATE UNIQUE INDEX requests_one_pending ON "${contractSchema}".requests (group_id, requester_id, recipient_id, provider, created_at) WHERE status = 'pending'`,
+      );
+    });
+    await assertUnsupported(/requests_one_pending \(expected key columns \(group_id, requester_id, recipient_id, provider, window_start\)/);
+    await withAdmin(async (client) => {
+      await client.query(`DROP INDEX "${contractSchema}".requests_one_pending`);
+      await client.query(
+        `CREATE UNIQUE INDEX requests_one_pending ON "${contractSchema}".requests (group_id, requester_id, recipient_id, provider, window_start) WHERE status IN ('pending', 'approved')`,
+      );
+    });
+    await assertUnsupported(/requests_one_pending \(expected predicate \(status='pending'\), found/);
+    await withAdmin(async (client) => {
+      await client.query(`DROP INDEX "${contractSchema}".requests_one_pending`);
+      await client.query(
+        `CREATE UNIQUE INDEX requests_one_pending ON "${contractSchema}".requests (group_id, requester_id, recipient_id, provider, window_start) WHERE status = 'pending'`,
+      );
+      await client.query(`DROP INDEX "${contractSchema}".sessions_user_idx`);
+      await client.query(`CREATE INDEX sessions_user_idx ON "${contractSchema}".sessions (created_at)`);
+    });
+    await assertUnsupported(/sessions_user_idx \(expected key columns \(user_id\), found \(created_at\)\)/);
+    await withAdmin(async (client) => {
+      await client.query(`DROP INDEX "${contractSchema}".sessions_user_idx`);
+      await client.query(`CREATE INDEX sessions_user_idx ON "${contractSchema}".sessions (user_id)`);
+      await client.query(`DROP INDEX "${contractSchema}".requests_one_pending`);
+      await client.query(
+        `CREATE UNIQUE INDEX requests_one_pending ON "${contractSchema}".requests (group_id, requester_id, recipient_id, provider, window_start) WHERE status = 'pending'`,
+      );
+      await client.query(
+        `UPDATE pg_index SET indisvalid = false WHERE indexrelid = format('%I.%I', $1::text, 'requests_one_pending')::regclass`,
+        [contractSchema],
+      );
+    });
+    await assertUnsupported(/requests_one_pending \(index is not valid\/ready\/live\)/);
   } finally {
     await dropSchema(contractSchema);
   }
@@ -468,6 +549,7 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
 test('PostgreSQL serving process uses runtime credentials only, requires separate migration, and enforces schema and grant contracts', { skip }, async () => {
   const schema = uniqueName('fg_role_schema');
   const missingSequenceSchema = uniqueName('fg_missing_sequence_grants');
+  const missingTableSchema = uniqueName('fg_missing_table_grants');
   const role = uniqueName('fg_app_role');
   const password = 'fg_app_password_123';
   let databaseName = '';
@@ -479,7 +561,7 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
     databaseName = database;
     await client.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
     await client.query(`GRANT CONNECT ON DATABASE "${database}" TO "${role}"`);
-    for (const targetSchema of [schema, missingSequenceSchema]) {
+    for (const targetSchema of [schema, missingSequenceSchema, missingTableSchema]) {
       await client.query(`CREATE SCHEMA "${targetSchema}"`);
       await client.query(`GRANT USAGE ON SCHEMA "${targetSchema}" TO "${role}"`);
     }
@@ -488,9 +570,11 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
         `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${targetSchema}" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${role}"`,
       );
     }
-    await client.query(
-      `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${schema}" GRANT USAGE, SELECT ON SEQUENCES TO "${role}"`,
-    );
+    for (const targetSchema of [schema, missingTableSchema]) {
+      await client.query(
+        `ALTER DEFAULT PRIVILEGES FOR ROLE "${owner}" IN SCHEMA "${targetSchema}" GRANT USAGE, SELECT ON SEQUENCES TO "${role}"`,
+      );
+    }
   });
   let db: Awaited<ReturnType<typeof openAppDatabase>> | undefined;
   try {
@@ -572,10 +656,21 @@ test('PostgreSQL serving process uses runtime credentials only, requires separat
       /missing required grants.*users_seq_seq \(USAGE\)/,
       'runtime role without sequence grants must fail closed',
     );
+
+    await assert.rejects(
+      migrateDatabase(migrationDatabase, { schema: missingTableSchema }),
+      /missing required grants: schema_migrations \(SELECT\); users \(SELECT, INSERT, UPDATE, DELETE\)/,
+      'entirely missing default table grants must be reported as missing grants by db:migrate',
+    );
+    await assert.rejects(
+      openAppDatabase(migrationDatabase, { schema: missingTableSchema }),
+      /missing required grants: schema_migrations \(SELECT\); users \(SELECT, INSERT, UPDATE, DELETE\)/,
+      'entirely missing default table grants must be reported as missing grants, not schema mismatch',
+    );
   } finally {
     await db?.close();
     await withAdmin(async (client) => {
-      for (const targetSchema of [schema, missingSequenceSchema]) {
+      for (const targetSchema of [schema, missingSequenceSchema, missingTableSchema]) {
         await client.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`);
       }
       await client.query(`REVOKE ALL PRIVILEGES ON DATABASE "${databaseName}" FROM "${role}"`);
