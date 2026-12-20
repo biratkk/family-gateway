@@ -4,7 +4,7 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldError, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import {
   Select,
@@ -147,6 +147,8 @@ export function ProvidersPage() {
   const [provider, setProvider] = React.useState<ProviderId>('openrouter');
   const [apiKey, setApiKey] = React.useState('');
   const [label, setLabel] = React.useState('');
+  const [connectError, setConnectError] = React.useState<string | null>(null);
+  const connectKeyRef = React.useRef<HTMLInputElement>(null);
 
   const load = React.useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -174,9 +176,11 @@ export function ProvidersPage() {
     event.preventDefault();
     setActionError(null);
     setActionNote(null);
+    setConnectError(null);
     const key = apiKey.trim();
     if (!key) {
-      setActionError('Paste the provider API key to verify it. Nothing was saved.');
+      setConnectError('Paste the provider API key to verify it. Nothing was saved.');
+      connectKeyRef.current?.focus();
       return;
     }
     setBusy('connect');
@@ -193,7 +197,7 @@ export function ProvidersPage() {
       );
       await load();
     } catch (error) {
-      setActionError(errorMessage(error));
+      setConnectError(errorMessage(error));
     } finally {
       setBusy(null);
     }
@@ -241,7 +245,11 @@ export function ProvidersPage() {
   }
 
   if (loading) {
-    return <p className="loading-line">Loading provider capabilities…</p>;
+    return (
+      <p className="loading-line" role="status">
+        Loading provider capabilities…
+      </p>
+    );
   }
 
   if (loadError && providers.length === 0) {
@@ -397,6 +405,7 @@ export function ProvidersPage() {
           <Field>
             <FieldLabel htmlFor="connect-key">{selectedInfo?.credentialLabel ?? 'API key'}</FieldLabel>
             <Input
+              ref={connectKeyRef}
               id="connect-key"
               name="apiKey"
               type="password"
@@ -404,13 +413,18 @@ export function ProvidersPage() {
               spellCheck={false}
               placeholder={selectedInfo?.credentialPlaceholder ?? ''}
               value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
+              onChange={(event) => {
+                setApiKey(event.target.value);
+                if (connectError) setConnectError(null);
+              }}
               required
-              aria-describedby="connect-key-hint"
+              aria-invalid={connectError ? true : undefined}
+              aria-describedby={connectError ? 'connect-key-hint connect-key-error' : 'connect-key-hint'}
             />
             <FieldDescription id="connect-key-hint">
               Pasted keys are sent only to Family Gateway over this connection and never shown again after saving.
             </FieldDescription>
+            {connectError ? <FieldError id="connect-key-error">{connectError}</FieldError> : null}
           </Field>
           {selectedInfo ? (
             <p className="small muted">

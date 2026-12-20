@@ -4,7 +4,7 @@ import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
-import { Field, FieldDescription, FieldLabel } from '../components/ui/field.tsx';
+import { Field, FieldDescription, FieldError, FieldLabel } from '../components/ui/field.tsx';
 import { Input } from '../components/ui/input.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import {
@@ -200,7 +200,9 @@ export function DashboardPage() {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [actionNote, setActionNote] = React.useState<string | null>(null);
   const [groupName, setGroupName] = React.useState('');
+  const [groupError, setGroupError] = React.useState<string | null>(null);
   const [creatingGroup, setCreatingGroup] = React.useState(false);
+  const groupInputRef = React.useRef<HTMLInputElement>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [refreshingIds, setRefreshingIds] = React.useState<ReadonlySet<string>>(() => new Set());
   const loadSequence = React.useRef(0);
@@ -246,9 +248,11 @@ export function DashboardPage() {
     event.preventDefault();
     setActionError(null);
     setActionNote(null);
+    setGroupError(null);
     const name = groupName.trim();
     if (name.length < 2) {
-      setActionError('Give the group a name of at least 2 characters.');
+      setGroupError('Give the group a name of at least 2 characters.');
+      groupInputRef.current?.focus();
       return;
     }
     setCreatingGroup(true);
@@ -335,7 +339,11 @@ export function DashboardPage() {
   }
 
   if (loading) {
-    return <p className="loading-line">Opening your ledger…</p>;
+    return (
+      <p className="loading-line" role="status">
+        Opening your ledger…
+      </p>
+    );
   }
 
   if (!data) {
@@ -459,18 +467,24 @@ export function DashboardPage() {
             <Field>
               <FieldLabel htmlFor="group-name">New group name</FieldLabel>
               <Input
+                ref={groupInputRef}
                 id="group-name"
                 name="group"
                 value={groupName}
-                onChange={(event) => setGroupName(event.target.value)}
+                onChange={(event) => {
+                  setGroupName(event.target.value);
+                  if (groupError) setGroupError(null);
+                }}
                 maxLength={60}
                 placeholder="Lovelace House"
                 required
-                aria-describedby="group-name-hint"
+                aria-invalid={groupError ? true : undefined}
+                aria-describedby={groupError ? 'group-name-hint group-name-error' : 'group-name-hint'}
               />
               <FieldDescription id="group-name-hint">
                 2 to 60 characters. You become the owner.
               </FieldDescription>
+              {groupError ? <FieldError id="group-name-error">{groupError}</FieldError> : null}
             </Field>
             <div className="form-actions">
               <Button type="submit" disabled={creatingGroup} aria-busy={creatingGroup}>

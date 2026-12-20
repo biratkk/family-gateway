@@ -19,7 +19,7 @@ function ProtectedLayout() {
   if (loading) {
     return (
       <div className="container">
-        <p className="loading-line">Checking your session…</p>
+        <p className="loading-line" role="status">Checking your session…</p>
       </div>
     );
   }

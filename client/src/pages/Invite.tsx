@@ -78,7 +78,9 @@ export function InvitePage() {
   if (loading || sessionLoading) {
     return (
       <div className="container auth-wrap">
-        <p className="loading-line">Checking this invitation…</p>
+        <p className="loading-line" role="status">
+          Checking this invitation…
+        </p>
       </div>
     );
   }

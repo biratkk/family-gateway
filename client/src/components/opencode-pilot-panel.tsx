@@ -247,7 +247,11 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
               <Field>
                 <FieldLabel htmlFor="opencode-connection">Owned OpenRouter connection</FieldLabel>
                 <Select value={connectionId} onValueChange={setConnectionId}>
-                  <SelectTrigger id="opencode-connection" className="w-full">
+                  <SelectTrigger
+                    id="opencode-connection"
+                    className="w-full"
+                    aria-describedby="opencode-connection-hint"
+                  >
                     <SelectValue placeholder="Choose an OpenRouter connection" />
                   </SelectTrigger>
                   <SelectContent>
@@ -258,7 +262,9 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
                     ))}
                   </SelectContent>
                 </Select>
-                <FieldDescription>Only your own active OpenRouter connections are listed.</FieldDescription>
+                <FieldDescription id="opencode-connection-hint">
+                  Only your own active OpenRouter connections are listed.
+                </FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="opencode-credential-name">Credential name (optional)</FieldLabel>
