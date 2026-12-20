@@ -74,7 +74,7 @@ export function SignInPage() {
     );
   }
 
-  const backendUnavailable = Boolean(error) && !session;
+  const backendUnavailable = Boolean(error);
   const googleEnabled = Boolean(session?.auth.google);
   const devMode = Boolean(session?.auth.devMode);
 
