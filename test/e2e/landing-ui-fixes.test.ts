@@ -122,7 +122,17 @@ test('hero is centered and replaces the status mosaic with only small accessible
   }
   const heroMarkup = await page.locator('.hero').innerHTML();
   assert.equal(/google/i.test(heroMarkup), false, 'hero logos do not use Google-themed assets or hosts');
-  assert.equal((await page.locator('.hero').innerText()).includes('OpenRouter'), false, 'hero logo strip shows only Anthropic and OpenAI for now');
+  const heroText = await page.locator('.hero').innerText();
+  assert.equal((await page.locator('.hero-providers').innerText()).includes('OpenRouter'), false, 'hero logo strip shows only Anthropic and OpenAI for now');
+  assert.match(heroText, /private groups/i, 'hero lede highlights features that work today');
+  assert.match(heroText, /OpenRouter usage/i, 'hero lede highlights OpenRouter usage');
+  assert.equal(heroText.includes('Sharing is gated'), false, 'hero does not lead with sharing caveats');
+  assert.equal(heroText.includes('no verified provider-supported'), false, 'hero removes repeated negative notices');
+  const logoHiddenStates = await page.locator('.hero-providers img').evaluateAll((images) =>
+    images.map((image) => image.getAttribute('aria-hidden')),
+  );
+  assert.deepEqual(logoHiddenStates, [null, null], 'hero logos are accessible');
+  assert.equal(await page.getByRole('link', { name: 'See what works today' }).getAttribute('href'), '#what-works-today');
 
   const geometry = await page.evaluate(() => {
     const section = document.querySelector('.hero') as HTMLElement;
@@ -130,7 +140,6 @@ test('hero is centered and replaces the status mosaic with only small accessible
     const title = document.querySelector('.hero-title') as HTMLElement;
     const lede = document.querySelector('.hero-lede') as HTMLElement;
     const actions = document.querySelector('.hero-actions') as HTMLElement;
-    const foot = document.querySelector('.hero-foot') as HTMLElement;
     const providers = document.querySelector('.hero-providers') as HTMLElement;
     const sectionRect = section.getBoundingClientRect();
     const centerOf = (element: HTMLElement) => {
@@ -146,7 +155,6 @@ test('hero is centered and replaces the status mosaic with only small accessible
       titleCenter: centerOf(title),
       ledeCenter: centerOf(lede),
       actionsCenter: centerOf(actions),
-      footCenter: centerOf(foot),
       providersCenter: centerOf(providers),
       sectionVerticalCenter: sectionRect.top + sectionRect.height / 2,
       contentVerticalCenter: contentRect.top + contentRect.height / 2,
@@ -166,7 +174,6 @@ test('hero is centered and replaces the status mosaic with only small accessible
     ['title', geometry.titleCenter],
     ['lede', geometry.ledeCenter],
     ['actions', geometry.actionsCenter],
-    ['foot', geometry.footCenter],
     ['provider logos', geometry.providersCenter],
   ] as const) {
     assert.ok(Math.abs(geometry.sectionCenter - value) <= 2, `hero ${label} is horizontally centered`);
@@ -179,14 +186,23 @@ test('hero is centered and replaces the status mosaic with only small accessible
     `hero content is vertically centered evenly (${geometry.sectionVerticalCenter} vs ${geometry.contentVerticalCenter})`,
   );
 
-  const providerSection = page.locator('#provider-status');
-  assert.equal(await providerSection.locator('.landing-provider').count(), 3, 'provider ledger keeps Anthropic, OpenAI, and OpenRouter');
-  const openRouterCard = providerSection.locator('.landing-provider').filter({ has: page.getByRole('heading', { name: 'OpenRouter', exact: true }) });
-  const openRouterText = await openRouterCard.innerText();
-  assert.ok(openRouterText.includes('Sharing not verified'), 'OpenRouter is not falsely labelled unsupported');
-  assert.ok(openRouterText.includes('Usage tracking only'));
-  assert.equal(openRouterText.includes('Sharing not supported'), false);
-  assert.equal(await openRouterCard.locator('a', { hasText: 'Read OpenRouter docs' }).count(), 1, 'OpenRouter docs link remains');
+  assert.equal(await page.locator('#provider-status, .landing-provider').count(), 0, 'negative provider status cards are removed from marketing');
+  const bodyText = await page.locator('body').innerText();
+  for (const removedNotice of [
+    'Sharing is gated',
+    'Sharing is not switched on.',
+    'What each provider supports in Family Gateway',
+    'Sharing not supported',
+    'Sharing not verified',
+    'Usage tracking only',
+    'Usage tracking not available yet',
+    'Allowance requests and sharing',
+    'Coding tool connections',
+  ]) {
+    assert.equal(bodyText.includes(removedNotice), false, `marketing page removes repeated negative notice: ${removedNotice}`);
+  }
+  assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer retains the essential sharing disclosure');
+  assert.ok(bodyText.includes('Read Anthropic docs') && bodyText.includes('Read OpenAI docs') && bodyText.includes('Read OpenRouter docs'));
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -233,7 +249,7 @@ test('landing hero and every section center content vertically and remain growab
         };
       });
     });
-    assert.equal(report.length, 5, 'one hero and four sections are measured');
+    assert.equal(report.length, 4, 'one hero and three sections are measured');
     for (const section of report) {
       assert.equal(section.minHeight, section.viewportHeight, `${width}px ${section.id} keeps full-viewport min-height`);
       assert.ok(section.height >= section.viewportHeight - 1, `${width}px ${section.id} fills at least the viewport`);
@@ -377,7 +393,7 @@ test('request promise heading fits one line on desktop and wraps safely without 
   await context.close();
 });
 
-test('request flow is an accessible illustrative diagram with decorative arrows and honest warning', async () => {
+test('request flow is an accessible planned diagram with decorative arrows and a discreet label', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'flow-diagram');
@@ -394,10 +410,23 @@ test('request flow is an accessible illustrative diagram with decorative arrows 
 
   assert.equal(await section.locator('.stage-panel, .steps').count(), 0, 'bulky request panel screenshot is removed');
   assert.equal((await section.innerText()).includes('How a request would work'), false);
-  assert.equal(await section.locator('button, input, textarea, select, [role="button"]').count(), 0, 'illustrative flow offers no approval or request controls');
+  assert.equal(await section.locator('input, textarea, select, [role="button"], .flow-step button, .flow-step a').count(), 0, 'planned flow offers no approval or request controls');
   assert.equal((await section.innerText()).includes('Read-only'), false, 'old panel chrome is removed');
 
-  const diagram = section.getByRole('list', { name: 'Illustrative request flow' });
+  const label = section.locator('.flow-eyebrow');
+  assert.equal((await label.innerText()).trim(), 'Planned', 'flow is discreetly labelled Planned');
+  assert.equal(await label.locator('[data-slot="badge"]').count(), 1);
+  const lede = await section.locator('.doc-lede').innerText();
+  assert.ok(lede.includes('How sharing could work'), 'flow heading copy says how sharing could work');
+  assert.equal(/one request, one provider, one week/i.test(lede), true);
+  assert.equal(await section.getByRole('link', { name: 'Current availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
+  assert.equal(await section.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
+  const sectionText = await section.innerText();
+  assert.equal(sectionText.includes('Sharing is not switched on.'), false);
+  assert.equal(/\bsharing is (available|enabled)\b/i.test(sectionText), false, 'planned flow never claims sharing is available');
+  assert.equal(/sharing works today/i.test(sectionText), false, 'planned flow never claims sharing works today');
+
+  const diagram = section.getByRole('list', { name: 'Planned sharing request flow' });
   await diagram.waitFor({ state: 'visible' });
   assert.equal(await diagram.locator(':scope > li').count(), 4, 'flow diagram is a semantic ordered list of four steps');
   const stepTitles = await diagram.locator('.flow-step__title').allInnerTexts();
@@ -410,8 +439,11 @@ test('request flow is an accessible illustrative diagram with decorative arrows 
   const stepHeadings = await diagram.locator('li h3').count();
   assert.equal(stepHeadings, 4, 'each flow step has its own heading');
   const stepsText = await diagram.innerText();
-  assert.ok(stepsText.includes('no request recorded while sharing stays off'));
-  assert.ok(stepsText.includes('no request form') === false, 'warning copy sits outside the flow list');
+  assert.ok(stepsText.includes('before any request is recorded'));
+  assert.ok(stepsText.includes('When sharing is on'), 'conditional future language stays explicit');
+  assert.ok(stepsText.includes('Once a provider-supported sharing mechanism is verified'));
+  assert.ok(stepsText.includes('When calls are routed'));
+  assert.ok(stepsText.includes('no request form') === false, 'warning copy is not repeated in the flow list');
 
   const arrows = diagram.locator('.flow-step__arrow');
   assert.equal(await arrows.count(), 3, 'arrows appear only between the four steps');
@@ -428,17 +460,6 @@ test('request flow is an accessible illustrative diagram with decorative arrows 
     assert.equal(arrow.text, '', 'flow arrow has no accessible text');
   }
   assert.equal(await diagram.locator(':scope > li:last-child .flow-step__arrow').count(), 0, 'last step has no trailing arrow');
-
-  const status = section.locator('.flow-status');
-  const statusText = await status.innerText();
-  assert.ok(statusText.includes('Illustrative future flow'));
-  assert.ok(statusText.includes('Sharing is not switched on.'));
-  assert.ok(statusText.includes('illustrative future flow only'));
-  assert.ok(statusText.includes('no verified provider-supported member-sharing mechanism'));
-  assert.ok(statusText.includes('there is no request form and no balance changes'));
-  assert.equal(await status.locator('.alert').count(), 1, 'critical warning is a semantic alert');
-  assert.equal(await status.locator('.alert').getAttribute('role'), 'status');
-  assert.equal(/sharing is (available|enabled|on)/i.test(statusText.replace(/not switched on/gi, '')), false, 'warning never claims sharing is enabled');
 
   const desktopLayout = await diagram.locator('.flow-step').evaluateAll((steps) =>
     steps.map((step) => {
@@ -496,8 +517,8 @@ test('Read provider docs links are underlined by default and expose keyboard foc
   const errors = collectPageErrors(page, 'docs-links');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
-  const links = page.locator('#provider-status .landing-provider__docs a');
+  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
+  const links = page.locator('#what-works-today .provider-doc-links a');
   assert.equal(await links.count(), 3);
   const linkReport = await links.evaluateAll((elements) =>
     elements.map((element) => {
@@ -526,12 +547,17 @@ test('Read provider docs links are underlined by default and expose keyboard foc
     assert.ok(link.height >= 44, `${link.text} keeps a 44px target`);
   }
 
+  const availabilityLink = page.locator('#what-works-today .today-docs__availability a');
+  assert.equal(await availabilityLink.getAttribute('href'), '/docs');
+  assert.match(await availabilityLink.evaluate((element) => getComputedStyle(element).textDecorationLine), /underline/);
+  assert.equal(await page.locator('#what-works-today .provider-doc-links [aria-label*="opens in a new tab"]').count(), 3);
+
   const focusedLinks: Array<{ text: string; outlineStyle: string; outlineWidth: number; outlineColor: string; outlineOffset: number }> = [];
-  for (let attempt = 0; attempt < 60 && focusedLinks.length < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 80 && focusedLinks.length < 3; attempt += 1) {
     await page.keyboard.press('Tab');
     const active = await page.evaluate(() => {
       const element = document.activeElement as HTMLElement | null;
-      if (!element || !element.closest('#provider-status .landing-provider__docs')) return null;
+      if (!element || !element.closest('#what-works-today .provider-doc-links')) return null;
       const style = getComputedStyle(element);
       return {
         text: element.innerText.trim(),
@@ -559,7 +585,7 @@ test('Read provider docs links are underlined by default and expose keyboard foc
   await context.close();
 });
 
-test('What works today is a feature list that ticks only available features and drops the retired copy', async () => {
+test('What works today is a positive feature list that ticks only available features', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'today');
@@ -568,22 +594,21 @@ test('What works today is a feature list that ticks only available features and 
   const section = page.locator('#what-works-today');
   await section.waitFor({ state: 'visible' });
   assert.equal((await section.locator('h2').innerText()).trim(), 'What works today');
-  assert.equal(await section.locator('.doc-lede').count(), 0, 'retired today lede is removed');
+  const sectionLede = (await section.locator('.doc-lede').innerText()).trim();
+  assert.ok(sectionLede.includes('ready to use'), 'section leads with a positive message');
   const bodyText = await page.locator('body').innerText();
   assert.equal(bodyText.includes('What works today, plainly'), false);
   assert.equal(bodyText.includes(', plainly'), false);
   assert.equal(bodyText.includes('Here is what runs today, and what stays off until Family Gateway verifies member sharing.'), false);
   assert.equal(await section.locator('.today-grid, .today-card').count(), 0, 'old card grid is replaced by the feature list');
 
-  const list = section.getByRole('list', { name: 'Current capabilities' });
+  const list = section.getByRole('list', { name: 'Available features' });
   await list.waitFor({ state: 'visible' });
-  assert.equal(await list.locator(':scope > li').count(), 6);
+  assert.equal(await list.locator(':scope > li').count(), 4, 'only features that work today are listed');
   const features = await list.locator('.today-feature').evaluateAll((items) =>
     items.map((item) => ({
       title: (item.querySelector('h3') as HTMLElement).innerText.trim(),
       body: (item.querySelector('.today-feature__body') as HTMLElement).innerText.trim(),
-      badge: (item.querySelector('[data-slot="badge"]') as HTMLElement).innerText.trim(),
-      available: item.getAttribute('data-available'),
       checkIcons: item.querySelectorAll('.lucide-check').length,
       minusIcons: item.querySelectorAll('.lucide-minus').length,
       iconWrapperHidden: item.querySelector('.today-feature__icon')?.getAttribute('aria-hidden') ?? null,
@@ -592,43 +617,36 @@ test('What works today is a feature list that ticks only available features and 
   );
   assert.deepEqual(
     features.map((feature) => feature.title),
-    [
-      'Sign in with Google',
-      'Private groups and invitations',
-      'Provider connections',
-      'Usage tracking',
-      'Allowance requests and sharing',
-      'Coding tool connections',
-    ],
+    ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage'],
   );
-  const available = features.filter((feature) => feature.available === 'true');
-  const unavailable = features.filter((feature) => feature.available === 'false');
-  assert.equal(available.length, 2, 'only two features are marked available');
-  assert.equal(unavailable.length, 4, 'four features are not ticked');
-  assert.deepEqual(available.map((feature) => feature.title), ['Sign in with Google', 'Private groups and invitations']);
-  for (const feature of available) {
-    assert.equal(feature.badge, 'Available');
+  for (const feature of features) {
     assert.equal(feature.checkIcons, 1, `${feature.title} shows a check icon`);
     assert.equal(feature.minusIcons, 0);
     assert.equal(feature.iconWrapperHidden, 'true');
     assert.equal(feature.svgHidden, 'true');
+    assert.ok(feature.body.length > 0);
   }
-  for (const feature of unavailable) {
-    assert.equal(feature.checkIcons, 0, `${feature.title} must not be ticked`);
-    assert.equal(feature.minusIcons, 1, `${feature.title} shows a neutral minus instead`);
-    assert.notEqual(feature.badge, 'Available');
-    assert.equal(feature.iconWrapperHidden, 'true');
-    assert.equal(feature.svgHidden, 'true');
+  const featuresText = features.map((feature) => `${feature.title} ${feature.body}`).join(' ');
+  assert.match(featuresText, /Create a private group, invite by email, revoke unused links, and remove members at once\./);
+  assert.match(featuresText, /Groups are visible only to their current members, and invitation details stay with the owner\./);
+  assert.match(featuresText, /Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose\./);
+  assert.match(featuresText, /Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero\./);
+  const featuresSectionText = await section.innerText();
+  for (const unavailable of [
+    'Allowance requests and sharing',
+    'Coding tool connections',
+    'Partial',
+    'OpenRouter only',
+    'Gated',
+    'Opt-in pilot',
+    'blocked while sharing stays gated',
+    'unavailable on PostgreSQL',
+  ]) {
+    assert.equal(featuresSectionText.includes(unavailable), false, `unavailable feature/caveat is not shown: ${unavailable}`);
   }
-  assert.deepEqual(
-    unavailable.map((feature) => feature.badge),
-    ['Partial', 'OpenRouter only', 'Gated', 'Opt-in pilot'],
-  );
-  const unavailableText = unavailable.map((feature) => `${feature.title} ${feature.body}`).join(' ');
-  assert.match(unavailableText, /blocked while sharing stays gated/);
-  assert.match(unavailableText, /unavailable on PostgreSQL/);
-  assert.match(unavailableText, /missing spend stays unknown instead of becoming zero/);
-  assert.ok(features.every((feature) => feature.body.length > 0));
+  assert.equal(await section.locator('.lucide-check').count(), 4, 'no check is placed on an unavailable feature');
+  assert.equal(await section.locator('.today-docs__availability a').getAttribute('href'), '/docs');
+  assert.equal(await section.locator('.provider-doc-links a').count(), 3);
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -676,8 +694,10 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
   const bodyText = await page.locator('body').innerText();
   assert.equal(bodyText.includes('Start where the ground is solid.'), false);
   assert.equal(bodyText.includes('Compare providers'), false);
-  assert.ok(bodyText.includes('Sharing is not switched on.'), 'flow keeps the critical sharing warning');
-  assert.ok(bodyText.includes('Sharing is gated'), 'hero keeps the sharing gate disclosure');
+  assert.equal(bodyText.includes('Sharing is gated'), false, 'hero removes the repeated sharing gate notice');
+  assert.equal(bodyText.includes('Sharing is not switched on.'), false, 'flow removes the repeated warning alert');
+  assert.ok(bodyText.includes('Planned'), 'flow keeps a discreet Planned label');
+  assert.ok(bodyText.includes('How sharing could work'), 'flow copy makes its planned status clear');
   assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer keeps the sharing disclosure');
 
   const footer = page.locator('.site-footer');
@@ -771,6 +791,8 @@ test('dark theme switches provider logos to official dark variants and keeps eve
       flowTitleOneLine: flowTitleRect.height <= parseFloat(flowTitleStyle.lineHeight) * 1.25,
       footerText: (document.querySelector('.site-footer') as HTMLElement).innerText,
       closingPanel: document.querySelectorAll('.landing-closing').length,
+      providerCards: document.querySelectorAll('.landing-provider').length,
+      plannedLabel: (document.querySelector('.flow-eyebrow') as HTMLElement).innerText.trim(),
     };
   });
   assert.equal(darkState.theme, 'dark');
@@ -779,11 +801,13 @@ test('dark theme switches provider logos to official dark variants and keeps eve
   assert.ok(darkState.providerWidth <= 32);
   assert.deepEqual(darkState.cardRadii, ['4px', '4px', '4px']);
   assert.equal(new Set(darkState.cardBackgrounds).size, 1, 'landing cards share one dark surface token');
-  assert.equal(darkState.todayChecks, 2, 'only two available features are ticked in dark theme');
+  assert.equal(darkState.todayChecks, 4, 'each available feature is ticked in dark theme');
   assert.equal(darkState.ruleIcons, 3);
   assert.equal(darkState.arrows, 3);
   assert.equal(darkState.flowTitleOneLine, true);
   assert.equal(darkState.closingPanel, 0);
+  assert.equal(darkState.providerCards, 0, 'negative provider status cards stay removed in dark theme');
+  assert.equal(darkState.plannedLabel, 'Planned');
   assert.equal(darkState.footerText.includes('Sign-in: Google OpenID Connect'), false);
 
   await assertNoOverflow(page, 1280, 900, 'dark landing desktop');
@@ -813,9 +837,10 @@ test('landing links and the signed-in provider, tools, and docs pages still work
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.locator('#provider-status').waitFor({ state: 'visible' });
+  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.waitForFunction(() => window.location.hash === '#what-works-today');
+  await page.locator('#what-works-today').waitFor({ state: 'visible' });
+  await page.locator('#what-works-today').getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Sign in to start a group' }).click();
