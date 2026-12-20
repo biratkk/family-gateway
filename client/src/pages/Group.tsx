@@ -294,16 +294,15 @@ export function GroupPage() {
           Requests
         </h2>
         <p className="section-lede">
-          Family Gateway has no verified provider-supported member-sharing mechanism, so sharing is off for every
-          provider. This read-only view shows why each provider cannot be used for an allowance request and where a real
-          next step exists. Approval, reservation, and balance changes stay off.
+          Read-only provider readiness: Family Gateway has no verified provider-supported member-sharing mechanism, so
+          sharing is off for every provider and nothing on this page sends a request or changes a balance.
         </p>
 
         {otherMembers.length === 0 ? (
           <p className="section-lede mt-4">
             {isOwner
-              ? 'Invite another member below to make this a shared group. Sharing stays off in Family Gateway for every provider.'
-              : 'This group has no other members yet. Ask the owner to invite someone. Sharing stays off in Family Gateway for every provider.'}
+              ? 'Invite another member below to make this a shared group; sharing stays off in Family Gateway for every provider.'
+              : 'This group has no other members yet; ask the owner to invite someone, and sharing stays off in Family Gateway for every provider.'}
           </p>
         ) : null}
 

@@ -428,7 +428,7 @@ test('landing provider badges sit below titles, card-group frames are quiet, and
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-ux');
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'What each provider allows today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What each provider supports in Family Gateway' }).waitFor({ state: 'visible' });
 
   await assertHeroOutlineAction(page);
   await assertCircularStatusDots(page, 'landing desktop');
