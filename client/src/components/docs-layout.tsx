@@ -14,6 +14,11 @@ function DocsSearch({ onNavigate }: { onNavigate?: () => void }) {
   const [query, setQuery] = React.useState('');
   const results = React.useMemo(() => searchDocs(query), [query]);
   const trimmed = query.trim();
+  const statusText = trimmed
+    ? results.length === 0
+      ? `No page matches “${trimmed}”.`
+      : `${results.length} ${results.length === 1 ? 'page matches' : 'pages match'} “${trimmed}”.`
+    : '';
 
   return (
     <div className="docs-search" role="search">
@@ -39,32 +44,33 @@ function DocsSearch({ onNavigate }: { onNavigate?: () => void }) {
           }}
         />
       </div>
-      {trimmed ? (
+      <p
+        className={trimmed ? 'docs-search__meta' : 'docs-search__meta sr-only'}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {statusText}
+      </p>
+      {trimmed && results.length > 0 ? (
         <div className="docs-search__results">
-          <p className="docs-search__meta" aria-live="polite">
-            {results.length === 0
-              ? `No page matches “${trimmed}”.`
-              : `${results.length} ${results.length === 1 ? 'page matches' : 'pages match'} “${trimmed}”.`}
-          </p>
-          {results.length > 0 ? (
-            <ul className="docs-search__list" aria-label="Matching documentation pages">
-              {results.map((page) => (
-                <li key={page.path}>
-                  <Link
-                    className="docs-search__result"
-                    to={page.path}
-                    onClick={() => {
-                      setQuery('');
-                      onNavigate?.();
-                    }}
-                  >
-                    <span className="docs-search__result-title">{page.title}</span>
-                    <span className="docs-search__result-summary">{page.summary}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <ul className="docs-search__list" aria-label="Matching documentation pages">
+            {results.map((page) => (
+              <li key={page.path}>
+                <Link
+                  className="docs-search__result"
+                  to={page.path}
+                  onClick={() => {
+                    setQuery('');
+                    onNavigate?.();
+                  }}
+                >
+                  <span className="docs-search__result-title">{page.title}</span>
+                  <span className="docs-search__result-summary">{page.summary}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
     </div>
@@ -104,11 +110,29 @@ function DocsPager() {
 export function DocsLayout() {
   const location = useLocation();
   const [navOpen, setNavOpen] = React.useState(false);
+  const toggleRef = React.useRef<HTMLButtonElement | null>(null);
+  const previousPathname = React.useRef(location.pathname);
   const page = getDocPage(location.pathname);
 
   React.useEffect(() => {
+    if (previousPathname.current === location.pathname) return;
+    previousPathname.current = location.pathname;
     setNavOpen(false);
-  }, [location.pathname]);
+    if (location.hash) return;
+    document.getElementById('main')?.focus({ preventScroll: true });
+  }, [location.pathname, location.hash]);
+
+  React.useEffect(() => {
+    if (!navOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setNavOpen(false);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [navOpen]);
 
   React.useEffect(() => {
     const nextTitle = !page
@@ -128,6 +152,7 @@ export function DocsLayout() {
         <div className="docs-mobile-bar">
           <p className="docs-mobile-title">Documentation</p>
           <button
+            ref={toggleRef}
             type="button"
             className="docs-menu-toggle"
             aria-expanded={navOpen}

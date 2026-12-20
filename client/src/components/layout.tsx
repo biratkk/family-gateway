@@ -109,13 +109,13 @@ export function SiteHeader() {
       {menuOpen ? (
         <div className="nav-sheet" id="site-menu">
           <nav className="container nav-sheet__inner" aria-label="Main menu">
-            <Link className="nav-link" to="/#how-it-works">
+            <Link className="nav-link" to="/#how-it-works" onClick={() => setMenuOpen(false)}>
               How it works
             </Link>
-            <Link className="nav-link" to="/#provider-status">
+            <Link className="nav-link" to="/#provider-status" onClick={() => setMenuOpen(false)}>
               Provider status
             </Link>
-            <NavLink className="nav-link" to="/docs">
+            <NavLink className="nav-link" to="/docs" onClick={() => setMenuOpen(false)}>
               Docs
             </NavLink>
           </nav>
@@ -132,7 +132,7 @@ export function SiteLayout() {
         Skip to content
       </a>
       <SiteHeader />
-      <main id="main" className="page">
+      <main id="main" className="page" tabIndex={-1}>
         <Outlet />
       </main>
       <SiteFooter />

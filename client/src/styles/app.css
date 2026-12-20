@@ -173,6 +173,10 @@
     padding-bottom: var(--space-16);
   }
 
+  .page:focus {
+    outline: none;
+  }
+
   .app-main {
     padding-top: var(--space-2);
   }
