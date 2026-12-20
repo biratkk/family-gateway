@@ -10,7 +10,7 @@ import { Label } from '../components/ui/label.tsx';
 import { apiRequest, errorMessage } from '../lib/api.ts';
 import { formatDate, formatDateTime, formatUsd } from '../lib/format.ts';
 import { buildSharingReadiness } from '../lib/sharing-readiness.ts';
-import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS } from '../lib/ui.ts';
+import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS, WARN_BADGE_CLASS, sharingCapabilityBadge } from '../lib/ui.ts';
 import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type {
   ActivityRecord,
@@ -333,7 +333,7 @@ export function GroupPage() {
                   <h3 className="ledger-row__title" id={`readiness-${provider.id}-title`}>
                     {provider.name}
                   </h3>
-                  <Badge variant="outline" className={WARN_BADGE_CLASS}>
+                  <Badge {...sharingCapabilityBadge(provider)}>
                     {provider.sharing.summary}
                   </Badge>
                   <Badge variant={provider.tracking.capability === 'supported' ? 'default' : 'secondary'}>

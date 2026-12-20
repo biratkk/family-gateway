@@ -123,7 +123,7 @@ function lastVerifiedContext(connections: ConnectionView[]): string {
 function usageWindowBadges(
   activeConnections: ConnectionView[],
   now = new Date(),
-): { daily: string; weekly: string } {
+): { daily: string; weekly: string; dailyExpired: boolean; weeklyExpired: boolean } {
   const tracking = activeConnections.filter((connection) => connection.tracking.capability === 'supported');
   const reported = tracking.filter((connection) => connection.usage.providerLimitKnown);
   const daily = reported.filter((connection) => connection.usage.resetCadence === 'daily');
@@ -132,10 +132,12 @@ function usageWindowBadges(
   );
 
   let dailyLabel = 'Not available';
+  let dailyExpired = false;
   if (daily.length > 0) {
     if (daily.some((connection) => !connection.usage.resetsAt)) {
       dailyLabel = 'Reset time unknown';
     } else if (daily.some((connection) => isPastTimestamp(connection.usage.resetsAt, now))) {
+      dailyExpired = true;
       dailyLabel = `Estimate expired · refresh to update · ${lastVerifiedContext(daily)}`;
     } else {
       const resetTimes = new Set(daily.map((connection) => connection.usage.resetsAt));
@@ -152,6 +154,7 @@ function usageWindowBadges(
   }
 
   let weeklyLabel = 'Not available';
+  let weeklyExpired = false;
   if (weekly.length > 0) {
     const limits = new Set(weekly.map((connection) => connection.usage.limitUnits));
     let limitLabel: string;
@@ -165,6 +168,7 @@ function usageWindowBadges(
       weeklyLabel = 'Unknown';
     } else {
       const expired = weekly.some((connection) => isPastTimestamp(connection.usage.resetsAt, now));
+      weeklyExpired = expired;
       const freshness = `${expired ? 'estimate expired · refresh to update · ' : ''}${lastVerifiedContext(weekly)}`;
       weeklyLabel = `${limitLabel} · ${freshness}`;
     }
@@ -172,7 +176,7 @@ function usageWindowBadges(
     weeklyLabel = 'Unknown';
   }
 
-  return { daily: dailyLabel, weekly: weeklyLabel };
+  return { daily: dailyLabel, weekly: weeklyLabel, dailyExpired, weeklyExpired };
 }
 
 function AllowanceOverview({ activeConnections }: { activeConnections: ConnectionView[] }) {
@@ -465,8 +469,12 @@ export function DashboardPage() {
         <h1 className="page-title">Your ledger</h1>
         <p className="page-lede">Your groups, provider connections, requests, and notifications in one place.</p>
         <div className="dashboard-windows" role="group" aria-label="Usage windows">
-          <Badge variant="outline">Daily usage window: {windowStatus.daily}</Badge>
-          <Badge variant="outline">Weekly window limit: {windowStatus.weekly}</Badge>
+          <Badge variant="outline" className={windowStatus.dailyExpired ? WARN_BADGE_CLASS : undefined}>
+            Daily usage window: {windowStatus.daily}
+          </Badge>
+          <Badge variant="outline" className={windowStatus.weeklyExpired ? WARN_BADGE_CLASS : undefined}>
+            Weekly window limit: {windowStatus.weekly}
+          </Badge>
         </div>
       </header>
 
@@ -738,7 +746,7 @@ export function DashboardPage() {
                     <h3 className="ledger-row__title" id={`dashboard-connection-${connection.id}`}>
                       {connection.providerName} · {connection.label}
                     </h3>
-                    <Badge {...capabilityBadge(connection.capabilityLabel)}>{connection.capabilityLabel}</Badge>
+                    <Badge {...capabilityBadge(connection)}>{connection.capabilityLabel}</Badge>
                   </div>
                   <p className="ledger-row__meta">
                     Key {connection.credentialHint} · Sharing{' '}

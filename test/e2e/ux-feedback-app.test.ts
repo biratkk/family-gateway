@@ -407,6 +407,22 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   await devSignIn(page, { email: 'windows.owner@example.test', name: 'Window Owner' });
 
   const badgeText = async () => (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
+  const windowBadgeClasses = async () =>
+    page.locator('.dashboard-windows [data-slot="badge"]').evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        text: (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        className: node.className,
+      })),
+    );
+  const assertExpiredWarning = async (prefix: string, warning: boolean) => {
+    const badge = (await windowBadgeClasses()).find((item) => item.text.startsWith(prefix));
+    assert.ok(badge, `missing ${prefix} badge`);
+    if (warning) {
+      assert.match(badge.className, /\bbadge--warn\b/, `${prefix} expired estimate uses the semantic warning badge`);
+    } else {
+      assert.doesNotMatch(badge.className, /\bbadge--warn\b/, `${prefix} fresh or refreshed window does not carry the warning badge`);
+    }
+  };
   const readProviderData = async () =>
     (await page.evaluate(async () => (await fetch('/api/providers')).json())) as {
       connections: Array<{
@@ -444,6 +460,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   assert.ok(dailyBadgeText.includes('Weekly window limit: Unknown'), 'a daily-only key does not imply a weekly limit');
   assert.equal(dailyBadgeText.includes('$10.00'), false, 'daily key amount is not shown as a weekly window limit');
   assert.equal((await page.locator('.overview-panel').innerText()).includes('Window resets'), false);
+  await assertExpiredWarning('Daily usage window:', false);
 
   await connectOpenRouter(page, 'Weekly window key', weeklyKey);
   await page.goto(`${server.baseUrl}/app`);
@@ -491,6 +508,8 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     staleDailyText.includes(`Weekly window limit: $20.00 provider-reported · last verified ${expectedWeeklyVerified}`),
     'weekly badge keeps its fresh context while daily is stale',
   );
+  await assertExpiredWarning('Daily usage window:', true);
+  await assertExpiredWarning('Weekly window limit:', false);
   for (const width of [320, 375, 414, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
@@ -520,6 +539,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   );
   assert.equal(refreshedDailyText.includes('Estimate expired'), false, 'refresh clears the expired estimate label');
   assert.equal(refreshedDailyText.includes('Jan 1, 2020'), false, 'refresh clears the stale last verified date');
+  await assertExpiredWarning('Daily usage window:', false);
 
   withDatabase((db) => {
     db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
@@ -538,6 +558,8 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     `stale weekly snapshot shows expiry, refresh action, and last verified context: ${staleWeeklyText}`,
   );
   assert.ok(staleWeeklyText.includes('Daily usage window: Estimated reset'), 'daily badge stays fresh while weekly is stale');
+  await assertExpiredWarning('Weekly window limit:', true);
+  await assertExpiredWarning('Daily usage window:', false);
   for (const width of [320, 375, 414, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
@@ -567,6 +589,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   );
   assert.equal(refreshedWeeklyText.includes('estimate expired'), false);
   assert.equal(refreshedWeeklyText.includes('Jan 1, 2020'), false);
+  await assertExpiredWarning('Weekly window limit:', false);
 
   for (const width of [320, 375, 414, 768, 1280]) {
     await assertNoOverflow(page, width, 'dashboard usage windows');
@@ -608,6 +631,13 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
   const errors = collectPageErrors(page, 'dashboard-windows-multi');
   await devSignIn(page, { email: 'windows.multi@example.test', name: 'Multi Window Owner' });
 
+  const windowBadgeClasses = async () =>
+    page.locator('.dashboard-windows [data-slot="badge"]').evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        text: (node.textContent ?? '').replace(/\s+/g, ' ').trim(),
+        className: node.className,
+      })),
+    );
   const responses: Record<string, unknown> = {
     'multi-daily-key-a': { label: 'Multi daily A', limit: 10, limit_remaining: 4, usage: 6, limit_reset: 'daily' },
     'multi-daily-key-b': { label: 'Multi daily B', limit: 12, limit_remaining: 5, usage: 7, limit_reset: 'daily' },
@@ -676,6 +706,11 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
     ),
     `stale multiple weekly connections show expiry and varying freshness: ${staleMultiText}`,
   );
+  for (const prefix of ['Daily usage window:', 'Weekly window limit:']) {
+    const badge = (await windowBadgeClasses()).find((item) => item.text.startsWith(prefix));
+    assert.ok(badge, `missing ${prefix} badge`);
+    assert.match(badge.className, /\bbadge--warn\b/, `stale multiple ${prefix} badge uses the warning style`);
+  }
   for (const width of [320, 375, 414, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);

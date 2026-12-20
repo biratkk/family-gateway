@@ -22,7 +22,7 @@ import {
   type RefreshedConnection,
 } from '../lib/connections.ts';
 import { formatDateTime, formatResetTime, formatUsd } from '../lib/format.ts';
-import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge } from '../lib/ui.ts';
+import { ACCENT_ALERT_CLASS, WARN_BADGE_CLASS, capabilityBadge, sharingCapabilityBadge } from '../lib/ui.ts';
 import { useDocumentTitle } from '../lib/use-document-title.ts';
 import type { ConnectionView, ProviderId, ProviderInfo } from '../lib/types.ts';
 
@@ -337,7 +337,7 @@ export function ProvidersPage() {
             <article className="provider-entry" key={info.id}>
               <div className="provider-entry__head">
                 <h3 className="provider-entry__name">{info.name}</h3>
-                <Badge variant="outline" className={WARN_BADGE_CLASS}>
+                <Badge {...sharingCapabilityBadge(info)}>
                   {info.sharing.summary}
                 </Badge>
                 <Badge variant={info.tracking.capability === 'supported' ? 'default' : 'secondary'}>
@@ -497,7 +497,7 @@ export function ProvidersPage() {
                     <h3 className="ledger-row__title" id={`connection-${connection.id}`}>
                       {connection.providerName} · {connection.label}
                     </h3>
-                    <Badge {...capabilityBadge(connection.capabilityLabel)}>{connection.capabilityLabel}</Badge>
+                    <Badge {...capabilityBadge(connection)}>{connection.capabilityLabel}</Badge>
                     {!active ? <Badge variant="secondary">Disconnected</Badge> : null}
                   </div>
                   <p className="ledger-row__meta">
