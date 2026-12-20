@@ -80,27 +80,9 @@
   font-weight: 500;
 }
 
-.landing-page .hero-foot {
-  max-width: 640px;
-  margin: var(--space-5) auto 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: var(--space-2) 10px;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--color-ink-3);
-  text-align: center;
-}
-
-.landing-page .hero-foot span {
-  text-wrap: pretty;
-}
-
 .landing-page .hero-providers {
   list-style: none;
-  margin: var(--space-6) 0 0;
+  margin: var(--space-8) 0 0;
   padding: 0;
   display: flex;
   justify-content: center;
@@ -205,18 +187,12 @@
   min-width: 0;
 }
 
-/* Request flow: an illustrative, read-only diagram. */
+/* Planned request flow: an illustrative diagram for sharing that is not available yet. */
 
-.landing-page .flow-status {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-  max-width: 760px;
-  margin: 0 auto var(--space-8);
-}
-
-.landing-page .flow-status .alert {
-  text-align: left;
+.landing-page .flow-eyebrow {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 var(--space-3);
 }
 
 .landing-page .flow-diagram {
@@ -291,94 +267,17 @@
   }
 }
 
-/* Provider ledger cards. */
-
-.landing-page .landing-provider-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-}
-
-@media (min-width: 900px) {
-  .landing-page .landing-provider-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.landing-page .landing-provider {
+.landing-page .flow-docs,
+.landing-page .today-docs__availability {
+  margin: var(--space-6) 0 0;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-5);
-  background: var(--color-card);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-xl);
+  justify-content: center;
+  text-align: center;
 }
 
-@media (min-width: 900px) and (max-width: 1024px) {
-  .landing-page .landing-provider-grid {
-    gap: var(--space-2);
-  }
-
-  .landing-page .landing-provider {
-    padding: var(--space-3);
-  }
-}
-
-.landing-page .landing-provider__head {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.landing-page .landing-provider__name {
-  font-family: var(--font-display);
-  font-size: 1.1875rem;
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 1.25;
-}
-
-.landing-page .landing-provider__badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.landing-page .landing-provider__badges [data-slot='badge'] {
-  max-width: 100%;
-  height: auto;
-  min-height: 20px;
-  padding-inline: 5px;
-  padding-block: 2px;
-  gap: 4px;
-  font-size: 0.6875rem;
-  line-height: 1.25;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.landing-page .landing-provider__badges [data-slot='badge']::before {
-  width: 5px;
-  height: 5px;
-}
-
-.landing-page .landing-provider p {
-  font-size: var(--text-sm);
-  line-height: 1.62;
-  color: var(--color-ink-2);
-  overflow-wrap: anywhere;
-}
-
-.landing-page .landing-provider__docs {
-  margin-top: auto;
-  padding-top: var(--space-1);
-}
-
-.landing-page .landing-provider__docs a {
+.landing-page .flow-docs a,
+.landing-page .today-docs__availability a,
+.landing-page .provider-doc-links a {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
@@ -387,11 +286,7 @@
   text-underline-offset: 4px;
 }
 
-.landing-page .landing-provider__docs a:hover {
-  text-decoration: underline;
-}
-
-/* What works today: a feature list with check marks only for available features. */
+/* What works today: available features only, each with a check mark. */
 
 .landing-page .today-features {
   list-style: none;
@@ -432,25 +327,13 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  color: var(--color-ink-3);
-}
-
-.landing-page .today-feature__icon--available {
   color: var(--color-accent-strong);
 }
 
 .landing-page .today-feature__content {
   display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.landing-page .today-feature__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .landing-page .today-feature__title {
@@ -466,6 +349,29 @@
   line-height: 1.62;
   color: var(--color-ink-2);
   overflow-wrap: anywhere;
+}
+
+.landing-page .today-docs {
+  margin-top: var(--space-6);
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+}
+
+.landing-page .provider-doc-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 var(--space-5);
+  font-size: var(--text-sm);
+}
+
+.landing-page .provider-doc-links a {
+  color: var(--color-accent-strong);
 }
 
 /* House rules. */
