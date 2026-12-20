@@ -109,9 +109,25 @@ test('Railway config separates migrations, pins one process, and checks backend 
   assert.ok(config.deploy.drainingSeconds >= 30);
 
   const packageJson = readJson<{ scripts: Record<string, string> }>('package.json');
-  assert.equal(packageJson.scripts['build:server'], 'tsc --noEmit');
+  assert.equal(packageJson.scripts['build:server'], 'tsc --noEmit -p tsconfig.server.json');
+  assert.equal(
+    packageJson.scripts.build,
+    'tsc --noEmit && tsc --noEmit -p client/tsconfig.json && vite build --config client/vite.config.ts',
+  );
   assert.equal(packageJson.scripts.start, 'node --experimental-strip-types src/server.ts');
   assert.equal(packageJson.scripts['db:migrate'], 'node --experimental-strip-types src/scripts/migrate.ts');
+  assert.ok(config.build.watchPatterns.includes('tsconfig.server.json'));
+
+  const serverTsconfig = readJson<{
+    extends: string;
+    include: string[];
+    exclude: string[];
+  }>('tsconfig.server.json');
+  assert.equal(serverTsconfig.extends, './tsconfig.json');
+  assert.deepEqual(serverTsconfig.include, ['src/**/*.ts']);
+  for (const excluded of ['client', 'scripts', 'test', 'api']) {
+    assert.ok(serverTsconfig.exclude.includes(excluded), `server tsconfig must exclude ${excluded}`);
+  }
 });
 
 test('deployment ignore files exclude local secrets and keys while env example stays placeholder-only', () => {
@@ -121,6 +137,12 @@ test('deployment ignore files exclude local secrets and keys while env example s
       assert.ok(lines.includes(required), `${filename} must exclude ${required}`);
     }
     assert.ok(!lines.some((line) => line.startsWith('!.env')), `${filename} must not re-include env files`);
+  }
+  const railwayIgnoreLines = readFileSync(join(ROOT, '.railwayignore'), 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+  for (const excluded of ['client/', 'api/', 'docs/', 'test/', 'scripts/']) {
+    assert.ok(railwayIgnoreLines.includes(excluded), `.railwayignore must exclude ${excluded}`);
   }
   const gitignoreLines = readFileSync(join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/).map((line) => line.trim());
   for (const required of ['.env', '.env.*', '!.env.example', '*.pem', '*.key', '*.crt']) {
