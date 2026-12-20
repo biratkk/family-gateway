@@ -1,0 +1,295 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
+import {
+  startMockOpenCodeUpstream,
+  type MockOpenCodeUpstream,
+  type PilotReply,
+} from '../helpers/mock-opencode-upstream.ts';
+
+const MODEL_SLUG = 'test-vendor/pilot-model';
+const OPENROUTER_KEY = 'sk-or-v1-opencode-e2e-secret-123456';
+const OPENCODE_BIN = process.env.OPENCODE_BIN ?? 'opencode';
+const hasOpenCode =
+  spawnSync(OPENCODE_BIN, ['--version'], { stdio: 'ignore', timeout: 5_000 }).status === 0;
+
+function streamReply(content: string): PilotReply {
+  return {
+    status: 200,
+    chunks: [
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-e2e',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: MODEL_SLUG,
+        choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-e2e',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: MODEL_SLUG,
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-e2e',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: MODEL_SLUG,
+        choices: [],
+        usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+      })}\n\n`,
+      'data: [DONE]\n\n',
+    ],
+  };
+}
+
+function toolCallReply(path: string): PilotReply {
+  return {
+    status: 200,
+    chunks: [
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-e2e-tool',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: MODEL_SLUG,
+        choices: [
+          {
+            index: 0,
+            delta: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_read_e2e',
+                  type: 'function',
+                  function: { name: 'read', arguments: JSON.stringify({ path }) },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-e2e-tool',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: MODEL_SLUG,
+        choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }],
+      })}\n\n`,
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-e2e-tool',
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: MODEL_SLUG,
+        choices: [],
+        usage: { prompt_tokens: 15, completion_tokens: 5, total_tokens: 20 },
+      })}\n\n`,
+      'data: [DONE]\n\n',
+    ],
+  };
+}
+
+async function signInAndIssueCredential(server: RunningServer): Promise<{ token: string }> {
+  const devResponse = await fetch(`${server.baseUrl}/auth/dev`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: 'opencode-e2e@example.test', name: 'OpenCode E2E', returnTo: '/app' }),
+  });
+  assert.equal(devResponse.status, 200, 'dev sign-in should succeed');
+  const rawCookies = devResponse.headers.getSetCookie?.() ?? [devResponse.headers.get('set-cookie') ?? ''];
+  const cookie = rawCookies
+    .filter(Boolean)
+    .map((value) => value.split(';')[0])
+    .join('; ');
+  assert.ok(cookie.includes('fg_session='), 'sign-in should set a session cookie');
+
+  const sessionResponse = await fetch(`${server.baseUrl}/api/session`, { headers: { cookie } });
+  assert.equal(sessionResponse.status, 200);
+  const session = (await sessionResponse.json()) as { csrfToken: string | null };
+  assert.ok(session.csrfToken, 'session should return a CSRF token');
+  const csrfToken = session.csrfToken;
+
+  const connectionResponse = await fetch(`${server.baseUrl}/api/providers/connections`, {
+    method: 'POST',
+    headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: 'openrouter', apiKey: OPENROUTER_KEY, label: 'E2E OpenRouter key' }),
+  });
+  if (connectionResponse.status !== 201) {
+    assert.fail(`OpenRouter connection failed: ${connectionResponse.status} ${await connectionResponse.text()}`);
+  }
+  const connection = (await connectionResponse.json()) as { connection: { id: string } };
+
+  const credentialResponse = await fetch(`${server.baseUrl}/api/tools/opencode/credentials`, {
+    method: 'POST',
+    headers: { cookie, 'x-csrf-token': csrfToken, 'content-type': 'application/json' },
+    body: JSON.stringify({ connectionId: connection.connection.id, name: 'Real OpenCode E2E' }),
+  });
+  if (credentialResponse.status !== 201) {
+    assert.fail(`Credential issuance failed: ${credentialResponse.status} ${await credentialResponse.text()}`);
+  }
+  const issued = (await credentialResponse.json()) as { token: string };
+  assert.ok(issued.token.startsWith('fgw_oc_'));
+  return { token: issued.token };
+}
+
+async function runOpenCode(
+  directory: string,
+  workDirectory: string,
+  gatewayBaseUrl: string,
+  token: string,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const config = {
+    $schema: 'https://opencode.ai/config.json',
+    model: 'family-gateway/standard',
+    provider: {
+      'family-gateway': {
+        npm: '@ai-sdk/openai-compatible',
+        name: 'Family Gateway',
+        options: {
+          baseURL: `${gatewayBaseUrl}/api/tools/opencode/v1`,
+          apiKey: token,
+        },
+        models: {
+          standard: { name: 'Standard' },
+        },
+      },
+    },
+  };
+  const env = {
+    ...process.env,
+    HOME: directory,
+    XDG_CONFIG_HOME: join(directory, 'config'),
+    XDG_DATA_HOME: join(directory, 'data'),
+    XDG_CACHE_HOME: join(directory, 'cache'),
+    XDG_STATE_HOME: join(directory, 'state'),
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+    OPENCODE_DISABLE_AUTOUPDATE: 'true',
+    OPENCODE_DISABLE_MODELS_FETCH: 'true',
+    OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
+    OPENCODE_DISABLE_CLAUDE_CODE: 'true',
+    OPENCODE_DB: join(directory, 'opencode.db'),
+  };
+  const child = spawn(
+    OPENCODE_BIN,
+    ['run', '--model', 'family-gateway/standard', '--format', 'json', 'Read the test file and report the result.'],
+    { cwd: workDirectory, env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => (stdout += chunk));
+  child.stderr.on('data', (chunk) => (stderr += chunk));
+  const timeout = setTimeout(() => child.kill('SIGKILL'), 20_000);
+  const code = await new Promise<number | null>((resolve) => child.once('exit', (exitCode) => resolve(exitCode)));
+  clearTimeout(timeout);
+  return { code, stdout, stderr };
+}
+
+test(
+  'real OpenCode streams through the gateway and completes a mocked tool round-trip',
+  { skip: hasOpenCode ? false : `OpenCode CLI (${OPENCODE_BIN}) is not installed` },
+  async () => {
+    const upstream: MockOpenCodeUpstream = await startMockOpenCodeUpstream();
+    const server = await startE2EServer({
+      AUTH_DEV_MODE: 'true',
+      OPENCODE_PILOT_ENABLED: 'true',
+      OPENCODE_PILOT_TIER_ALIAS: 'standard',
+      OPENCODE_PILOT_MODEL_SLUG: MODEL_SLUG,
+      OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+      ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
+      OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
+      RATE_LIMIT_AUTH_PER_MINUTE: '200',
+      RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
+      RATE_LIMIT_AI_CALLS_PER_MINUTE: '200',
+      RATE_LIMIT_AI_TOKENS_PER_MINUTE: '5000000',
+    });
+    const directory = mkdtempSync(join(tmpdir(), 'family-gateway-opencode-e2e-'));
+    const workDirectory = join(directory, 'work');
+    mkdirSync(workDirectory);
+    const testFile = join(workDirectory, 'pilot-tool.txt');
+    writeFileSync(testFile, 'PILOT_TOOL_OK\n');
+
+    let toolResultSeen = false;
+    upstream.onChat = (request) => {
+      const body = request.bodyJson as {
+        messages?: Array<{ role?: string; content?: unknown }>;
+        tools?: unknown[];
+      };
+      const tools = body.tools ?? [];
+      if (tools.length === 0) return streamReply('Pilot title');
+      const toolMessage = body.messages?.find((message) => message.role === 'tool');
+      if (!toolMessage) return toolCallReply(testFile);
+      toolResultSeen = typeof toolMessage.content === 'string' && toolMessage.content.includes('PILOT_TOOL_OK');
+      return streamReply('TOOL_ROUNDTRIP_OK');
+    };
+
+    try {
+      const { token } = await signInAndIssueCredential(server);
+      const result = await runOpenCode(directory, workDirectory, server.baseUrl, token);
+      assert.equal(result.code, 0, `OpenCode exited with ${result.code}. stderr: ${result.stderr}`);
+      assert.match(result.stdout, /TOOL_ROUNDTRIP_OK/);
+      assert.equal(toolResultSeen, true, 'OpenCode should send the tool result back through the gateway');
+      assert.ok(!result.stdout.includes(token), 'OpenCode output must not contain the gateway credential');
+      assert.ok(!result.stderr.includes(token), 'OpenCode stderr must not contain the gateway credential');
+      assert.ok(!result.stdout.includes(OPENROUTER_KEY), 'OpenCode output must not contain the provider key');
+      assert.ok(!result.stderr.includes(OPENROUTER_KEY), 'OpenCode stderr must not contain the provider key');
+
+      const chatRequests = upstream.requests.filter((request) => request.path === '/openrouter/chat/completions');
+      assert.ok(chatRequests.length >= 3, `expected title, tool-call, and tool-result requests, got ${chatRequests.length}`);
+      for (const request of chatRequests) {
+        const body = request.bodyJson as Record<string, unknown>;
+        assert.equal(body.model, MODEL_SLUG, 'every upstream request uses only the configured model slug');
+        assert.equal(body.stream, true);
+        assert.equal('models' in body, false);
+        assert.equal('provider' in body, false);
+        assert.equal('route' in body, false);
+        assert.equal(request.headers.authorization, `Bearer ${OPENROUTER_KEY}`);
+        assert.ok(!JSON.stringify(request.headers).includes(token), 'gateway token stays out of upstream headers');
+      }
+      const toolRequest = chatRequests.find((request) => {
+        const body = request.bodyJson as { tools?: unknown[]; messages?: Array<{ role?: string }> };
+        return (body.tools?.length ?? 0) > 0 && !body.messages?.some((message) => message.role === 'tool');
+      });
+      assert.ok(toolRequest, 'OpenCode should send available tools to the gateway');
+      const toolNames = (toolRequest.bodyJson as { tools: Array<{ function?: { name?: string } }> }).tools.map(
+        (tool) => tool.function?.name,
+      );
+      assert.ok(toolNames.includes('read'));
+
+      const db = new DatabaseSync(server.databasePath, { readOnly: true });
+      try {
+        const usageRows = db.prepare('SELECT * FROM usage_events ORDER BY rowid').all() as Array<Record<string, unknown>>;
+        assert.ok(usageRows.length >= 3, 'each OpenCode chat completion should record a usage event');
+        for (const row of usageRows) {
+          assert.equal(row.model, MODEL_SLUG);
+          assert.equal(row.tier, 'standard');
+          assert.equal(row.provider, 'openrouter');
+          assert.equal(row.share_id, null);
+          assert.equal(row.status, 'completed');
+        }
+        assert.ok(usageRows.some((row) => row.prompt_tokens === 15 && row.completion_tokens === 5));
+        const usageText = JSON.stringify(usageRows);
+        assert.ok(!usageText.includes('PILOT_TOOL_OK'), 'tool result must not be stored in usage records');
+        assert.ok(!usageText.includes('Read the test file'), 'prompt text must not be stored in usage records');
+
+        const credential = db
+          .prepare('SELECT * FROM gateway_credentials ORDER BY rowid DESC LIMIT 1')
+          .get() as Record<string, unknown>;
+        assert.ok(credential.last_used_at, 'using OpenCode updates credential last-used time');
+        assert.ok(!JSON.stringify(credential).includes(token), 'only the token hash and prefix are stored');
+      } finally {
+        db.close();
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+      await server.stop();
+      await upstream.close();
+    }
+  },
+);
