@@ -38,6 +38,7 @@ export interface Config {
   rateLimits: RateLimitConfig;
   trustProxy: boolean;
   maxBodyBytes: number;
+  clientDistPath: string;
 }
 
 export class ConfigError extends Error {}
@@ -134,6 +135,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     trustProxy: parseBool(env.TRUST_PROXY, false),
     maxBodyBytes,
+    clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',
   };
 }
 

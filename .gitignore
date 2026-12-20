@@ -6,6 +6,7 @@ data/
 *.sqlite-shm
 *.sqlite-wal
 test-results/
+dist/
 playwright-report/
 .DS_Store
 coverage/

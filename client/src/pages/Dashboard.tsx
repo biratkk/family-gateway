@@ -1,0 +1,515 @@
+import * as React from 'react';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import type { AppOutletContext } from '../components/layout.tsx';
+import { Alert } from '../components/ui/alert.tsx';
+import { Badge } from '../components/ui/badge.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { Field } from '../components/ui/field.tsx';
+import { Input } from '../components/ui/input.tsx';
+import { apiRequest, errorMessage } from '../lib/api.ts';
+import { formatDateTime, formatUsd, formatResetTime, windowResetLabel } from '../lib/format.ts';
+import type {
+  ConnectionView,
+  GroupDetail,
+  GroupSummary,
+  NotificationRecord,
+  ProviderInfo,
+  RequestSummary,
+} from '../lib/types.ts';
+
+interface DashboardData {
+  groups: GroupSummary[];
+  providers: ProviderInfo[];
+  connections: ConnectionView[];
+  requests: RequestSummary[];
+  notifications: NotificationRecord[];
+  unreadCount: number;
+}
+
+const STATUS_VARIANT: Record<RequestSummary['status'], 'warn' | 'accent' | 'danger' | 'neutral'> = {
+  pending: 'warn',
+  approved: 'accent',
+  declined: 'danger',
+  canceled: 'neutral',
+  expired: 'neutral',
+};
+
+function usageSummary(connection: ConnectionView): { label: string; figure: string; detail: string } {
+  const usage = connection.usage;
+  if (connection.tracking.capability !== 'supported') {
+    return {
+      label: 'Limit unknown',
+      figure: 'No balance shown',
+      detail: `${connection.providerName} usage tracking is not available yet. This connection only proves the API key works.`,
+    };
+  }
+  if (!usage.providerLimitKnown || usage.limitUnits === null) {
+    return {
+      label: 'Limit unknown',
+      figure: usage.usedUnits !== null ? `${formatUsd(usage.usedUnits)} spent to date` : 'No balance shown',
+      detail: usage.note,
+    };
+  }
+  return {
+    label: 'Provider-reported limit',
+    figure: usage.remainingUnits !== null ? `${formatUsd(usage.remainingUnits)} remaining` : 'Remaining unknown',
+    detail: `${formatUsd(usage.usedUnits ?? 0)} used of ${formatUsd(usage.limitUnits)}. ${formatResetTime(usage.resetsAt)}.`,
+  };
+}
+
+export function DashboardPage() {
+  const { session } = useOutletContext<AppOutletContext>();
+  const navigate = useNavigate();
+  const [data, setData] = React.useState<DashboardData | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  const [groupName, setGroupName] = React.useState('');
+  const [creatingGroup, setCreatingGroup] = React.useState(false);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const load = React.useCallback(async () => {
+    try {
+      const [groupsRes, providersRes, requestsRes, notificationsRes] = await Promise.all([
+        apiRequest<{ groups: GroupSummary[] }>('/api/groups'),
+        apiRequest<{ providers: ProviderInfo[]; connections: ConnectionView[] }>('/api/providers'),
+        apiRequest<{ requests: RequestSummary[] }>('/api/requests'),
+        apiRequest<{ notifications: NotificationRecord[]; unreadCount: number }>('/api/notifications'),
+      ]);
+      setData({
+        groups: groupsRes.groups,
+        providers: providersRes.providers,
+        connections: providersRes.connections,
+        requests: requestsRes.requests,
+        notifications: notificationsRes.notifications,
+        unreadCount: notificationsRes.unreadCount,
+      });
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function createGroup(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setActionError(null);
+    const name = groupName.trim();
+    if (name.length < 2) {
+      setActionError('Give the group a name of at least 2 characters.');
+      return;
+    }
+    setCreatingGroup(true);
+    try {
+      const result = await apiRequest<{ group: GroupDetail }>('/api/groups', {
+        method: 'POST',
+        body: { name },
+        csrfToken: session.csrfToken,
+      });
+      navigate(`/app/groups/${result.group.id}`);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setCreatingGroup(false);
+    }
+  }
+
+  async function markNotificationRead(id: string) {
+    setBusyId(id);
+    setActionError(null);
+    try {
+      await apiRequest(`/api/notifications/${id}/read`, { method: 'POST', csrfToken: session.csrfToken });
+      await load();
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function markAllRead() {
+    setBusyId('all');
+    setActionError(null);
+    try {
+      await apiRequest('/api/notifications/read-all', { method: 'POST', csrfToken: session.csrfToken });
+      await load();
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function decideRequest(request: RequestSummary, action: 'cancel' | 'decline') {
+    setBusyId(request.id);
+    setActionError(null);
+    try {
+      await apiRequest(`/api/groups/${request.groupId}/requests/${request.id}/${action}`, {
+        method: 'POST',
+        csrfToken: session.csrfToken,
+      });
+      await load();
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (loading) {
+    return <p className="loading-line">Opening your ledger…</p>;
+  }
+
+  if (loadError || !data) {
+    return (
+      <div className="pt-10">
+        <Alert variant="danger" role="alert">
+          {loadError ?? 'Could not load your ledger.'}
+        </Alert>
+        <div className="btn-row mt-6">
+          <Button variant="secondary" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const activeConnections = data.connections.filter((connection) => connection.status === 'active');
+  const incomingPending = data.requests.filter(
+    (request) => request.recipientId === session.user.id && request.status === 'pending',
+  );
+  const outgoingPending = data.requests.filter(
+    (request) => request.requesterId === session.user.id && request.status === 'pending',
+  );
+  const history = data.requests.filter((request) => request.status !== 'pending');
+
+  return (
+    <>
+      <header className="page-head">
+        <h1 className="page-title">Your ledger, {session.user.name.split(' ')[0]}.</h1>
+        <p className="page-lede">
+          Your groups, provider connections, requests, and notifications in one place. The current usage window resets{' '}
+          {windowResetLabel()}.
+        </p>
+      </header>
+
+      <Alert variant="warn">
+        <span className="callout-title">Sharing is off for now.</span>
+        No launch provider has verified that allowance sharing between accounts is allowed. Requests are refused with
+        the reason, no balances change, and Family Gateway never falls back to spending a provider key without consent.{' '}
+        <Link to="/app/providers">See what each connection supports</Link>.
+      </Alert>
+
+      {actionError ? (
+        <Alert variant="danger" className="mt-6" role="alert">
+          {actionError}
+        </Alert>
+      ) : null}
+
+      <section className="dash-section" aria-labelledby="groups-title">
+        <div className="dash-head">
+          <div>
+            <h2 className="section-title" id="groups-title">
+              Groups
+            </h2>
+            <p className="section-lede">
+              Each group is private. Only its current members can see its requests, and the owner can invite, revoke, or
+              remove people.
+            </p>
+          </div>
+        </div>
+
+        <form className="form-panel" onSubmit={createGroup} noValidate>
+          <div className="form-grid form-grid--2 items-end">
+            <Field label="New group name" htmlFor="group-name" hint="2 to 60 characters. You become the owner.">
+              <Input
+                id="group-name"
+                name="group"
+                value={groupName}
+                onChange={(event) => setGroupName(event.target.value)}
+                maxLength={60}
+                placeholder="Lovelace House"
+                required
+              />
+            </Field>
+            <div className="form-actions">
+              <Button type="submit" disabled={creatingGroup} aria-busy={creatingGroup}>
+                {creatingGroup ? 'Creating…' : 'Create private group'}
+              </Button>
+            </div>
+          </div>
+        </form>
+
+        {data.groups.length === 0 ? (
+          <p className="section-lede mt-8">
+            You are not in a group yet. Create one above, or open an invitation link someone sent you.
+          </p>
+        ) : (
+          <div className="ledger mt-8">
+            {data.groups.map((group) => (
+              <div className="ledger-row ledger-row--split" key={group.id}>
+                <div>
+                  <h3 className="ledger-row__title">{group.name}</h3>
+                  <p className="ledger-row__meta">
+                    {group.role === 'owner' ? 'You own this group' : 'You are a member'} · {group.memberCount}{' '}
+                    {group.memberCount === 1 ? 'member' : 'members'}
+                  </p>
+                </div>
+                <Button asChild variant="secondary" size="small">
+                  <Link to={`/app/groups/${group.id}`}>Open group</Link>
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="dash-section" aria-labelledby="requests-title">
+        <h2 className="section-title" id="requests-title">
+          Requests
+        </h2>
+        <p className="section-lede">
+          A request asks for a percentage of another member’s total allowance for the current window. Nothing moves
+          until the recipient approves, and nothing can be sent while sharing is gated.
+        </p>
+
+        {incomingPending.length > 0 ? (
+          <div className="mb-8">
+            <h3 className="ledger-row__title mb-2">Incoming requests</h3>
+            <div className="ledger">
+              {incomingPending.map((request) => (
+                <div className="ledger-row ledger-row--split" key={request.id}>
+                  <div>
+                    <p className="ledger-row__title">
+                      {request.requesterName} asked for {request.percent}% of your {request.providerName} allowance
+                    </p>
+                    <p className="ledger-row__meta">
+                      {formatUsd(request.requestedUnits)} of {formatUsd(request.totalAllowanceUnits)} · Resets{' '}
+                      {formatDateTime(request.windowEnd)}
+                    </p>
+                    <p className="ledger-row__body">
+                      You would keep {formatUsd(request.totalAllowanceUnits - request.requestedUnits)} of that provider
+                      allowance. Approving stays unavailable until a provider is verified for sharing; you can decline
+                      the request now.
+                    </p>
+                  </div>
+                  <div className="btn-row">
+                    <Button
+                      variant="danger"
+                      size="small"
+                      disabled={busyId === request.id}
+                      aria-busy={busyId === request.id}
+                      onClick={() => void decideRequest(request, 'decline')}
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {outgoingPending.length > 0 ? (
+          <div className="mb-8">
+            <h3 className="ledger-row__title mb-2">Your pending requests</h3>
+            <div className="ledger">
+              {outgoingPending.map((request) => (
+                <div className="ledger-row ledger-row--split" key={request.id}>
+                  <div>
+                    <p className="ledger-row__title">
+                      You asked {request.recipientName} for {request.percent}% of their {request.providerName} allowance
+                    </p>
+                    <p className="ledger-row__meta">
+                      {formatUsd(request.requestedUnits)} of {formatUsd(request.totalAllowanceUnits)} · Resets{' '}
+                      {formatDateTime(request.windowEnd)}
+                    </p>
+                  </div>
+                  <div className="btn-row">
+                    <Button
+                      variant="secondary"
+                      size="small"
+                      disabled={busyId === request.id}
+                      aria-busy={busyId === request.id}
+                      onClick={() => void decideRequest(request, 'cancel')}
+                    >
+                      Cancel request
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {data.requests.length === 0 ? (
+          <p className="section-lede mt-6">
+            No requests yet. You can try a request from inside a group to see the server’s explanation for why sharing
+            is blocked, or wait until a provider is verified.
+          </p>
+        ) : (
+          <div className="ledger">
+            {[...incomingPending, ...outgoingPending, ...history].map((request) => (
+              <div className="ledger-row" key={request.id}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h3 className="ledger-row__title">
+                    {request.requesterName} → {request.recipientName}: {request.percent}% of {request.providerName}
+                  </h3>
+                  <Badge variant={STATUS_VARIANT[request.status]}>{request.status}</Badge>
+                </div>
+                <p className="ledger-row__meta">
+                  Requested {formatUsd(request.requestedUnits)} of {formatUsd(request.totalAllowanceUnits)} · Window
+                  resets {formatDateTime(request.windowEnd)}
+                </p>
+                {request.decidedAt ? (
+                  <p className="ledger-row__meta">
+                    {request.status === 'approved' ? 'Approved' : request.status === 'declined' ? 'Declined' : 'Canceled'}{' '}
+                    {formatDateTime(request.decidedAt)}
+                  </p>
+                ) : null}
+                {request.expiredAt ? (
+                  <p className="ledger-row__meta">Expired {formatDateTime(request.expiredAt)} because the window ended</p>
+                ) : null}
+                {request.message ? <p className="ledger-row__body">“{request.message}”</p> : null}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="dash-section" aria-labelledby="allowances-title">
+        <div className="dash-head">
+          <div>
+            <h2 className="section-title" id="allowances-title">
+              Provider allowances
+            </h2>
+            <p className="section-lede">
+              Limits appear only when the provider reports them. An unknown limit is never shown as a confirmed balance,
+              and any limit set by Family Gateway would be labelled a gateway limit.
+            </p>
+          </div>
+          <Button asChild variant="secondary" size="small">
+            <Link to="/app/providers">Manage providers</Link>
+          </Button>
+        </div>
+
+        {activeConnections.length === 0 ? (
+          <p className="section-lede mt-6">
+            No active provider connections. Connect an OpenRouter key to see tracked spend and any provider-reported
+            limit, or verify an Anthropic or OpenAI key. Nothing is shown as a balance until the provider reports one.
+          </p>
+        ) : (
+          <div className="ledger mt-6">
+            {activeConnections.map((connection) => {
+              const usage = usageSummary(connection);
+              return (
+                <div className="ledger-row" key={connection.id}>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="ledger-row__title">
+                      {connection.providerName} · {connection.label}
+                    </h3>
+                    <Badge
+                      variant={
+                        connection.capabilityLabel === 'Usage tracking only'
+                          ? 'accent'
+                          : connection.capabilityLabel === 'Neither yet'
+                            ? 'neutral'
+                            : 'warn'
+                      }
+                    >
+                      {connection.capabilityLabel}
+                    </Badge>
+                  </div>
+                  <p className="ledger-row__meta">
+                    Key {connection.credentialHint} · Sharing {connection.sharing.capability === 'supported' ? 'supported' : 'not available'}
+                  </p>
+                  <div className="mt-2">
+                    <p className="stat-line">
+                      <span>{usage.label}</span>
+                      <strong>{usage.figure}</strong>
+                    </p>
+                    <p className="ledger-row__body mt-1">{usage.detail}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="dash-section" aria-labelledby="notifications-title">
+        <div className="dash-head">
+          <div>
+            <h2 className="section-title" id="notifications-title">
+              Notifications{' '}
+              {data.unreadCount > 0 ? (
+                <Badge variant="accent" className="align-middle">
+                  {data.unreadCount} unread
+                </Badge>
+              ) : null}
+            </h2>
+            <p className="section-lede">
+              Invitations, group changes, and request decisions that involve you. Notifications are private to your
+              account.
+            </p>
+          </div>
+          {data.unreadCount > 0 ? (
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => void markAllRead()}
+              disabled={busyId === 'all'}
+              aria-busy={busyId === 'all'}
+            >
+              Mark all read
+            </Button>
+          ) : null}
+        </div>
+
+        {data.notifications.length === 0 ? (
+          <p className="section-lede mt-6">
+            No notifications yet. Accept an invitation or join a group and updates will appear here.
+          </p>
+        ) : (
+          <ul className="ledger mt-6 list-none p-0">
+            {data.notifications.map((notification) => (
+              <li
+                className={`notice-item${notification.readAt ? '' : ' notice-item--unread'}`}
+                key={notification.id}
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="notice-title">{notification.title}</span>
+                  <span className="xs muted num">{formatDateTime(notification.createdAt)}</span>
+                </div>
+                <p className="notice-body">{notification.body}</p>
+                <div className="flex flex-wrap items-center gap-4">
+                  {notification.link ? (
+                    <Link className="link-action" to={notification.link}>
+                      Open
+                    </Link>
+                  ) : null}
+                  {!notification.readAt ? (
+                    <button
+                      type="button"
+                      className="link-action"
+                      onClick={() => void markNotificationRead(notification.id)}
+                      disabled={busyId === notification.id}
+                    >
+                      {busyId === notification.id ? 'Saving…' : 'Mark read'}
+                    </button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
