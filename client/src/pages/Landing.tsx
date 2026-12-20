@@ -17,7 +17,6 @@ interface ProviderLedgerRow {
   tracking: string;
   trackingVariant: BadgeVariant;
   summary: string;
-  notes?: string[];
   docsUrl: string;
 }
 
@@ -47,12 +46,7 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
     sharingClass: WARN_BADGE_CLASS,
     tracking: 'Usage tracking only',
     trackingVariant: 'default',
-    summary: 'OpenRouter tracks spend and key limits, but sharing stays off until it is verified.',
-    notes: [
-      'A reset time estimated from the key’s reset cadence and labelled as an estimate is shown when a limit is reported.',
-      'Any remaining amount calculated from the reported limit minus reported spend is labelled as calculated.',
-      'Missing spend stays unknown instead of becoming zero, and a key with no reported limit keeps its remaining balance unknown.',
-    ],
+    summary: 'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off until verified.',
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
   },
 ];
@@ -68,33 +62,34 @@ const TODAY_ROWS: Array<{ title: string; status: string; variant: BadgeVariant; 
     title: 'Private groups and invitations',
     status: 'Available',
     variant: 'default',
-    body: 'Invite by email, revoke unused links, and remove members at once. Only current members who sent or received a request can see it.',
+    body: 'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
   },
   {
     title: 'Provider connections',
     status: 'Partial',
     variant: 'outline',
     className: WARN_BADGE_CLASS,
-    body: 'Disconnecting clears the live stored credential and attempts SQLite WAL cleanup, retried later or after restart if blocked, while backups or snapshots may retain older copies until they expire.',
+    body: 'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
   },
   {
     title: 'Usage tracking',
     status: 'OpenRouter only',
     variant: 'outline',
     className: WARN_BADGE_CLASS,
-    body: 'Missing spend stays unknown instead of becoming zero, and only OpenRouter spend and limits are read today.',
+    body: 'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
   },
   {
     title: 'Allowance requests and sharing',
     status: 'Gated',
     variant: 'destructive',
-    body: 'Requesting or approving another member’s allowance is blocked.',
+    body: 'Requesting or approving another member’s allowance is blocked while sharing stays gated.',
   },
   {
     title: 'Coding tool connections',
-    status: 'Not yet',
-    variant: 'secondary',
-    body: 'Gateway credentials for T3Code, OpenCode, and Pi depend on routed calls.',
+    status: 'Opt-in pilot',
+    variant: 'outline',
+    className: WARN_BADGE_CLASS,
+    body: 'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
   },
 ];
 
@@ -104,7 +99,7 @@ const FLOW_STEPS = [
     body: 'See why each provider is blocked, with no request recorded while sharing stays off.',
   },
   {
-    title: 'The recipient decides',
+    title: 'Recipient decides',
     body: 'When sharing is on, only the recipient can approve or decline — and they see how much they keep.',
   },
   {
@@ -113,22 +108,22 @@ const FLOW_STEPS = [
   },
   {
     title: 'Stop when the ground shifts',
-    body: 'Leaving the group or disconnecting the provider stops new calls against the share.',
+    body: 'When calls are routed, leaving the group or disconnecting the provider stops new calls against the share.',
   },
 ];
 
 const HOUSE_RULES = [
   {
-    title: 'Credentials stay private.',
-    body: 'Provider keys are encrypted at rest and never returned to the browser or shown to other members.',
+    title: 'Credentials stay private',
+    body: 'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
   },
   {
-    title: 'Prompts and responses stay out of the ledger.',
+    title: 'Prompts and responses stay out of the ledger',
     body: 'Family Gateway records usage amounts, not the content of your work.',
   },
   {
-    title: 'Decisions are recorded.',
-    body: 'Every pending request expires when its window ends, and only current group members who sent or received a request can read it.',
+    title: 'Decisions are recorded',
+    body: 'Every decline or cancellation records who decided and when.',
   },
 ];
 
@@ -165,7 +160,7 @@ const PREVIEW_TILES = [
   },
   {
     kicker: 'Step 02',
-    title: 'Recipient approves',
+    title: 'Recipient decides',
     meta: 'They approve with a clear view of what they keep',
     tone: 'plain' as const,
   },
@@ -210,7 +205,7 @@ export function LandingPage() {
         <div className="container">
           <div className="landing-hero">
             <p className="hero-eyebrow">Private AI allowance ledger</p>
-            <h1 className="hero-title">Share the AI usage you don’t need.</h1>
+            <h1 className="hero-title">Share the AI usage you don’t need</h1>
             <p className="hero-lede">A quiet ledger for the AI allowance your household or group can honestly share.</p>
             <div className="hero-actions">
               {authenticated ? (
@@ -242,7 +237,7 @@ export function LandingPage() {
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="how-title">
-              A request is a promise, not a transfer.
+              A request is a promise, not a transfer
             </h2>
           </header>
           <div className="stage">
@@ -286,7 +281,7 @@ export function LandingPage() {
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="provider-title">
-              What each provider allows today.
+              What each provider allows today
             </h2>
             <p className="doc-lede">Every connection carries its own honest label, never a hopeful guess.</p>
           </header>
@@ -302,13 +297,6 @@ export function LandingPage() {
                     <Badge variant={provider.trackingVariant}>{provider.tracking}</Badge>
                   </div>
                   <p>{provider.summary}</p>
-                  {provider.notes ? (
-                    <ul className="landing-provider__notes">
-                      {provider.notes.map((note) => (
-                        <li key={note}>{note}</li>
-                      ))}
-                    </ul>
-                  ) : null}
                   <p className="landing-provider__docs">
                     <Button asChild variant="link" className="h-auto justify-start px-0">
                       <a
@@ -332,7 +320,7 @@ export function LandingPage() {
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="today-title">
-              What works today, plainly.
+              What works today, plainly
             </h2>
             <p className="doc-lede">Here is what runs today, and what stays off until a provider says yes.</p>
           </header>
