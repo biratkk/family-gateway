@@ -20,7 +20,13 @@ const CONTENT_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-type SessionMode = 'unavailable-404' | 'proxy-unconfigured' | 'no-oidc' | 'google-enabled';
+type SessionMode =
+  | 'unavailable-404'
+  | 'proxy-unconfigured'
+  | 'html-200'
+  | 'malformed-200'
+  | 'no-oidc'
+  | 'google-enabled';
 
 async function freePort(): Promise<number> {
   const server = createNetServer();
@@ -51,6 +57,26 @@ function sendSession(response: ServerResponse, mode: SessionMode): void {
       error: { code: 'proxy_not_configured', message: 'The gateway proxy is not configured.' },
     });
     response.writeHead(503, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-length': String(Buffer.byteLength(body)),
+    });
+    response.end(body);
+    return;
+  }
+  if (mode === 'html-200') {
+    const html = '<!doctype html><html><body><div id="root">SPA fallback</div></body></html>';
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-length': String(Buffer.byteLength(html)),
+    });
+    response.end(html);
+    return;
+  }
+  if (mode === 'malformed-200') {
+    const body = JSON.stringify({ ok: true });
+    response.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'content-length': String(Buffer.byteLength(body)),
@@ -160,6 +186,22 @@ test('sign-in page distinguishes an unavailable backend from unconfigured Google
     await page.getByTestId('backend-unavailable-alert').waitFor({ state: 'visible' });
     assert.ok(!(await page.content()).includes('OIDC_CLIENT_ID'));
     assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).isDisabled(), true);
+
+    for (const malformedMode of ['html-200', 'malformed-200'] as const) {
+      mode = malformedMode;
+      await Promise.all([
+        page.waitForResponse((response) => response.url().endsWith('/api/session')),
+        page.getByRole('button', { name: 'Check again' }).click(),
+      ]);
+      await page
+        .getByTestId('backend-error-detail')
+        .filter({ hasText: 'Family Gateway returned an unexpected session response.' })
+        .waitFor({ state: 'visible' });
+      await page.getByTestId('backend-unavailable-alert').waitFor({ state: 'visible' });
+      assert.ok(!(await page.content()).includes('OIDC_CLIENT_ID'), `${malformedMode} must not claim OIDC is unconfigured`);
+      assert.ok(!(await page.content()).includes('Google sign-in is not configured on this server'));
+      assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).isDisabled(), true);
+    }
 
     mode = 'no-oidc';
     await page.getByRole('button', { name: 'Check again' }).click();

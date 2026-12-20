@@ -10,7 +10,7 @@ import { registerClientServing } from './static.ts';
 import { AppError } from './lib/errors.ts';
 import { isBackendPath } from './lib/http-paths.ts';
 import { sanitizeLogUrl } from './lib/logging.ts';
-import { hasValidProxySecret } from './lib/proxy-trust.ts';
+import { hasValidProxySecret, resolveClientIp } from './lib/proxy-trust.ts';
 import { isSecureBaseUrl } from './config.ts';
 
 export interface BuildAppOptions {
@@ -39,13 +39,23 @@ export async function buildApp(ctx: AppContext, options: BuildAppOptions = {}): 
               hostname?: string;
               ip?: string;
               remotePort?: number;
+              headers?: Record<string, string | string[] | undefined>;
               socket?: { remoteAddress?: string; remotePort?: number };
             }) {
+              const clientAddress = resolveClientIp(
+                {
+                  headers: request.headers ?? {},
+                  ip: request.ip ?? '',
+                  socket: { remoteAddress: request.socket?.remoteAddress },
+                },
+                ctx.config,
+              );
               return {
                 method: request.method,
                 url: sanitizeLogUrl(request.url ?? ''),
                 host: request.host ?? request.hostname,
                 remoteAddress: request.socket?.remoteAddress ?? request.ip,
+                clientAddress,
                 remotePort: request.socket?.remotePort ?? request.remotePort,
               };
             },
