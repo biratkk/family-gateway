@@ -1,8 +1,8 @@
-export const WARN_BADGE_CLASS = 'border-warn/40 bg-warn-soft text-warn';
+export const WARN_BADGE_CLASS = 'badge--warn';
 
-export const WARN_ALERT_CLASS = 'border-warn/50 bg-warn-soft text-warn';
+export const WARN_ALERT_CLASS = 'alert--warn';
 
-export const ACCENT_ALERT_CLASS = 'border-primary/30 bg-primary/5';
+export const ACCENT_ALERT_CLASS = 'alert--accent';
 
 export type BadgeStyle = { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className?: string };
 

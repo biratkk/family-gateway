@@ -1,8 +1,15 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import * as React from 'react';
+import { Menu, X } from 'lucide-react';
 import { Button } from './ui/button.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { SessionResponse } from '../lib/types.ts';
+
+const APP_LINKS = [
+  { to: '/app', label: 'Ledger', end: true },
+  { to: '/app/providers', label: 'Providers', end: false },
+  { to: '/app/tools', label: 'Coding tools', end: false },
+];
 
 export function HashScroller() {
   const location = useLocation();
@@ -21,17 +28,59 @@ export function HashScroller() {
   return null;
 }
 
+function Brand({ to, label }: { to: string; label: string }) {
+  return (
+    <Link to={to} className="brand" aria-label={label}>
+      <img
+        className="brand-mark"
+        src="/brand/family-gateway-mark.png"
+        alt=""
+        width={512}
+        height={512}
+        decoding="async"
+      />
+      <span className="brand-wordmark">Family Gateway</span>
+    </Link>
+  );
+}
+
+function MenuToggle({
+  open,
+  onToggle,
+  controls,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  controls: string;
+}) {
+  return (
+    <button
+      type="button"
+      className="menu-toggle"
+      aria-expanded={open}
+      aria-controls={controls}
+      aria-label={open ? 'Close menu' : 'Open menu'}
+      onClick={onToggle}
+    >
+      {open ? <X size={18} strokeWidth={1.75} aria-hidden="true" /> : <Menu size={18} strokeWidth={1.75} aria-hidden="true" />}
+    </button>
+  );
+}
+
 export function SiteHeader() {
   const { session } = useSession();
   const authenticated = Boolean(session?.authenticated);
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const location = useLocation();
+
+  React.useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname, location.hash]);
 
   return (
     <header className="site-nav">
       <div className="container site-nav__inner">
-        <Link to="/" className="brand" aria-label="Family Gateway home">
-          <span className="brand-mark" aria-hidden="true" />
-          Family Gateway
-        </Link>
+        <Brand to="/" label="Family Gateway home" />
         <nav className="nav-links" aria-label="Main">
           <Link className="nav-link" to="/#how-it-works">
             How it works
@@ -42,23 +91,36 @@ export function SiteHeader() {
         </nav>
         <div className="nav-actions">
           {authenticated ? (
-            <Button asChild variant="outline" size="sm">
-              <Link to="/app">Open dashboard</Link>
-            </Button>
+            <Link className="nav-cta" to="/app">
+              Open dashboard
+            </Link>
           ) : (
-            <Button asChild size="sm">
-              <Link to="/signin">Sign in</Link>
-            </Button>
+            <Link className="nav-cta" to="/signin">
+              Sign in
+            </Link>
           )}
+          <MenuToggle open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} controls="site-menu" />
         </div>
       </div>
+      {menuOpen ? (
+        <div className="nav-sheet" id="site-menu">
+          <nav className="container nav-sheet__inner" aria-label="Main menu">
+            <Link className="nav-link" to="/#how-it-works">
+              How it works
+            </Link>
+            <Link className="nav-link" to="/#provider-status">
+              Provider status
+            </Link>
+          </nav>
+        </div>
+      ) : null}
     </header>
   );
 }
 
 export function SiteLayout() {
   return (
-    <>
+    <div className="app-frame">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -67,7 +129,7 @@ export function SiteLayout() {
         <Outlet />
       </main>
       <SiteFooter />
-    </>
+    </div>
   );
 }
 
@@ -77,7 +139,7 @@ export function SiteFooter() {
       <div className="container">
         <div className="footer-grid">
           <div>
-            <p className="footer-brand">Family Gateway</p>
+            <Brand to="/" label="Family Gateway home" />
             <p className="footer-note">
               A private ledger for sharing AI usage allowances inside a group. Sharing stays off until a provider
               confirms it is allowed.
@@ -135,6 +197,12 @@ export interface AppOutletContext {
 export function AppLayout() {
   const { session, signOut } = useSession();
   const [signingOut, setSigningOut] = React.useState(false);
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  const location = useLocation();
+
+  React.useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
 
   if (!session?.authenticated || !session.user) return null;
 
@@ -148,36 +216,42 @@ export function AppLayout() {
   }
 
   return (
-    <>
+    <div className="app-frame">
       <a className="skip-link" href="#main">
         Skip to content
       </a>
       <header className="site-nav">
         <div className="container site-nav__inner">
-          <Link to="/app" className="brand" aria-label="Family Gateway dashboard">
-            <span className="brand-mark" aria-hidden="true" />
-            Family Gateway
-          </Link>
+          <Brand to="/app" label="Family Gateway dashboard" />
           <nav className="nav-links" aria-label="Dashboard">
-            <NavLink className="nav-link" to="/app" end>
-              Ledger
-            </NavLink>
-            <NavLink className="nav-link" to="/app/providers">
-              Providers
-            </NavLink>
-            <NavLink className="nav-link" to="/app/tools">
-              Coding tools
-            </NavLink>
+            {APP_LINKS.map((link) => (
+              <NavLink key={link.to} className="nav-link" to={link.to} end={link.end}>
+                {link.label}
+              </NavLink>
+            ))}
           </nav>
           <div className="nav-actions">
-            <span className="small muted" data-testid="nav-user">
+            <span className="nav-user" data-testid="nav-user">
               {session.user.name}
             </span>
             <Button type="button" variant="outline" size="sm" onClick={handleSignOut} disabled={signingOut}>
               {signingOut ? 'Signing out…' : 'Sign out'}
             </Button>
+            <MenuToggle open={menuOpen} onToggle={() => setMenuOpen((open) => !open)} controls="app-menu" />
           </div>
         </div>
+        {menuOpen ? (
+          <div className="nav-sheet" id="app-menu">
+            <nav className="container nav-sheet__inner" aria-label="Dashboard menu">
+              {APP_LINKS.map((link) => (
+                <NavLink key={link.to} className="nav-link" to={link.to} end={link.end}>
+                  {link.label}
+                </NavLink>
+              ))}
+              <span className="nav-sheet__user">Signed in as {session.user.name}</span>
+            </nav>
+          </div>
+        ) : null}
       </header>
       <main id="main" className="page app-main">
         <div className="container">
@@ -185,6 +259,6 @@ export function AppLayout() {
         </div>
       </main>
       <SiteFooter />
-    </>
+    </div>
   );
 }

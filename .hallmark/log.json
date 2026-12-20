@@ -1,6 +1,15 @@
 [
   {
     "date": "2026-12-20",
+    "macrostructure": "Workbench + Marquee Hero",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / cool (signal blue)",
+    "vibe": "grey desk, near-white ledger, navy and signal-blue ink",
+    "enrichment": "Tier-A CSS product preview (sharing readiness)",
+    "brief": "Family Gateway · full redesign around the supplied F logo"
+  },
+  {
+    "date": "2026-12-20",
     "macrostructure": "Long Document",
     "theme": "custom",
     "theme_axes": "light / high-contrast-serif / chromatic-other (moss green)",
