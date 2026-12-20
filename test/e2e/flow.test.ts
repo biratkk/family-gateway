@@ -738,6 +738,61 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   await context.close();
 });
 
+test('refresh cannot overwrite a connection disconnected while it is in flight', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Race key', limit: 20, limit_remaining: 10, usage: 10, limit_reset: 'weekly' } },
+  });
+  const { context, page } = await newPage();
+  const errors = collectPageErrors(page, 'race');
+  await devSignIn(page, { email: 'race.providers@example.test', name: 'Race Provider' });
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections.' }).waitFor({ state: 'visible' });
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Race key');
+  await page.locator('#connect-key').fill('sk-or-v1-race-e2e-key-8642');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  const card = page.locator('article.ledger-row').filter({ hasText: 'Race key' });
+  await card.waitFor({ state: 'visible' });
+
+  let release!: (reply: { status: number; body: unknown }) => void;
+  const pendingReply = new Promise<{ status: number; body: unknown }>((resolve) => {
+    release = resolve;
+  });
+  let started!: () => void;
+  const startedPromise = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  upstream.openRouter = () => {
+    started();
+    return pendingReply;
+  };
+
+  await page.getByRole('button', { name: 'Refresh Race key' }).click();
+  await startedPromise;
+  await page.getByRole('button', { name: 'Disconnect Race key' }).click();
+  await page.getByRole('status').filter({ hasText: /Disconnected Race key\./ }).waitFor({ state: 'visible' });
+  release({
+    status: 200,
+    body: { data: { label: 'Race key', limit: 5, limit_remaining: 4, usage: 1, limit_reset: 'daily' } },
+  });
+  await page.getByRole('alert').filter({ hasText: /This provider connection was disconnected\./ }).waitFor({
+    state: 'visible',
+  });
+
+  const stored = withDatabase(
+    (db) =>
+      db
+        .prepare("SELECT status, provider_limit_units, provider_used_units FROM provider_connections WHERE label = 'Race key'")
+        .get() as { status: string; provider_limit_units: number; provider_used_units: number },
+  );
+  assert.equal(stored.status, 'revoked');
+  assert.equal(stored.provider_limit_units, 20_000_000, 'the in-flight refresh does not update the revoked row');
+  assert.equal(stored.provider_used_units, 10_000_000);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('allowance requests are refused with an honest reason, change nothing, and coding tools stay gated', async () => {
   upstream.openRouter = () => ({
     status: 200,

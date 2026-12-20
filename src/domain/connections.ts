@@ -49,6 +49,7 @@ interface ConnectionRow {
   provider_reset_at: string | null;
   provider_limit_source: 'reported' | 'unknown';
   provider_meta_json: string | null;
+  refresh_version: number;
   created_at: string;
   verified_at: string | null;
   revoked_at: string | null;
@@ -57,7 +58,7 @@ interface ConnectionRow {
 const CONNECTION_COLUMNS = `
   id, user_id, provider, label, credential_ciphertext, credential_iv, credential_tag, credential_hint, status,
   provider_limit_units, provider_used_units, provider_remaining_units, provider_reset_at, provider_limit_source,
-  provider_meta_json, created_at, verified_at, revoked_at
+  provider_meta_json, refresh_version, created_at, verified_at, revoked_at
 `;
 
 function parseMeta(row: ConnectionRow): Record<string, unknown> {
@@ -272,12 +273,12 @@ export async function refreshConnection(
     clock: ctx.clock,
   });
   const now = ctx.clock.now().toISOString();
-  ctx.db
+  const updated = ctx.db
     .prepare(
       `UPDATE provider_connections SET
         provider_limit_units = ?, provider_used_units = ?, provider_remaining_units = ?, provider_reset_at = ?,
-        provider_limit_source = ?, provider_meta_json = ?, verified_at = ?
-       WHERE id = ? AND user_id = ?`,
+        provider_limit_source = ?, provider_meta_json = ?, verified_at = ?, refresh_version = refresh_version + 1
+       WHERE id = ? AND user_id = ? AND status = 'active' AND refresh_version = ?`,
     )
     .run(
       snapshot.providerLimitUnits,
@@ -289,7 +290,19 @@ export async function refreshConnection(
       now,
       row.id,
       userId,
+      row.refresh_version,
     );
+  if (Number(updated.changes) === 0) {
+    const current = getRow(ctx, row.id);
+    if (!current || current.user_id !== userId) throw notFound('That provider connection does not exist.');
+    if (current.status !== 'active') {
+      throw conflict('connection_revoked', 'This provider connection was disconnected.');
+    }
+    throw conflict(
+      'refresh_superseded',
+      'A newer refresh already updated this connection. Refresh again to see the latest snapshot.',
+    );
+  }
   return toView(getRow(ctx, row.id)!);
 }
 

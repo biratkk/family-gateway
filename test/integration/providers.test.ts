@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
+import type { UpstreamReply } from '../helpers/mock-upstream.ts';
 import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.ts';
 import { createHarness, devSignIn, type BrowserSession, type TestHarness } from '../helpers/test-app.ts';
 import { decryptSecret } from '../../src/lib/crypto.ts';
@@ -41,6 +42,15 @@ after(async () => {
 
 async function connect(browser: BrowserSession, payload: Record<string, unknown>) {
   return browser.request({ method: 'POST', url: '/api/providers/connections', payload, csrf: true });
+}
+
+async function waitForCondition(check: () => boolean, message: string, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(message);
 }
 
 test('OpenRouter connection reports a real provider limit, spend, and reset when the key has them', async () => {
@@ -186,6 +196,132 @@ test('OpenRouter omitted remaining balance is calculated and labelled as calcula
   assert.equal(usage.remainingUnits, 15_000_000);
   assert.equal(usage.remainingCalculated, true);
   assert.match(usage.note, /Remaining is calculated by Family Gateway as the reported limit minus reported spend/);
+});
+
+function deferredReply(): { promise: Promise<UpstreamReply>; resolve: (reply: UpstreamReply) => void } {
+  let resolve!: (reply: UpstreamReply) => void;
+  const promise = new Promise<UpstreamReply>((resolved) => {
+    resolve = resolved;
+  });
+  return { promise, resolve };
+}
+
+test('a refresh cannot update a connection disconnected while the provider request is in flight', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Race key', limit: 10, limit_remaining: 5, usage: 5, limit_reset: 'weekly' } },
+  });
+  const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-race-disconnect-key-888888' })).json() as {
+    connection: ConnectionView;
+  };
+  const pending = deferredReply();
+  let started!: () => void;
+  const startedPromise = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  upstream.openRouter = () => {
+    started();
+    return pending.promise;
+  };
+
+  const refreshPromise = ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/refresh`,
+    csrf: true,
+  });
+  await startedPromise;
+  const disconnected = await ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/disconnect`,
+    csrf: true,
+  });
+  assert.equal(disconnected.statusCode, 200, disconnected.body);
+  pending.resolve({
+    status: 200,
+    body: { data: { label: 'Race key', limit: 5, limit_remaining: 4, usage: 1, limit_reset: 'daily' } },
+  });
+  const refresh = await refreshPromise;
+  assert.equal(refresh.statusCode, 409);
+  assert.equal((refresh.json() as { error: { code: string } }).error.code, 'connection_revoked');
+
+  const row = harness.db
+    .prepare(
+      'SELECT status, provider_limit_units, provider_used_units, refresh_version, credential_ciphertext FROM provider_connections WHERE id = ?',
+    )
+    .get(created.connection.id) as {
+    status: string;
+    provider_limit_units: number;
+    provider_used_units: number;
+    refresh_version: number;
+    credential_ciphertext: string;
+  };
+  assert.equal(row.status, 'revoked');
+  assert.equal(row.provider_limit_units, 10_000_000, 'the in-flight refresh does not update the revoked row');
+  assert.equal(row.provider_used_units, 5_000_000);
+  assert.equal(row.refresh_version, 0);
+  assert.equal(row.credential_ciphertext, '');
+});
+
+test('an older refresh response cannot overwrite a newer refresh snapshot', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Order key', limit: 10, limit_remaining: 9, usage: 1, limit_reset: 'weekly' } },
+  });
+  const created = (await connect(ada, { provider: 'openrouter', apiKey: 'sk-or-v1-out-of-order-key-777777' })).json() as {
+    connection: ConnectionView;
+  };
+  const firstReply = deferredReply();
+  const secondReply = deferredReply();
+  let call = 0;
+  let secondStarted!: () => void;
+  const secondStartedPromise = new Promise<void>((resolve) => {
+    secondStarted = resolve;
+  });
+  upstream.openRouter = () => {
+    call += 1;
+    if (call === 1) return firstReply.promise;
+    secondStarted();
+    return secondReply.promise;
+  };
+
+  const firstRefresh = ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/refresh`,
+    csrf: true,
+  });
+  await waitForCondition(() => call === 1, 'first refresh should reach the mock provider');
+  const secondRefresh = ada.request({
+    method: 'POST',
+    url: `/api/providers/connections/${created.connection.id}/refresh`,
+    csrf: true,
+  });
+  await secondStartedPromise;
+
+  secondReply.resolve({
+    status: 200,
+    body: { data: { label: 'Order key', limit: 8, limit_remaining: 6, usage: 2, limit_reset: 'weekly' } },
+  });
+  const newer = await secondRefresh;
+  assert.equal(newer.statusCode, 200, newer.body);
+
+  firstReply.resolve({
+    status: 200,
+    body: { data: { label: 'Order key', limit: 10, limit_remaining: 7, usage: 3, limit_reset: 'daily' } },
+  });
+  const older = await firstRefresh;
+  assert.equal(older.statusCode, 409);
+  assert.equal((older.json() as { error: { code: string } }).error.code, 'refresh_superseded');
+
+  const stored = (await ada.request({ method: 'GET', url: '/api/providers' })).json() as { connections: ConnectionView[] };
+  const connection = stored.connections.find((item) => item.id === created.connection.id)!;
+  assert.equal(connection.usage.limitUnits, 8_000_000);
+  assert.equal(connection.usage.usedUnits, 2_000_000);
+  assert.equal(connection.usage.remainingUnits, 6_000_000);
+  assert.equal(connection.usage.resetCadence, 'weekly');
+  const row = harness.db
+    .prepare('SELECT refresh_version FROM provider_connections WHERE id = ?')
+    .get(created.connection.id) as { refresh_version: number };
+  assert.equal(row.refresh_version, 1);
 });
 
 test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {

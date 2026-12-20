@@ -203,4 +203,7 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_events_group_idx ON audit_events(group_id, created_at);
   `,
+  `
+  ALTER TABLE provider_connections ADD COLUMN refresh_version INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

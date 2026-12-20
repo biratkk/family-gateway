@@ -13,12 +13,14 @@ export interface UpstreamReply {
   body: unknown;
 }
 
+export type UpstreamHandler = (request: UpstreamRequest) => UpstreamReply | Promise<UpstreamReply>;
+
 export interface MockUpstream {
   baseUrl: string;
   requests: UpstreamRequest[];
-  openRouter: (request: UpstreamRequest) => UpstreamReply;
-  anthropic: (request: UpstreamRequest) => UpstreamReply;
-  openai: (request: UpstreamRequest) => UpstreamReply;
+  openRouter: UpstreamHandler;
+  anthropic: UpstreamHandler;
+  openai: UpstreamHandler;
   close(): Promise<void>;
 }
 
@@ -41,7 +43,7 @@ export async function startMockUpstream(): Promise<MockUpstream> {
     close: async () => undefined,
   };
 
-  const handler = (request: IncomingMessage, response: ServerResponse): void => {
+  const handler = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     const recorded: UpstreamRequest = {
       method: request.method ?? 'GET',
@@ -53,18 +55,23 @@ export async function startMockUpstream(): Promise<MockUpstream> {
     };
     requests.push(recorded);
     if (recorded.method === 'GET' && url.pathname === '/openrouter/key') {
-      return send(response, state.openRouter(recorded));
+      return send(response, await state.openRouter(recorded));
     }
     if (recorded.method === 'GET' && url.pathname === '/anthropic/v1/models') {
-      return send(response, state.anthropic(recorded));
+      return send(response, await state.anthropic(recorded));
     }
     if (recorded.method === 'GET' && url.pathname === '/openai/v1/models') {
-      return send(response, state.openai(recorded));
+      return send(response, await state.openai(recorded));
     }
     return send(response, { status: 404, body: { error: 'not_found' } });
   };
 
-  const server: Server = createServer(handler);
+  const server: Server = createServer((request, response) => {
+    handler(request, response).catch(() => {
+      response.writeHead(500, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: 'mock_upstream_error' }));
+    });
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Mock upstream did not bind to a port.');
