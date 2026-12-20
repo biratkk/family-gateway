@@ -12,3 +12,4 @@
 4. Do not write unnecessary comments.
 5. Put imports at the top of each file.
 6. Use React and shadcn/ui for the UI.
+7. Do not use thick or curved left-edge borders or inset outlines as decoration. Use no border, a straight 1px left border, or a consistent border on all sides.
