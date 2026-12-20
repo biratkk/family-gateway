@@ -72,7 +72,7 @@
     margin: 0;
     font-family: var(--font-display);
     font-style: normal;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.15;
     letter-spacing: -0.02em;
     color: var(--color-ink);
@@ -241,7 +241,7 @@
   .brand-wordmark {
     font-family: var(--font-display);
     font-size: 1.0625rem;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.015em;
     white-space: nowrap;
   }
@@ -308,7 +308,6 @@
     font-weight: 600;
     text-decoration: none;
     white-space: nowrap;
-    box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.18);
     transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
   }
 
@@ -324,8 +323,8 @@
     display: none;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: var(--tap);
+    height: var(--tap);
     flex: none;
     border: var(--rule-hair) solid var(--color-rule-2);
     border-radius: var(--radius-md);
@@ -407,8 +406,13 @@
 
   @media (max-width: 899px) {
     .site-nav__inner .nav-actions [data-slot='button'] {
-      height: 38px;
+      height: var(--tap);
       padding-inline: 12px;
+    }
+
+    .site-nav__inner .nav-cta {
+      height: var(--tap);
+      padding-inline: 16px;
     }
   }
 
@@ -444,7 +448,7 @@
     }
 
     .nav-cta {
-      height: 36px;
+      height: var(--tap);
       padding-inline: 14px;
     }
   }
@@ -481,7 +485,7 @@
   .footer-col-title {
     font-family: var(--font-display);
     font-size: var(--text-sm);
-    font-weight: 700;
+    font-weight: 600;
     color: var(--color-ink);
     margin-bottom: var(--space-3);
   }
@@ -536,7 +540,7 @@
   .page-title {
     font-family: var(--font-display);
     font-size: var(--text-display-s);
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.05;
     letter-spacing: -0.032em;
     color: var(--color-ink);
@@ -571,7 +575,7 @@
   .section-title {
     font-family: var(--font-display);
     font-size: clamp(1.375rem, 2.2vw, 1.75rem);
-    font-weight: 800;
+    font-weight: 600;
     line-height: 1.15;
     letter-spacing: -0.028em;
     color: var(--color-ink);
@@ -846,7 +850,7 @@
     color: var(--color-accent-strong);
     font-family: var(--font-display);
     font-size: var(--text-base);
-    font-weight: 700;
+    font-weight: 600;
   }
 
   .stat-line {
@@ -935,7 +939,7 @@
   .hero-title {
     font-family: var(--font-display);
     font-size: var(--text-display);
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1;
     letter-spacing: -0.038em;
     max-width: 13ch;
@@ -1020,7 +1024,7 @@
     max-width: 24ch;
     font-family: var(--font-display);
     font-size: 1.125rem;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.3;
     letter-spacing: -0.015em;
     color: var(--color-ink);
@@ -1182,7 +1186,7 @@
   .doc-title {
     font-family: var(--font-display);
     font-size: clamp(1.5rem, 2.8vw, 2.125rem);
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.12;
     letter-spacing: -0.03em;
     max-width: 22ch;
@@ -1305,7 +1309,7 @@
   .provider-entry__name {
     font-family: var(--font-display);
     font-size: 1.1875rem;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.015em;
   }
 
@@ -1494,7 +1498,7 @@
     gap: var(--space-2);
     font-family: var(--font-display);
     font-size: 1.25rem;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.2;
   }
@@ -1545,7 +1549,7 @@
     font-family: var(--font-display);
     font-variant-numeric: tabular-nums;
     font-size: clamp(1.5rem, 2.4vw, 2rem);
-    font-weight: 800;
+    font-weight: 700;
     letter-spacing: -0.03em;
     line-height: 1.05;
     color: var(--color-ink);
@@ -1606,7 +1610,7 @@
   .allowance-empty__title {
     font-family: var(--font-display);
     font-size: clamp(1.25rem, 2.4vw, 1.5rem);
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--color-ink);
   }
@@ -1645,7 +1649,7 @@
     font-family: var(--font-display);
     font-variant-numeric: tabular-nums;
     font-size: clamp(1.75rem, 2.6vw, 2.25rem);
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1;
     letter-spacing: -0.03em;
     color: var(--color-ink);
@@ -1806,4 +1810,23 @@
   border-color: color-mix(in oklch, var(--color-warn), transparent 70%);
   background: var(--color-warn-soft);
   color: var(--color-warn);
+}
+
+@media (max-width: 899px) {
+  .site-nav .nav-actions [data-slot='button'] {
+    height: var(--tap);
+    min-height: var(--tap);
+    padding-inline: 12px;
+  }
+
+  .site-nav .nav-cta {
+    height: var(--tap);
+    min-height: var(--tap);
+    padding-inline: 16px;
+  }
+
+  .site-nav .menu-toggle {
+    width: var(--tap);
+    height: var(--tap);
+  }
 }

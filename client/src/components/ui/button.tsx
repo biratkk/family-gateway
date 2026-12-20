@@ -9,7 +9,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-[var(--color-accent)] text-[var(--color-accent-ink)] shadow-[inset_0_1px_0_oklch(100%_0_0/0.18)] hover:bg-[color-mix(in_oklch,var(--color-accent),var(--color-ink)_12%)]",
+          "bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:bg-[color-mix(in_oklch,var(--color-accent),var(--color-ink)_12%)]",
         outline:
           "border-[var(--color-rule-2)] bg-[var(--color-card)] text-[var(--color-ink)] hover:border-[var(--color-ink-3)] hover:bg-[var(--color-paper-2)]",
         secondary:
