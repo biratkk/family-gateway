@@ -1,6 +1,6 @@
 # Family Gateway
 
-Share the AI usage you don't need. Family Gateway is a private allowance ledger: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information. Requests for shared allowance are recorded, but refused with a clear reason until a provider is verified as supporting allowance sharing.
+Share the AI usage you don't need. Family Gateway is a private allowance ledger: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information. Allowance sharing stays switched off until a provider is verified as supporting it, so request attempts today are refused with a clear reason and nothing is recorded or transferred.
 
 This repository is a first vertical slice. Read [Limitations](#limitations) before expecting it to share or route AI usage.
 
@@ -49,24 +49,24 @@ The Vite dev server proxies API and auth calls to the backend; open the URL Vite
 
 ## What works today
 
-- **Sign-in**: Google OIDC with state, nonce, PKCE, a signed HttpOnly session cookie, CSRF protection on mutations, and sign-out that ends only the current session. Repeat sign-in returns to the same account. The gated development sign-in form exists for local testing only.
-- **Private groups**: create a group, invite by email with a single-use token shown once and a seven-day expiry, accept only with the matching Google account email, revoke an invitation, remove a member, leave or delete a group. Outsiders and removed members get no group details, requests, or live notification links.
-- **Provider connections**: connect Anthropic, OpenAI, or OpenRouter API keys. The key is verified against the provider before it is saved and encrypted at rest. Keys are never returned by the API or written to logs. Disconnecting deletes the stored key and revokes pending requests.
-  - OpenRouter usage is read from OpenRouter's key endpoint: spend, key limit, and reset information when reported. No limit reported means the balance is unknown.
+- **Sign-in**: Google OIDC with state, nonce, PKCE, a signed HttpOnly session cookie, CSRF protection on mutations, and sign-out that ends only the current session. The Google sign-in start and callback routes are rate limited per client IP. Repeat sign-in returns to the same account. The gated development sign-in form exists for local testing only.
+- **Private groups**: create a group, invite by email with a single-use token shown once and a seven-day expiry, accept only with the matching Google account email, revoke an invitation, remove a member, leave or delete a group. Outsiders and removed members get no group details, requests, activity, or live notification links. Request history and request activity are visible only to current members who are parties to each request.
+- **Provider connections**: connect Anthropic, OpenAI, or OpenRouter API keys. The key is verified against the provider before it is saved and encrypted at rest. Keys are never returned by the API or written to logs. Disconnecting marks the connection disconnected, deletes the stored ciphertext, IV, and tag, and stops active shares and pending requests. Refreshing a connection updates its stored snapshot; a failed refresh keeps the last verified snapshot.
+  - OpenRouter usage is read from OpenRouter's key endpoint: spend and key limit when reported, plus a reset time estimated from the key's reset cadence and labelled as an estimate. Missing spend stays unknown and is never treated as zero. No limit reported means the balance is unknown.
   - Anthropic and OpenAI keys are verified only; usage and limits are not read yet and are shown as unavailable.
-- **Allowance requests**: members can create requests, the requester can cancel a pending request, the recipient can decline it, and pending requests expire when their usage window ends. Every request is refused with `409 sharing_unsupported` while the provider is unverified, or `409 no_eligible_connection` / `409 allowance_unknown` when appropriate. The refusal says why and that nothing was sent and no balance changed.
-- **Web client**: React, React Router, Tailwind CSS, and shadcn-style components with a custom "Garden Ledger" design. Pages cover the landing page, sign-in, invite acceptance, dashboard, group ledger, provider connections, and coding tools. Layouts fit 320, 375, 414, and 768 pixel viewports. The server sends the built client with a strict Content Security Policy and SPA fallback.
+- **Allowance requests (gated)**: request attempts are refused before anything is written. The server returns `409 no_eligible_connection` when the recipient has no active key for that provider, or `409 sharing_unsupported` because no launch provider is verified for sharing. The refusal says why and that nothing was sent and no balance changed. The API also supports canceling, declining, and expiring already-stored requests, which is covered by integration tests with seeded records; no current provider can create a new stored request, and there is no approval path.
+- **Web client**: React, React Router, Tailwind CSS, and shadcn/ui components (generated with the shadcn CLI) with a custom "Garden Ledger" theme. Pages cover the landing page, sign-in, invite acceptance, dashboard, group ledger, provider connections, and coding tools. E2E checks the landing, provider, dashboard, and coding-tools pages fit 320, 375, 414, and 768 pixel viewports, and the group page fits 375px. The server sends the built client with a strict Content Security Policy and SPA fallback.
 
 ## What is gated and not implemented
 
 No launch provider (Anthropic, OpenAI, OpenRouter) is verified as supporting allowance sharing between Family Gateway members. The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. In particular:
 
-- **No approving, reserving, or sharing of allowances.** There is no share ledger, reservation, or spend from another member's key. Requests stay pending until canceled, declined, or expired.
+- **No approving, reserving, or sharing of allowances.** There is no share ledger, reservation, or spend from another member's key. Because request creation is refused while sharing is gated, no request can be created through the UI or API today. Previously stored requests can still be canceled, declined, or expired.
 - **No AI proxy or routing.** No endpoint forwards prompts to a provider, and no tokens, spend, or balances are deducted or granted.
 - **No coding-tool gateway credentials.** The coding tools page lists OpenCode, T3Code, and Pi as not available yet. No tool can connect, and no gateway API keys are issued.
 - **OpenRouter sharing stays off** until its sharing terms are verified. Its usage display is read-only information for the key owner.
 - **Anthropic and OpenAI usage tracking** is not implemented; the UI says "Usage tracking not available yet" and does not invent a balance.
-- **Rate limiting is in-memory per process.** It does not coordinate across multiple server processes.
+- **Rate limiting is in-memory per process.** It does not coordinate across multiple server processes. Google sign-in start/callback, development sign-in, and most mutating routes are rate limited; the AI call limit settings are unused because there is no proxy route yet.
 - **No admin, billing, or background job worker.** Request expiry and invitation expiry are evaluated when the relevant records are read or acted on.
 
 ## Tests
@@ -79,9 +79,9 @@ npm test
 npm run test:e2e
 ```
 
-`npm test` runs 36 unit and integration tests with Node's test runner against Fastify's in-process app and mock OIDC and provider upstreams.
+`npm test` runs the unit and integration tests with Node's test runner against Fastify's in-process app and mock OIDC and provider upstreams.
 
-`npm run test:e2e` starts the real server on a free port with a temporary SQLite database, mock OIDC and provider upstreams, and the built client, then drives Chromium through Playwright. It covers static headers, landing honesty and responsiveness, Google sign-in and repeat sign-in, private group invites and revocation, email mismatch, member removal and access loss, provider usage and key secrecy, refused allowance requests, coding-tool gating, and leaving a group. Run `npm run build` first so `dist/client` exists, and run `npx playwright install chromium` once.
+`npm run test:e2e` starts the real server on a free port with a temporary SQLite database, mock OIDC and provider upstreams, and the built client, then drives Chromium through Playwright. It covers static headers, landing honesty and responsiveness, Google sign-in and repeat sign-in, public auth route rate limits, private group invites and revocation, email mismatch, member removal and access loss, request history visibility for parties and after leaving, provider usage with missing spend and labelled reset estimates, key secrecy, credential deletion at rest, refused allowance requests, coding-tool gating, and leaving a group. Run `npm run build` first so `dist/client` exists, and run `npx playwright install chromium` once.
 
 `npm run test:all` runs the build, unit/integration tests, and end-to-end tests in order.
 
