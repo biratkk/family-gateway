@@ -443,6 +443,14 @@ test('private group invites work once, revoked and mismatched invites fail, and 
   await grace.getByRole('button', { name: 'Sign in for development' }).click();
   await grace.waitForURL(new RegExp(`/invite/`));
   await grace.getByRole('heading', { name: 'Join Lovelace House' }).waitFor({ state: 'visible' });
+  const readyInviteText = await grace.locator('.form-panel').innerText();
+  assert.ok(readyInviteText.includes('Group members can see each other’s names and group activity.'));
+  assert.ok(readyInviteText.includes('Requests are visible only to the members who sent or received them.'));
+  assert.ok(
+    readyInviteText.includes(
+      'Allowance sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
+    ),
+  );
   await grace.getByRole('button', { name: 'Join Lovelace House', exact: true }).click();
   await grace.waitForURL(new RegExp(`/app/groups/${groupId}$`));
   await grace.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
@@ -1329,6 +1337,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
     'Sharing readiness',
     'No request can be sent from this group yet.',
     'Approval, reservation, and balance changes remain gated',
+    'until Family Gateway verifies a provider-supported member-sharing mechanism.',
     'Nothing on this page creates a request or changes a balance.',
     'Anthropic',
     'Sharing not supported',

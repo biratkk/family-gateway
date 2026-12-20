@@ -303,8 +303,8 @@ export function ProvidersPage() {
           What each provider supports
         </h2>
         <p className="section-lede">
-          No launch provider is marked as supporting sharing. Subscription logins are never pooled or treated as
-          transferable, and an unknown limit is never shown as a confirmed balance.
+          Family Gateway has no verified provider-supported member-sharing mechanism. Subscription logins are never
+          pooled or treated as transferable, and an unknown limit is never shown as a confirmed balance.
         </p>
         <div className="provider-grid">
           {providers.map((info) => (

@@ -186,7 +186,8 @@ export function InvitePage() {
             <>
               <p className="small">
                 Accepting adds you to <strong>{invitation.groupName}</strong>. Group members can see each other’s names
-                and requests inside the group. Allowance sharing stays off until a provider is verified for it.
+                and group activity. Requests are visible only to the members who sent or received them. Allowance
+                sharing stays off in Family Gateway until a provider-supported member-sharing mechanism is verified.
               </p>
               <div className="btn-row">
                 <Button type="button" onClick={accept} disabled={busy} aria-busy={busy}>

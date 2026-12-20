@@ -261,16 +261,16 @@ export function GroupPage() {
           Requests
         </h2>
         <p className="section-lede">
-          Sharing is off for every provider until one verifies a supported allowance-sharing mechanism. This read-only
-          view shows why each provider cannot be used for an allowance request and where a real next step exists.
-          Approval, reservation, and balance changes stay off.
+          Family Gateway has no verified provider-supported member-sharing mechanism, so sharing is off for every
+          provider. This read-only view shows why each provider cannot be used for an allowance request and where a real
+          next step exists. Approval, reservation, and balance changes stay off.
         </p>
 
         {otherMembers.length === 0 ? (
           <p className="section-lede mt-4">
             {isOwner
-              ? 'Invite another member below to make this a shared group. Sharing stays off for every provider.'
-              : 'This group has no other members yet. Ask the owner to invite someone. Sharing stays off for every provider.'}
+              ? 'Invite another member below to make this a shared group. Sharing stays off in Family Gateway for every provider.'
+              : 'This group has no other members yet. Ask the owner to invite someone. Sharing stays off in Family Gateway for every provider.'}
           </p>
         ) : null}
 
@@ -284,8 +284,8 @@ export function GroupPage() {
           <Alert className={WARN_ALERT_CLASS} role="status">
             <span className="block font-semibold">No request can be sent from this group yet.</span>
             <span className="block">
-              Approval, reservation, and balance changes remain gated until a provider supports and Family Gateway
-              verifies an allowance-sharing mechanism. Nothing on this page creates a request or changes a balance.
+              Approval, reservation, and balance changes remain gated until Family Gateway verifies a provider-supported
+              member-sharing mechanism. Nothing on this page creates a request or changes a balance.
             </span>
           </Alert>
           <div className="ledger">
@@ -376,7 +376,8 @@ export function GroupPage() {
                         Decline
                       </Button>
                       <span className="xs muted">
-                        Approving is unavailable until a provider is verified for sharing.
+                        Approving is unavailable until Family Gateway verifies a provider-supported member-sharing
+                        mechanism.
                       </span>
                     </div>
                   ) : null}

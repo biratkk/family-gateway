@@ -294,6 +294,11 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
 
   const gatingText = await page.locator('.alert--warn').first().innerText();
   assert.match(gatingText, /Sharing is off for now\./);
+  assert.match(gatingText, /Family Gateway has no verified provider-supported member-sharing mechanism for any launch provider/);
+  assert.equal(
+    gatingText.includes('No launch provider has verified that allowance sharing between accounts is allowed'),
+    false,
+  );
   assert.match(gatingText, /No balances change/);
 
   upstream.openRouter = () => ({

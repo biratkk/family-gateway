@@ -139,6 +139,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
       'Read-only. Nothing here creates a request or changes a balance.',
       'No request can be sent from this group yet.',
       'Approval, reservation, and balance changes remain gated',
+      'until Family Gateway verifies a provider-supported member-sharing mechanism.',
       'Anthropic',
       'Sharing not supported',
       'Family Gateway does not support allowance sharing for Anthropic and never pools subscription logins.',

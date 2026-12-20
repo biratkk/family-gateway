@@ -2,7 +2,7 @@
 
 Share the AI usage you don't need. Family Gateway is a private allowance ledger: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information.
 
-Allowance sharing stays switched off until a provider is verified as supporting it, so request attempts today are refused with a clear reason and nothing is recorded or transferred. The only routing path is an opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection, disabled by default. Read [Limitations](#what-is-gated-and-not-implemented) before expecting it to share or route AI usage.
+Allowance sharing stays switched off until Family Gateway verifies a provider-supported member-sharing mechanism, so request attempts today are refused with a clear reason and nothing is recorded or transferred. The only routing path is an opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection, disabled by default. Read [Limitations](#what-is-gated-and-not-implemented) before expecting it to share or route AI usage.
 
 ## Prerequisites
 
@@ -123,12 +123,12 @@ The Vite dev server proxies API and auth calls to the backend; open the URL Vite
 
 ## What is gated and not implemented
 
-No launch provider (Anthropic, OpenAI, OpenRouter) is verified as supporting allowance sharing between Family Gateway members. The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. In particular:
+Family Gateway has no verified provider-supported member-to-member allowance-sharing mechanism for any launch provider (Anthropic, OpenAI, OpenRouter). The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. In particular:
 
 - **No approving, reserving, or sharing of allowances.** There is no share ledger, reservation, or spend from another member's key. Because request creation is refused while sharing is gated, no request can be created through the UI or API today. Previously stored requests can still be canceled, declined, or expired.
 - **No AI proxy or routing for allowance sharing.** The only proxy route is the opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection. It never forwards prompts to another member's connection, and no tokens, spend, or balances are deducted, granted, reserved, or shared.
 - **Coding-tool gateway credentials are limited to the opt-in OpenCode pilot.** T3Code and Pi remain unavailable and no other tool can connect. The OpenCode pilot is disabled by default and is not a provider-approved sharing feature; confirm provider and model terms before enabling it.
-- **OpenRouter sharing stays off** until its sharing terms are verified. Its usage display is read-only information for the key owner.
+- **OpenRouter sharing stays off in Family Gateway** until a provider-supported member-sharing mechanism is verified. Its usage display is read-only information for the key owner.
 - **Anthropic and OpenAI usage tracking** is not implemented; the UI says "Usage tracking not available yet" and does not invent a balance. The OpenCode pilot works only with OpenRouter connections.
 - **Rate limiting is in-memory per process and is not a spending limit.** Cooperating Family Gateway processes are gated to one writer per canonical database pathname, so the in-memory rate limits and active-call registry have a single owner among cooperating processes. Google sign-in start/callback, development sign-in, and most mutating routes are rate limited; the AI call limit and preflight estimated token throttle apply to OpenCode pilot calls. Valid provider-reported prompt and completion tokens reconcile the same call's preflight budget entry; calls crossing the rate window charge valid reported usage in the completion window, while missing, partial, or invalid usage leaves no new-window charge and records unknown rather than invented usage. Estimates and reconciliations are still not accurate bills and do not cap provider spending. The configured output cap is requested from the provider and is not a guaranteed billing ceiling, and provider/model terms remain your responsibility. Revocation blocks new calls immediately, while cancellation of already active calls is best effort and charges already incurred cannot be undone.
 - **No admin, billing, or background job worker.** Request expiry and invitation expiry are evaluated when the relevant records are read or acted on. Family Gateway has no billing reconciliation against a provider bill or hard spending cutoff.
