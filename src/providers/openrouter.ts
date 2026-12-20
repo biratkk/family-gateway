@@ -38,6 +38,7 @@ export const verifyOpenRouter: ProviderVerifier = async ({ apiKey, config, fetch
 
   if (limit !== null) {
     const remaining = reportedRemaining !== null ? reportedRemaining : usage !== null ? Math.max(0, limit - usage) : null;
+    if (reportedRemaining === null && remaining !== null) meta.remainingCalculated = true;
     const resetAt = nextResetAt(resetCadence, clock.now());
     if (resetAt) meta.resetTimeEstimated = true;
     const snapshot: VerificationSnapshot = {

@@ -79,6 +79,7 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
       limitUnits: null,
       usedUnits: null,
       remainingUnits: null,
+      remainingCalculated: false,
       resetsAt: null,
       resetCadence: null,
       resetTimeEstimated: false,
@@ -88,12 +89,17 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
   }
   if (row.provider_limit_source === 'reported' && row.provider_limit_units !== null) {
     const resetTimeEstimated = row.provider_reset_at !== null && meta.resetTimeEstimated === true;
+    const remainingCalculated = row.provider_remaining_units !== null && meta.remainingCalculated === true;
     const noteParts = ['Limit reported by OpenRouter for this key.'];
     if (row.provider_used_units === null) {
       noteParts.push(
         row.provider_remaining_units === null
           ? 'OpenRouter did not report spend for this key, so spend and remaining balance are unknown.'
           : 'OpenRouter did not report spend for this key, so spend is unknown. The remaining balance is the amount OpenRouter reported.',
+      );
+    } else if (remainingCalculated) {
+      noteParts.push(
+        'Remaining is calculated by Family Gateway as the reported limit minus reported spend, because OpenRouter did not report a remaining balance.',
       );
     }
     if (resetTimeEstimated) {
@@ -108,6 +114,7 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
       limitUnits: row.provider_limit_units,
       usedUnits: row.provider_used_units,
       remainingUnits: row.provider_remaining_units,
+      remainingCalculated,
       resetsAt: row.provider_reset_at,
       resetCadence,
       resetTimeEstimated,
@@ -120,6 +127,7 @@ function usageFor(row: ConnectionRow, meta: Record<string, unknown>): Connection
     limitUnits: null,
     usedUnits: row.provider_used_units,
     remainingUnits: null,
+    remainingCalculated: false,
     resetsAt: null,
     resetCadence: null,
     resetTimeEstimated: false,

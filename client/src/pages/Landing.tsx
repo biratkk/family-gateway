@@ -52,7 +52,7 @@ const PROVIDER_LEDGER: ProviderLedgerRow[] = [
     trackingVariant: 'default',
     paragraphs: [
       'OpenRouter has not been verified as allowing one member’s allowance to be transferred to another member, so sharing stays off. Family Gateway will not spend from a connected key on anyone else’s behalf.',
-      'Family Gateway reads spend and any key limit from OpenRouter’s own key endpoint. When OpenRouter reports a key limit, it is shown with a reset time estimated from the key’s reset cadence and labelled as an estimate. Missing spend stays unknown instead of becoming zero, and when OpenRouter reports no limit, the remaining balance stays unknown.',
+      'Family Gateway reads spend and any key limit from OpenRouter’s own key endpoint. When OpenRouter reports a key limit, it is shown with a reset time estimated from the key’s reset cadence and labelled as an estimate. If OpenRouter omits the remaining balance, any remaining amount is calculated from the reported limit minus reported spend and labelled as calculated. Missing spend stays unknown instead of becoming zero, and when OpenRouter reports no limit, the remaining balance stays unknown.',
     ],
     docsUrl: 'https://openrouter.ai/docs/api-reference/overview',
   },

@@ -76,7 +76,19 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
           Used: <strong>{usage.usedUnits !== null ? formatUsd(usage.usedUnits) : 'Unknown'}</strong>
         </span>
         <span>
-          Remaining: <strong>{usage.remainingUnits !== null ? formatUsd(usage.remainingUnits) : 'Unknown'}</strong>
+          {usage.remainingUnits === null ? (
+            <>
+              Remaining: <strong>Unknown</strong>
+            </>
+          ) : usage.remainingCalculated ? (
+            <>
+              Calculated remaining: <strong>{formatUsd(usage.remainingUnits)}</strong>
+            </>
+          ) : (
+            <>
+              Remaining: <strong>{formatUsd(usage.remainingUnits)}</strong>
+            </>
+          )}
         </span>
         <span>{formatResetTime(usage.resetsAt, usage.resetTimeEstimated)}</span>
       </div>

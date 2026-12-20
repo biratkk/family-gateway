@@ -216,6 +216,7 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
     'Credentials stay private.',
     'Family Gateway never pools subscription logins.',
     'reset time estimated from the key’s reset cadence and labelled as an estimate',
+    'labelled as calculated',
     'Missing spend stays unknown instead of becoming zero',
     'Only current members who sent or received a request can see it.',
     'Disconnecting deletes the stored credential.',
@@ -606,6 +607,27 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.equal(missingUsageText.includes('Remaining: $'), false, 'missing spend is not turned into a balance');
   assert.equal(missingUsageText.includes('Resets '), false, 'the estimated reset time is labelled as estimated');
 
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Calculated remaining key', limit: 20, limit_remaining: null, usage: 4, limit_reset: null } },
+  });
+  await chooseOption(page, '#connect-provider', 'OpenRouter');
+  await page.locator('#connect-label').fill('Calculated remaining key');
+  await page.locator('#connect-key').fill('sk-or-v1-calculated-remaining-key-1357');
+  await page.getByRole('button', { name: 'Verify and connect' }).click();
+  const calculatedCard = page.locator('article.ledger-row').filter({ hasText: 'Calculated remaining key' });
+  await calculatedCard.waitFor({ state: 'visible' });
+  const calculatedText = await calculatedCard.innerText();
+  for (const expected of [
+    'Limit: $20.00',
+    'Used: $4.00',
+    'Calculated remaining: $16.00',
+    'Remaining is calculated by Family Gateway as the reported limit minus reported spend',
+  ]) {
+    assert.ok(calculatedText.includes(expected), `calculated-remaining card should include: ${expected} (got: ${calculatedText})`);
+  }
+  assert.equal(calculatedText.includes('Remaining: $'), false, 'omitted remaining is not shown as provider-reported');
+
   const anthropicKey = 'sk-ant-api03-secret-claude-key-9999';
   await chooseOption(page, '#connect-provider', 'Anthropic');
   await page.locator('#connect-label').fill('Claude key');
@@ -701,6 +723,9 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.ok(dashboardText.includes('OpenRouter · Missing usage key'));
   assert.ok(dashboardText.includes('Remaining unknown'));
   assert.ok(dashboardText.includes('Spend unknown of $20.00'));
+  assert.ok(dashboardText.includes('OpenRouter · Calculated remaining key'));
+  assert.ok(dashboardText.includes('$16.00 remaining (calculated)'));
+  assert.ok(dashboardText.includes('Remaining calculated from the reported limit minus reported spend'));
   assert.equal(dashboardText.includes('$0.00 used'), false, 'missing spend is not shown as zero on the dashboard');
   assert.equal(dashboardText.includes('Claude key'), false, 'revoked connections are not listed as active allowances');
   assert.ok(dashboardText.includes('Sharing not available'));

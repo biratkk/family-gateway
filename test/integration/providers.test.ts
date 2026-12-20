@@ -64,6 +64,8 @@ test('OpenRouter connection reports a real provider limit, spend, and reset when
   assert.equal(connection.usage.limitUnits, 20_000_000);
   assert.equal(connection.usage.usedUnits, 5_000_000);
   assert.equal(connection.usage.remainingUnits, 15_000_000);
+  assert.equal(connection.usage.remainingCalculated, false);
+  assert.doesNotMatch(connection.usage.note, /Remaining is calculated by Family Gateway/);
   assert.equal(connection.usage.resetCadence, 'weekly');
   assert.equal(connection.usage.resetsAt, '2026-12-21T00:00:00.000Z');
   assert.equal(connection.usage.resetTimeEstimated, true);
@@ -165,6 +167,25 @@ test('OpenRouter keeps a reported remaining balance when only spend is missing',
   assert.equal(usage.resetsAt, null);
   assert.match(usage.note, /The remaining balance is the amount OpenRouter reported/);
   assert.doesNotMatch(usage.note, /remaining balance are unknown/);
+});
+
+test('OpenRouter omitted remaining balance is calculated and labelled as calculated', async () => {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label: 'Calculated key', limit: 20, limit_remaining: null, usage: 5, limit_reset: null } },
+  });
+  const response = await connect(ada, {
+    provider: 'openrouter',
+    apiKey: 'sk-or-v1-calculated-remaining-key-333333',
+    label: 'Calculated key',
+  });
+  assert.equal(response.statusCode, 201, response.body);
+  const usage = (response.json() as { connection: ConnectionView }).connection.usage;
+  assert.equal(usage.limitUnits, 20_000_000);
+  assert.equal(usage.usedUnits, 5_000_000);
+  assert.equal(usage.remainingUnits, 15_000_000);
+  assert.equal(usage.remainingCalculated, true);
+  assert.match(usage.note, /Remaining is calculated by Family Gateway as the reported limit minus reported spend/);
 });
 
 test('rejected keys, upstream errors, and unreachable providers save nothing and never leak the key', async () => {
