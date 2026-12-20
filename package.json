@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Share the AI usage you don't need.",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.13"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",

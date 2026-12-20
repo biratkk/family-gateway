@@ -1,0 +1,107 @@
+# Family Gateway
+
+Share the AI usage you don't need. Family Gateway is a private allowance ledger: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information. Requests for shared allowance are recorded, but refused with a clear reason until a provider is verified as supporting allowance sharing.
+
+This repository is a first vertical slice. Read [Limitations](#limitations) before expecting it to share or route AI usage.
+
+## Prerequisites
+
+- Node.js 22.13 or newer (tested on Node 26.2). The server uses native TypeScript type stripping and the built-in `node:sqlite` module.
+- npm.
+- For real sign-in: a Google Cloud OAuth 2.0 Web application client with the redirect URI `<APP_BASE_URL>/auth/callback` (for local use, `http://localhost:3000/auth/callback`). Google sign-in uses OpenID Connect with the `openid email profile` scopes only.
+- For local development without Google: `AUTH_DEV_MODE=true` enables a local sign-in form. Never enable it in production; the server refuses to start in production with it on.
+- For end-to-end tests: Playwright's Chromium browser installed with `npx playwright install chromium`.
+
+## Setup
+
+```sh
+npm install
+cp .env.example .env
+openssl rand -base64 32
+```
+
+Put the generated value in `FAMILY_GATEWAY_ENCRYPTION_KEY` in `.env`. Then choose at least one sign-in method:
+
+- Google: set `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` from Google Cloud. `OIDC_REDIRECT_URI` defaults to `<APP_BASE_URL>/auth/callback`.
+- Local development: set `AUTH_DEV_MODE=true`.
+
+Provider keys are encrypted at rest with the encryption key. Changing that key makes existing stored provider keys unreadable, so keep it stable and backed up.
+
+The database file is created and migrated on server start. To migrate without starting the server, run `npm run db:migrate`.
+
+## Run
+
+```sh
+npm run build
+npm start
+```
+
+The server listens on `HOST:PORT` (default `http://127.0.0.1:3000`) and serves the built web client from `CLIENT_DIST_PATH` (default `dist/client`). Open `APP_BASE_URL` in a browser.
+
+For development with a mock-free workflow, run the server and the Vite dev server in two terminals:
+
+```sh
+npm run dev
+npm run dev:client
+```
+
+The Vite dev server proxies API and auth calls to the backend; open the URL Vite prints. `AUTH_DEV_MODE=true` must be set in `.env` to use the local sign-in form.
+
+## What works today
+
+- **Sign-in**: Google OIDC with state, nonce, PKCE, a signed HttpOnly session cookie, CSRF protection on mutations, and sign-out that ends only the current session. Repeat sign-in returns to the same account. The gated development sign-in form exists for local testing only.
+- **Private groups**: create a group, invite by email with a single-use token shown once and a seven-day expiry, accept only with the matching Google account email, revoke an invitation, remove a member, leave or delete a group. Outsiders and removed members get no group details, requests, or live notification links.
+- **Provider connections**: connect Anthropic, OpenAI, or OpenRouter API keys. The key is verified against the provider before it is saved and encrypted at rest. Keys are never returned by the API or written to logs. Disconnecting deletes the stored key and revokes pending requests.
+  - OpenRouter usage is read from OpenRouter's key endpoint: spend, key limit, and reset information when reported. No limit reported means the balance is unknown.
+  - Anthropic and OpenAI keys are verified only; usage and limits are not read yet and are shown as unavailable.
+- **Allowance requests**: members can create requests, the requester can cancel a pending request, the recipient can decline it, and pending requests expire when their usage window ends. Every request is refused with `409 sharing_unsupported` while the provider is unverified, or `409 no_eligible_connection` / `409 allowance_unknown` when appropriate. The refusal says why and that nothing was sent and no balance changed.
+- **Web client**: React, React Router, Tailwind CSS, and shadcn-style components with a custom "Garden Ledger" design. Pages cover the landing page, sign-in, invite acceptance, dashboard, group ledger, provider connections, and coding tools. Layouts fit 320, 375, 414, and 768 pixel viewports. The server sends the built client with a strict Content Security Policy and SPA fallback.
+
+## What is gated and not implemented
+
+No launch provider (Anthropic, OpenAI, OpenRouter) is verified as supporting allowance sharing between Family Gateway members. The gateway therefore never pools logins, never treats one person's subscription as another person's allowance, and never silently falls back to paid usage. In particular:
+
+- **No approving, reserving, or sharing of allowances.** There is no share ledger, reservation, or spend from another member's key. Requests stay pending until canceled, declined, or expired.
+- **No AI proxy or routing.** No endpoint forwards prompts to a provider, and no tokens, spend, or balances are deducted or granted.
+- **No coding-tool gateway credentials.** The coding tools page lists OpenCode, T3Code, and Pi as not available yet. No tool can connect, and no gateway API keys are issued.
+- **OpenRouter sharing stays off** until its sharing terms are verified. Its usage display is read-only information for the key owner.
+- **Anthropic and OpenAI usage tracking** is not implemented; the UI says "Usage tracking not available yet" and does not invent a balance.
+- **Rate limiting is in-memory per process.** It does not coordinate across multiple server processes.
+- **No admin, billing, or background job worker.** Request expiry and invitation expiry are evaluated when the relevant records are read or acted on.
+
+## Tests
+
+Run everything from a clean checkout after `npm install`:
+
+```sh
+npm run build
+npm test
+npm run test:e2e
+```
+
+`npm test` runs 36 unit and integration tests with Node's test runner against Fastify's in-process app and mock OIDC and provider upstreams.
+
+`npm run test:e2e` starts the real server on a free port with a temporary SQLite database, mock OIDC and provider upstreams, and the built client, then drives Chromium through Playwright. It covers static headers, landing honesty and responsiveness, Google sign-in and repeat sign-in, private group invites and revocation, email mismatch, member removal and access loss, provider usage and key secrecy, refused allowance requests, coding-tool gating, and leaving a group. Run `npm run build` first so `dist/client` exists, and run `npx playwright install chromium` once.
+
+`npm run test:all` runs the build, unit/integration tests, and end-to-end tests in order.
+
+## API overview
+
+All mutation endpoints require the `x-csrf-token` header with the value returned by the session endpoint, plus the session cookie. Errors have the shape `{ "error": { "code": "...", "message": "..." } }`.
+
+- Health and auth: `GET /api/health`, `GET /auth/google`, `GET /auth/callback`, `POST /auth/dev` (development only), `GET /api/session`, `POST /api/auth/signout`.
+- Groups: `GET /api/groups`, `POST /api/groups`, `GET /api/groups/:groupId`, `POST /api/groups/:groupId/invitations`, `POST /api/groups/:groupId/invitations/:invitationId/revoke`, `POST /api/groups/:groupId/members/:userId/remove`, `POST /api/groups/:groupId/leave`, `GET /api/invitations/:token`, `POST /api/invitations/:token/accept`.
+- Notifications: `GET /api/notifications`, `POST /api/notifications/read-all`, `POST /api/notifications/:notificationId/read`.
+- Providers: `GET /api/providers`, `POST /api/providers/connections`, `POST /api/providers/connections/:connectionId/refresh`, `POST /api/providers/connections/:connectionId/disconnect`.
+- Requests: `GET /api/requests`, `GET /api/groups/:groupId/requests`, `POST /api/groups/:groupId/requests`, `POST /api/groups/:groupId/requests/:requestId/cancel`, `POST /api/groups/:groupId/requests/:requestId/decline`.
+
+## Production notes
+
+Set `NODE_ENV=production` and an `https://` `APP_BASE_URL`. Use a strong `FAMILY_GATEWAY_ENCRYPTION_KEY`, keep `AUTH_DEV_MODE=false`, terminate TLS in front of the server or run it behind a trusted proxy with `TRUST_PROXY=true`, and treat `.env` as a secret. The server sets strict security headers and a Content Security Policy for the built client.
+
+## Project layout
+
+- `src/` server code: `auth/`, `domain/`, `routes/`, `providers/`, `db/`, `lib/`, `static.ts`.
+- `client/` React web client: `src/pages/`, `src/components/`, `src/lib/`, `src/styles/`.
+- `tokens.css` design tokens (Garden Ledger theme).
+- `test/unit/`, `test/integration/`, `test/e2e/`, and `test/helpers/` mocks and E2E server harness.
