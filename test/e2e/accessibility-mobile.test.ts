@@ -1,0 +1,545 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
+import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
+import { startMockOidcProvider, type MockOidcProvider } from '../helpers/mock-oidc.ts';
+import { startMockUpstream, type MockUpstream } from '../helpers/mock-upstream.ts';
+
+let browser: Browser;
+let server: RunningServer;
+let oidc: MockOidcProvider;
+let upstream: MockUpstream;
+
+before(async () => {
+  oidc = await startMockOidcProvider();
+  upstream = await startMockUpstream();
+  server = await startE2EServer({
+    OIDC_ISSUER: oidc.issuer,
+    OIDC_CLIENT_ID: oidc.clientId,
+    OIDC_CLIENT_SECRET: oidc.clientSecret,
+    OIDC_DISCOVERY_URL: `${oidc.issuer}/.well-known/openid-configuration`,
+    AUTH_DEV_MODE: 'true',
+    OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+    ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
+    OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
+    RATE_LIMIT_AUTH_PER_MINUTE: '200',
+    RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
+  });
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  await server?.stop();
+  await oidc?.close();
+  await upstream?.close();
+});
+
+function collectPageErrors(page: Page, label: string): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const text = message.text();
+    if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(text)) return;
+    errors.push(`${label} console: ${text}`);
+  });
+  return errors;
+}
+
+function mockOpenRouterUsage(label: string) {
+  upstream.openRouter = () => ({
+    status: 200,
+    body: { data: { label, limit: 20, limit_remaining: 15, usage: 5, limit_reset: 'weekly' } },
+  });
+}
+
+async function tabTo(page: Page, target: Locator, label: string): Promise<void> {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    await page.keyboard.press('Tab');
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+  }
+  throw new Error(`Could not reach ${label} with the keyboard.`);
+}
+
+async function assertFocusIndicator(page: Page, label: string): Promise<void> {
+  await page.waitForTimeout(220);
+  const style = await page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null;
+    if (!element) return null;
+    const computed = getComputedStyle(element);
+    const outlineVisible = computed.outlineStyle !== 'none' && parseFloat(computed.outlineWidth) > 0;
+    const shadowVisible = computed.boxShadow.split(/,(?![^(]*\))/).some((part) => {
+      if (/rgba\(0, 0, 0, 0\)|oklab\(0 0 0 \/ 0\)|transparent/.test(part)) return false;
+      const pixels = part.match(/-?\d+(?:\.\d+)?px/g) ?? [];
+      const spread = parseFloat(pixels[pixels.length - 1] ?? '0');
+      return spread > 0;
+    });
+    return {
+      tag: element.tagName.toLowerCase(),
+      name: (element.innerText || element.getAttribute('aria-label') || element.id || '').trim().slice(0, 40),
+      outline: computed.outline,
+      boxShadow: computed.boxShadow,
+      visible: outlineVisible || shadowVisible,
+    };
+  });
+  assert.ok(style, `${label}: an element should have keyboard focus`);
+  assert.ok(
+    style?.visible,
+    `${label}: focused ${style?.tag} "${style?.name}" needs a visible outline or ring (outline: ${style?.outline}; shadow: ${style?.boxShadow})`,
+  );
+}
+
+async function assertNamedControls(page: Page, label: string): Promise<void> {
+  const result = await page.evaluate(() => {
+    const visible = (element: Element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return (
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        rect.width > 1 &&
+        rect.height > 1 &&
+        !element.closest('[aria-hidden="true"]')
+      );
+    };
+    const controls = Array.from(
+      document.querySelectorAll('a[href], button, input:not([type="hidden"]), textarea, select, [role="combobox"]'),
+    ).filter(visible);
+    const unnamed: string[] = [];
+    for (const element of controls) {
+      const html = element as HTMLElement;
+      let name = (html.getAttribute('aria-label') ?? '').trim();
+      const labelledBy = html.getAttribute('aria-labelledby');
+      if (!name && labelledBy) {
+        name = labelledBy
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? '')
+          .join(' ')
+          .trim();
+      }
+      if (!name && html.id) {
+        const labels = Array.from(document.querySelectorAll(`label[for="${CSS.escape(html.id)}"]`));
+        name = labels.map((item) => item.textContent ?? '').join(' ').trim();
+      }
+      if (!name) name = (html.innerText || html.getAttribute('title') || '').trim();
+      if (!name) {
+        unnamed.push(`${html.tagName.toLowerCase()}${html.id ? `#${html.id}` : ''}:${html.outerHTML.slice(0, 80)}`);
+      }
+    }
+    const ids = Array.from(document.querySelectorAll('[id]')).map((element) => element.id);
+    const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
+    return { controls: controls.length, unnamed, duplicateIds };
+  });
+  assert.ok(result.controls > 0, `${label}: expected interactive controls to audit`);
+  assert.deepEqual(result.unnamed, [], `${label}: controls without accessible names`);
+  assert.deepEqual(result.duplicateIds, [], `${label}: duplicate ids`);
+}
+
+async function assertFitsWidths(page: Page, label: string, widths: number[]): Promise<void> {
+  const original = page.viewportSize();
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: original?.height ?? 844 });
+    await page.waitForTimeout(80);
+    const overflow = await page.evaluate(() => {
+      const viewport = document.documentElement.clientWidth;
+      const offenders: string[] = [];
+      for (const element of Array.from(document.querySelectorAll('body *'))) {
+        if (element.closest('.sr-only, .skip-link, pre')) continue;
+        const style = getComputedStyle(element);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        if (rect.right > viewport + 1 || rect.left < -1) {
+          const name = `${element.tagName.toLowerCase()}.${String((element as HTMLElement).className).replace(/\s+/g, '.').slice(0, 40)}`;
+          offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
+        }
+      }
+      return {
+        documentWidth: document.documentElement.scrollWidth,
+        bodyWidth: document.body.scrollWidth,
+        viewport,
+        offenders: offenders.slice(0, 6),
+      };
+    });
+    assert.ok(
+      overflow.documentWidth <= overflow.viewport,
+      `${label} overflows at ${width}px: ${JSON.stringify(overflow)}`,
+    );
+    assert.ok(overflow.bodyWidth <= overflow.viewport, `${label} body overflows at ${width}px: ${JSON.stringify(overflow)}`);
+    assert.deepEqual(overflow.offenders, [], `${label} elements overflow at ${width}px: ${overflow.offenders.join('; ')}`);
+  }
+  if (original) await page.setViewportSize(original);
+}
+
+async function assertTouchTargets(page: Page, selectors: string[], label: string): Promise<void> {
+  const items = await page.evaluate((selectorList) => {
+    return Array.from(document.querySelectorAll(selectorList.join(',')))
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          name: ((element as HTMLElement).innerText || element.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 36),
+          className: String((element as HTMLElement).className),
+          width: rect.width,
+          height: rect.height,
+          visible:
+            rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden' && !element.closest('[aria-hidden="true"]'),
+        };
+      })
+      .filter((item) => item.visible);
+  }, selectors);
+  assert.ok(items.length > 0, `${label}: expected visible touch targets for ${selectors.join(', ')}`);
+  for (const item of items) {
+    assert.ok(
+      item.width >= 44 && item.height >= 44,
+      `${label}: "${item.name || item.className}" is ${Math.round(item.width)}x${Math.round(item.height)}, expected at least 44x44`,
+    );
+  }
+}
+
+async function assertControlSize(page: Page, target: Locator, label: string): Promise<void> {
+  const box = await target.boundingBox();
+  assert.ok(box && box.width >= 44 && box.height >= 44, `${label} should be at least 44x44, got ${JSON.stringify(box)}`);
+}
+
+test('keyboard-only flow signs in with Google, creates a group, invites a member, and connects a provider', async () => {
+  mockOpenRouterUsage('Keyboard key');
+  oidc.user = {
+    sub: 'a11y-keyboard-ada',
+    email: 'a11y.keyboard.ada@example.test',
+    email_verified: true,
+    name: 'Ada Keyboard',
+  };
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'keyboard');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  assert.equal(await page.title(), 'Private AI allowance ledger · Family Gateway');
+  await assertNamedControls(page, 'landing');
+
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.className), 'skip-link');
+  await assertFocusIndicator(page, 'skip link');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  await page.keyboard.press('Tab');
+  const afterSkip = await page.evaluate(() => (document.activeElement as HTMLElement).innerText.trim());
+  assert.equal(afterSkip, 'Sign in to start a group', 'skip link moves the next Tab stop into the page content');
+
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/signin$/);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(await page.title(), 'Sign in · Family Gateway');
+  await assertNamedControls(page, 'sign in');
+
+  const googleLink = page.getByRole('link', { name: 'Continue with Google', exact: true });
+  await tabTo(page, googleLink, 'Continue with Google');
+  await assertFocusIndicator(page, 'Continue with Google link');
+  await Promise.all([page.waitForURL(/\/app$/), page.keyboard.press('Enter')]);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByTestId('nav-user').waitFor({ state: 'visible' });
+  assert.match(await page.getByTestId('nav-user').innerText(), /Ada Keyboard/);
+  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  assert.equal(oidc.authorizeRequests.length, 1);
+  await assertNamedControls(page, 'dashboard');
+  await assertFitsWidths(page, 'dashboard', [320, 375, 414, 1280]);
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+
+  const groupName = page.locator('#group-name');
+  await tabTo(page, groupName, 'new group name');
+  await assertFocusIndicator(page, 'group name input');
+  await page.keyboard.press('Enter');
+  const groupError = page.getByRole('alert').filter({ hasText: 'Give the group a name of at least 2 characters.' });
+  await groupError.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'group-name');
+  assert.equal(await groupName.getAttribute('aria-invalid'), 'true');
+  assert.match((await groupName.getAttribute('aria-describedby')) ?? '', /group-name-error/);
+  await page.keyboard.type('Keyboard House');
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
+  await page.getByRole('heading', { level: 1, name: 'Keyboard House' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(await page.title(), 'Keyboard House · Family Gateway');
+  await assertNamedControls(page, 'group');
+
+  const firstReadiness = page.getByTestId('sharing-readiness').getByRole('article').first();
+  await tabTo(page, firstReadiness, 'first sharing readiness card');
+  await assertFocusIndicator(page, 'sharing readiness card');
+
+  const inviteEmail = page.locator('#invite-email');
+  await tabTo(page, inviteEmail, 'invite email');
+  await assertFocusIndicator(page, 'invite email input');
+  await page.keyboard.press('Enter');
+  const inviteError = page.getByRole('alert').filter({ hasText: 'Enter an email address to invite.' });
+  await inviteError.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'invite-email');
+  assert.equal(await inviteEmail.getAttribute('aria-invalid'), 'true');
+  assert.match((await inviteEmail.getAttribute('aria-describedby')) ?? '', /invite-email-error/);
+  await page.keyboard.type('keyboard.friend@example.test');
+  await page.keyboard.press('Enter');
+  await page.getByText('Invitation link for keyboard.friend@example.test').waitFor({ state: 'visible' });
+  const inviteUrl = await page.locator('#invite-link').inputValue();
+  assert.match(inviteUrl, new RegExp(`^${server.baseUrl}/invite/[A-Za-z0-9_-]+$`));
+
+  const providersLink = page.getByRole('link', { name: 'Providers', exact: true }).first();
+  await providersLink.focus();
+  await Promise.all([page.waitForURL(/\/app\/providers$/), page.keyboard.press('Enter')]);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  assert.equal(await page.title(), 'Provider connections · Family Gateway');
+  await assertNamedControls(page, 'providers');
+
+  const providerSelect = page.locator('#connect-provider');
+  await tabTo(page, providerSelect, 'provider select');
+  await assertFocusIndicator(page, 'provider select');
+  await page.keyboard.press('Space');
+  await page.getByRole('listbox').waitFor({ state: 'visible' });
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Anthropic');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#connect-provider')?.textContent?.includes('Anthropic'));
+  assert.equal(await page.locator('label[for="connect-key"]').innerText(), 'Anthropic API key');
+  await providerSelect.focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('listbox').waitFor({ state: 'visible' });
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'OpenAI');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'OpenRouter');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#connect-provider')?.textContent?.includes('OpenRouter'));
+  assert.equal(await page.locator('label[for="connect-key"]').innerText(), 'OpenRouter API key');
+
+  const connectKey = page.locator('#connect-key');
+  await tabTo(page, connectKey, 'provider API key');
+  await assertFocusIndicator(page, 'provider API key input');
+  await page.keyboard.press('Enter');
+  const keyError = page.getByRole('alert').filter({ hasText: 'Paste the provider API key to verify it. Nothing was saved.' });
+  await keyError.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'connect-key');
+  assert.equal(await connectKey.getAttribute('aria-invalid'), 'true');
+  assert.match((await connectKey.getAttribute('aria-describedby')) ?? '', /connect-key-error/);
+
+  const connectLabel = page.locator('#connect-label');
+  await connectLabel.focus();
+  await page.keyboard.type('Keyboard key');
+  await tabTo(page, connectKey, 'provider API key after label');
+  await page.keyboard.type('sk-or-v1-keyboard-key-12345678');
+  await page.keyboard.press('Enter');
+  await page.getByRole('status').filter({ hasText: /OpenRouter key verified and saved encrypted at rest/ }).waitFor({
+    state: 'visible',
+  });
+  const card = page.locator('article.ledger-row').filter({ hasText: 'Keyboard key' });
+  await card.waitFor({ state: 'visible' });
+  assert.match(await card.innerText(), /OpenRouter · Keyboard key/);
+  assert.match(await card.innerText(), /\$15\.00/);
+  assert.equal((await page.content()).includes('sk-or-v1-keyboard-key-12345678'), false);
+
+  const refreshButton = page.getByRole('button', { name: 'Refresh Keyboard key' });
+  await tabTo(page, refreshButton, 'refresh usage button');
+  await assertFocusIndicator(page, 'refresh usage button');
+  await page.keyboard.press('Enter');
+  await page.getByRole('status').filter({ hasText: /Refreshed Keyboard key\./ }).waitFor({ state: 'visible' });
+
+  const ledgerLink = page.getByRole('link', { name: 'Ledger', exact: true }).first();
+  await ledgerLink.focus();
+  await Promise.all([page.waitForURL(/\/app$/), page.keyboard.press('Enter')]);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement?.id === 'main');
+  const overview = page.getByRole('region', { name: 'Ledger overview' });
+  await overview.waitFor({ state: 'visible' });
+  assert.match(await overview.innerText(), /OpenRouter · Keyboard key/);
+  assert.match(await overview.innerText(), /\$15\.00/);
+  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('mobile touch flow signs in, creates a group, invites a member, connects a provider, and joins from the invite', async () => {
+  mockOpenRouterUsage('Mobile key');
+  oidc.user = {
+    sub: 'a11y-mobile-grace',
+    email: 'a11y.mobile.grace@example.test',
+    email_verified: true,
+    name: 'Grace Mobile',
+  };
+
+  const context: BrowserContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 2,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.baseUrl });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'mobile');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await assertFitsWidths(page, 'landing', [320, 375, 414]);
+  await assertTouchTargets(
+    page,
+    ['.site-nav .brand', '.site-nav .nav-cta', '.site-nav .menu-toggle', '.hero-actions [data-slot="button"]'],
+    'landing mobile',
+  );
+
+  const menuButton = page.getByRole('button', { name: 'Open menu' });
+  await menuButton.tap();
+  const siteMenu = page.locator('#site-menu');
+  await siteMenu.waitFor({ state: 'visible' });
+  assert.equal(await page.getByRole('button', { name: 'Close menu' }).getAttribute('aria-expanded'), 'true');
+  await assertTouchTargets(page, ['#site-menu .nav-link'], 'landing menu sheet');
+  await page.keyboard.press('Escape');
+  await page.locator('#site-menu').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open menu');
+
+  await page.getByRole('button', { name: 'Open menu' }).tap();
+  await page.locator('#site-menu').waitFor({ state: 'visible' });
+  await page.locator('#site-menu').getByRole('link', { name: 'Provider status' }).tap();
+  await page.waitForFunction(() => window.location.hash === '#provider-status');
+  await page.locator('#site-menu').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'provider-status');
+
+  await page.locator('.site-nav .nav-cta').tap();
+  await page.waitForURL(/\/signin$/);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
+  assert.equal(await page.title(), 'Sign in · Family Gateway');
+  await assertFitsWidths(page, 'sign in', [320, 375, 414]);
+  await assertControlSize(page, page.getByRole('link', { name: 'Back to overview' }), 'sign-in back link');
+
+  await Promise.all([
+    page.waitForURL(/\/app$/),
+    page.getByRole('link', { name: 'Continue with Google', exact: true }).tap(),
+  ]);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByTestId('nav-user').waitFor({ state: 'attached' });
+  assert.match((await page.getByTestId('nav-user').textContent()) ?? '', /Grace Mobile/);
+  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  await assertFitsWidths(page, 'dashboard', [320, 375, 414]);
+  await assertTouchTargets(
+    page,
+    [
+      '.site-nav .brand',
+      '.site-nav .menu-toggle',
+      '.site-nav .nav-actions [data-slot="button"]',
+      '.site-footer .brand',
+      '.site-footer .footer-links a',
+    ],
+    'dashboard mobile',
+  );
+
+  const groupInput = page.locator('#group-name');
+  await groupInput.fill('Touch House');
+  await page.getByRole('button', { name: 'Create private group' }).tap();
+  await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
+  await page.getByRole('heading', { level: 1, name: 'Touch House' }).waitFor({ state: 'visible' });
+  assert.equal(await page.title(), 'Touch House · Family Gateway');
+  await assertFitsWidths(page, 'group', [320, 375, 414]);
+
+  const inviteSection = page.locator('section[aria-labelledby="invite-title"]');
+  await inviteSection.locator('#invite-email').fill('mobile.friend@example.test');
+  await inviteSection.getByRole('button', { name: 'Create invitation' }).tap();
+  await inviteSection.getByText('Invitation link for mobile.friend@example.test').waitFor({ state: 'visible' });
+  const inviteUrl = await inviteSection.locator('#invite-link').inputValue();
+  assert.match(inviteUrl, new RegExp(`^${server.baseUrl}/invite/[A-Za-z0-9_-]+$`));
+  await inviteSection.getByRole('button', { name: 'Copy link' }).tap();
+  await inviteSection.getByRole('button', { name: 'Copied' }).waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), inviteUrl);
+
+  await page.getByRole('button', { name: 'Open menu' }).tap();
+  const appMenu = page.locator('#app-menu');
+  await appMenu.waitFor({ state: 'visible' });
+  assert.match(await appMenu.innerText(), /Signed in as Grace Mobile/);
+  await appMenu.getByRole('link', { name: 'Providers' }).tap();
+  await page.waitForURL(/\/app\/providers$/);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+  await page.locator('#app-menu').waitFor({ state: 'hidden' });
+  assert.equal(await page.title(), 'Provider connections · Family Gateway');
+  await assertFitsWidths(page, 'providers', [320, 375, 414]);
+  await assertTouchTargets(
+    page,
+    [
+      '.site-nav .brand',
+      '.site-nav .menu-toggle',
+      '.site-nav .nav-actions [data-slot="button"]',
+      '.site-footer .brand',
+      '.site-footer .footer-links a',
+      '.provider-doc-link',
+    ],
+    'providers mobile',
+  );
+  await assertControlSize(page, page.locator('#connect-provider'), 'provider select');
+  await assertControlSize(page, page.locator('#connect-label'), 'connection label input');
+  await assertControlSize(page, page.locator('#connect-key'), 'provider API key input');
+  await assertControlSize(page, page.getByRole('button', { name: 'Verify and connect' }), 'verify and connect button');
+
+  await page.locator('#connect-provider').tap();
+  await page.getByRole('listbox').waitFor({ state: 'visible' });
+  await page.getByRole('option', { name: 'OpenRouter', exact: true }).tap();
+  await page.locator('#connect-label').fill('Mobile key');
+  await page.locator('#connect-key').fill('sk-or-v1-mobile-key-12345678');
+  await page.getByRole('button', { name: 'Verify and connect' }).tap();
+  await page.getByRole('status').filter({ hasText: /OpenRouter key verified and saved encrypted at rest/ }).waitFor({
+    state: 'visible',
+  });
+  const card = page.locator('article.ledger-row').filter({ hasText: 'Mobile key' });
+  await card.waitFor({ state: 'visible' });
+  assert.match(await card.innerText(), /OpenRouter · Mobile key/);
+  assert.match(await card.innerText(), /\$15\.00/);
+  assert.equal((await page.content()).includes('sk-or-v1-mobile-key-12345678'), false);
+  await assertFitsWidths(page, 'providers connected', [320, 375, 414]);
+
+  await page.getByRole('button', { name: 'Open menu' }).tap();
+  await page.locator('#app-menu').waitFor({ state: 'visible' });
+  await page.locator('#app-menu').getByRole('link', { name: 'Ledger' }).tap();
+  await page.waitForURL(/\/app$/);
+  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.locator('.overview-panel').waitFor({ state: 'visible' });
+  assert.match(await page.locator('.overview-panel').innerText(), /OpenRouter · Mobile key/);
+  assert.match(await page.locator('.overview-panel').innerText(), /\$15\.00/);
+  await assertFitsWidths(page, 'dashboard connected', [320, 375, 414]);
+
+  await page.getByRole('button', { name: 'Sign out' }).tap();
+  await page.waitForURL(/\/signin\?returnTo=%2Fapp$/);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
+
+  oidc.user = {
+    sub: 'a11y-mobile-friend',
+    email: 'mobile.friend@example.test',
+    email_verified: true,
+    name: 'Friend Mobile',
+  };
+  await page.goto(inviteUrl);
+  await page.getByRole('heading', { name: 'Join Touch House' }).waitFor({ state: 'visible' });
+  assert.equal(await page.title(), 'Join Touch House · Family Gateway');
+  await assertFitsWidths(page, 'invite', [320, 375, 414]);
+  await page.getByRole('link', { name: 'Sign in to accept' }).tap();
+  await page.waitForURL(/\/signin\?returnTo=%2Finvite%2F/);
+  await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
+  await Promise.all([
+    page.waitForURL(/\/invite\//),
+    page.getByRole('link', { name: 'Continue with Google', exact: true }).tap(),
+  ]);
+  await page.getByRole('heading', { name: 'Join Touch House' }).waitFor({ state: 'visible' });
+  assert.equal(await page.title(), 'Join Touch House · Family Gateway');
+  await page.getByRole('button', { name: 'Join Touch House', exact: true }).tap();
+  await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
+  await page.getByRole('heading', { level: 1, name: 'Touch House' }).waitFor({ state: 'visible' });
+  assert.match(await page.locator('section[aria-labelledby="members-title"]').innerText(), /Friend Mobile/);
+  assert.equal(await page.title(), 'Touch House · Family Gateway');
+  await assertFitsWidths(page, 'joined group', [320, 375, 414]);
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
