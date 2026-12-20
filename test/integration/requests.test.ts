@@ -31,6 +31,7 @@ before(async () => {
     env: {
       AUTH_DEV_MODE: 'true',
       OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+      ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
     },
   });
   ada = await devSignIn(harness.app, 'ada@example.test', 'Ada Lovelace');
@@ -95,29 +96,37 @@ test('requested amount is calculated from the total allowance, not the remaining
   assert.equal(calculateRequestedUnits(100, 101), 0);
 });
 
-test('requests stay blocked with an honest reason until the provider supports sharing', async () => {
-  const noConnection = await grace.request({
+test('requests stay blocked with the same provider-wide refusal whether a recipient is connected or not', async () => {
+  const anthropicConnected = await ada.request({
     method: 'POST',
-    url: `/api/groups/${groupId}/requests`,
-    payload: { recipientId: adaId, provider: 'anthropic', percent: 50 },
+    url: '/api/providers/connections',
+    payload: { provider: 'anthropic', apiKey: 'sk-ant-api03-requests-test-key-123456' },
     csrf: true,
   });
-  assert.equal(noConnection.statusCode, 409);
-  const noConnectionError = (noConnection.json() as { error: { code: string; message: string } }).error;
-  assert.equal(noConnectionError.code, 'no_eligible_connection');
-  assert.match(noConnectionError.message, /has not connected an active Anthropic key/);
+  assert.equal(anthropicConnected.statusCode, 201, anthropicConnected.body);
 
-  const blocked = await grace.request({
-    method: 'POST',
-    url: `/api/groups/${groupId}/requests`,
-    payload: { recipientId: adaId, provider: 'openrouter', percent: 50 },
-    csrf: true,
-  });
-  assert.equal(blocked.statusCode, 409);
-  const error = (blocked.json() as { error: { code: string; message: string } }).error;
-  assert.equal(error.code, 'sharing_unsupported');
-  assert.match(error.message, /OpenRouter has not been verified as supporting allowance sharing/);
-  assert.match(error.message, /no balance changed/);
+  const ask = (requester: BrowserSession, recipientId: string, provider: 'anthropic' | 'openrouter') =>
+    requester.request({
+      method: 'POST',
+      url: `/api/groups/${groupId}/requests`,
+      payload: { recipientId, provider, percent: 50 },
+      csrf: true,
+    });
+
+  for (const provider of ['anthropic', 'openrouter'] as const) {
+    const connected = await ask(grace, adaId, provider);
+    assert.equal(connected.statusCode, 409, `${provider} connected recipient`);
+    assert.equal((connected.json() as { error: { code: string } }).error.code, 'sharing_unsupported');
+
+    const notConnected = await ask(ada, graceId, provider);
+    assert.equal(notConnected.statusCode, 409, `${provider} unconnected recipient`);
+    const connectedError = (connected.json() as { error: { code: string; message: string } }).error;
+    const notConnectedError = (notConnected.json() as { error: { code: string; message: string } }).error;
+    assert.deepEqual(notConnectedError, connectedError, `${provider} refusal must not reveal connection state`);
+    assert.match(notConnectedError.message, /has not been verified as supporting allowance sharing/);
+    assert.match(notConnectedError.message, /no balance changed/);
+    assert.equal(/has not connected an active/.test(notConnectedError.message), false);
+  }
 
   const listed = await grace.request({ method: 'GET', url: `/api/groups/${groupId}/requests` });
   assert.deepEqual(listed.json(), { requests: [] });

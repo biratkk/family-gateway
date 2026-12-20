@@ -178,6 +178,11 @@ export function createRequest(
     | undefined;
   if (!recipient) throw notFound('That person is not in this group.');
 
+  const info = providerInfo(provider);
+  if (info.sharing.capability !== 'supported') {
+    throw sharingUnsupportedError(provider);
+  }
+
   const connection = ctx.db
     .prepare(
       `SELECT id, sharing_capability FROM provider_connections
@@ -188,12 +193,10 @@ export function createRequest(
   if (!connection) {
     throw conflict(
       'no_eligible_connection',
-      `${recipient.name} has not connected an active ${providerInfo(provider).name} key to Family Gateway, so there is no allowance to request. Nothing was sent.`,
+      `${recipient.name} has not connected an active ${info.name} key to Family Gateway, so there is no allowance to request. Nothing was sent.`,
     );
   }
-
-  const info = providerInfo(provider);
-  if (info.sharing.capability !== 'supported' || connection.sharing_capability !== 'supported') {
+  if (connection.sharing_capability !== 'supported') {
     throw sharingUnsupportedError(provider);
   }
 
