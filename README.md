@@ -97,7 +97,7 @@ All mutation endpoints require the `x-csrf-token` header with the value returned
 
 ## Production notes
 
-Set `NODE_ENV=production` and an `https://` `APP_BASE_URL`. Use a strong `FAMILY_GATEWAY_ENCRYPTION_KEY`, keep `AUTH_DEV_MODE=false`, terminate TLS in front of the server or run it behind a trusted proxy with `TRUST_PROXY=true`, and treat `.env` as a secret. The server sets strict security headers and a Content Security Policy for the built client.
+Set `NODE_ENV=production` and an `https://` `APP_BASE_URL`. Provider base URLs (`OPENROUTER_BASE_URL`, `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`) must also use `https://`; the server refuses to start otherwise. Use a strong `FAMILY_GATEWAY_ENCRYPTION_KEY`, keep `AUTH_DEV_MODE=false`, terminate TLS in front of the server or run it behind a trusted proxy with `TRUST_PROXY=true`, and treat `.env` as a secret. The server sets strict security headers and a Content Security Policy for the built client.
 
 ## Project layout
 

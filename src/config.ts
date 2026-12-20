@@ -61,6 +61,21 @@ function parsePositiveInt(name: string, value: string | undefined, fallback: num
   return parsed;
 }
 
+function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: string, env: AppEnv): string {
+  const value = (raw ?? fallback).replace(/\/+$/, '');
+  if (env !== 'production') return value;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new ConfigError(`${name} must be a valid https:// URL in production.`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new ConfigError(`${name} must use https:// in production.`);
+  }
+  return value;
+}
+
 function parseEncryptionKey(raw: string | undefined): Buffer {
   if (!raw) throw new ConfigError('FAMILY_GATEWAY_ENCRYPTION_KEY is required. Generate one with: openssl rand -base64 32');
   const key = Buffer.from(raw, 'base64');
@@ -122,9 +137,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authDevMode,
     oidc,
     upstream: {
-      openrouterBaseUrl: (env.OPENROUTER_BASE_URL ?? 'https://openrouter.ai/api/v1').replace(/\/+$/, ''),
-      anthropicBaseUrl: (env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com').replace(/\/+$/, ''),
-      openaiBaseUrl: (env.OPENAI_BASE_URL ?? 'https://api.openai.com').replace(/\/+$/, ''),
+      openrouterBaseUrl: parseProviderBaseUrl(
+        'OPENROUTER_BASE_URL',
+        env.OPENROUTER_BASE_URL,
+        'https://openrouter.ai/api/v1',
+        appEnv,
+      ),
+      anthropicBaseUrl: parseProviderBaseUrl(
+        'ANTHROPIC_BASE_URL',
+        env.ANTHROPIC_BASE_URL,
+        'https://api.anthropic.com',
+        appEnv,
+      ),
+      openaiBaseUrl: parseProviderBaseUrl(
+        'OPENAI_BASE_URL',
+        env.OPENAI_BASE_URL,
+        'https://api.openai.com',
+        appEnv,
+      ),
       requestTimeoutMs: parsePositiveInt('UPSTREAM_TIMEOUT_MS', env.UPSTREAM_TIMEOUT_MS, 60_000),
     },
     rateLimits: {

@@ -213,6 +213,60 @@ test('dev sign-in is unavailable unless explicitly enabled outside production', 
   assert.throws(() => loadConfig({ NODE_ENV: 'development' }), /FAMILY_GATEWAY_ENCRYPTION_KEY/);
 });
 
+test('Google authorization start and callback routes are rate limited per client', async () => {
+  const limited = await createHarness({ oidc: provider, env: { RATE_LIMIT_AUTH_PER_MINUTE: '2' } });
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const start = await limited.app.inject({ method: 'GET', url: '/auth/google' });
+      assert.equal(start.statusCode, 302);
+    }
+    const blockedStart = await limited.app.inject({ method: 'GET', url: '/auth/google' });
+    assert.equal(blockedStart.statusCode, 429);
+    assert.equal((blockedStart.json() as { error: { code: string } }).error.code, 'rate_limited');
+    assert.equal(blockedStart.headers['retry-after'], '60');
+    const stateCount = limited.db.prepare('SELECT COUNT(*) AS n FROM oidc_states').get() as { n: number };
+    assert.equal(stateCount.n, 2, 'rate-limited authorization starts create no OIDC state rows');
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const callback = await limited.app.inject({ method: 'GET', url: '/auth/callback' });
+      assert.equal(callback.statusCode, 302);
+      assert.equal(callback.headers.location, '/signin?error=state');
+    }
+    const blockedCallback = await limited.app.inject({ method: 'GET', url: '/auth/callback' });
+    assert.equal(blockedCallback.statusCode, 429);
+    assert.equal(blockedCallback.headers['retry-after'], '60');
+
+    limited.clock.advanceMs(60_000);
+    const recovered = await limited.app.inject({ method: 'GET', url: '/auth/google' });
+    assert.equal(recovered.statusCode, 302, 'rate limits recover after the window');
+  } finally {
+    await limited.close();
+  }
+});
+
+test('production requires valid https provider base URLs', () => {
+  const base = { NODE_ENV: 'production', APP_BASE_URL: 'https://gateway.example' };
+  const targets = [
+    ['OPENROUTER_BASE_URL', 'openrouterBaseUrl'],
+    ['ANTHROPIC_BASE_URL', 'anthropicBaseUrl'],
+    ['OPENAI_BASE_URL', 'openaiBaseUrl'],
+  ] as const;
+  for (const [name, key] of targets) {
+    for (const value of ['http://provider.example', 'file:///tmp/provider', 'not-a-url']) {
+      assert.throws(() => makeTestConfig({ ...base, [name]: value }), new RegExp(`${name} must`));
+    }
+    const configured = makeTestConfig({ ...base, [name]: 'https://proxy.example/base/' });
+    assert.equal(configured.upstream[key], 'https://proxy.example/base');
+  }
+  const defaults = makeTestConfig(base);
+  assert.equal(defaults.upstream.openrouterBaseUrl, 'https://openrouter.ai/api/v1');
+  assert.equal(defaults.upstream.anthropicBaseUrl, 'https://api.anthropic.com');
+  assert.equal(defaults.upstream.openaiBaseUrl, 'https://api.openai.com');
+
+  const local = makeTestConfig({ OPENROUTER_BASE_URL: 'http://127.0.0.1:4010/api/v1' });
+  assert.equal(local.upstream.openrouterBaseUrl, 'http://127.0.0.1:4010/api/v1');
+});
+
 test('dev sign-in creates accounts and session cookies when enabled', async () => {
   const dev = await createHarness({ env: { AUTH_DEV_MODE: 'true' } });
   try {

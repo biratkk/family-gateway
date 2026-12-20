@@ -49,6 +49,7 @@ function safeErrorName(error: unknown): string {
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.get('/auth/google', async (request, reply) => {
+    enforceRateLimit(ctx, `google-auth:${request.ip}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
     const oidc = ctx.oidc;
     if (!oidc) return redirectToSignIn(reply, 'config');
     const query = request.query as { returnTo?: string };
@@ -89,6 +90,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   });
 
   app.get('/auth/callback', async (request, reply) => {
+    enforceRateLimit(ctx, `google-callback:${request.ip}`, ctx.config.rateLimits.authPerMinute, 60_000, reply);
     const oidc = ctx.oidc;
     const query = request.query as { code?: string; state?: string; error?: string };
     const stateCookie = request.cookies[OIDC_STATE_COOKIE];

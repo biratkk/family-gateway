@@ -305,6 +305,34 @@ test('Google sign-in creates an account, repeat sign-in returns to it, and sign-
   await context.close();
 });
 
+test('public Google sign-in routes reject excess attempts with 429', async () => {
+  const limited = await startE2EServer({
+    OIDC_ISSUER: oidc.issuer,
+    OIDC_CLIENT_ID: oidc.clientId,
+    OIDC_CLIENT_SECRET: oidc.clientSecret,
+    OIDC_DISCOVERY_URL: `${oidc.issuer}/.well-known/openid-configuration`,
+    AUTH_DEV_MODE: 'true',
+    RATE_LIMIT_AUTH_PER_MINUTE: '2',
+  });
+  try {
+    for (const path of ['/auth/google', '/auth/callback']) {
+      const statuses: number[] = [];
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const response = await fetch(`${limited.baseUrl}${path}`, { redirect: 'manual' });
+        statuses.push(response.status);
+        if (attempt === 2) {
+          assert.equal(response.headers.get('retry-after'), '60');
+          const body = (await response.json()) as { error: { code: string } };
+          assert.equal(body.error.code, 'rate_limited');
+        }
+      }
+      assert.deepEqual(statuses, [302, 302, 429], `${path} should allow two attempts then rate-limit`);
+    }
+  } finally {
+    await limited.stop();
+  }
+});
+
 test('private group invites work once, revoked and mismatched invites fail, and removed members lose access', async () => {
   const owner = await newPage();
   const ownerErrors = collectPageErrors(owner.page, 'owner');
