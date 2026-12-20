@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { ConfigError } from '../../src/config.ts';
 import { buildOpenCodeChatRequest } from '../../src/opencode/chat-request.ts';
+import {
+  acquireOpenCodePilotLease,
+  OpenCodePilotSingleProcessError,
+} from '../../src/opencode/process-lock.ts';
 import { makeTestConfig } from '../helpers/test-app.ts';
 
 test('OpenCode pilot is disabled by default and ignores unset model settings', () => {
@@ -188,4 +197,45 @@ test('chat request sanitizer maps accepted aliases to the one configured model a
       ),
     /only accepts text message parts/,
   );
+});
+
+test('OpenCode pilot holds an exclusive single-process lock per database file across processes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'family-gateway-pilot-lock-'));
+  const databasePath = join(directory, 'gateway.sqlite');
+  const lockUrl = pathToFileURL(join(import.meta.dirname, '../../src/opencode/process-lock.ts')).href;
+  const childScript = `
+    import { acquireOpenCodePilotLease } from ${JSON.stringify(lockUrl)};
+    const lease = acquireOpenCodePilotLease(process.argv[1]);
+    lease.release();
+  `;
+  try {
+    const lease = acquireOpenCodePilotLease(databasePath);
+    assert.notEqual(lease.path, ':memory:');
+    assert.throws(() => acquireOpenCodePilotLease(databasePath), OpenCodePilotSingleProcessError);
+
+    const blocked = spawnSync(
+      process.execPath,
+      ['--experimental-strip-types', '--input-type=module', '-e', childScript, databasePath],
+      { encoding: 'utf8', timeout: 10_000 },
+    );
+    assert.notEqual(blocked.status, 0, 'a second process must not acquire the pilot lock');
+    assert.match(blocked.stderr, /single-process deployment/i);
+
+    lease.release();
+    lease.release();
+    const secondProcess = spawnSync(
+      process.execPath,
+      ['--experimental-strip-types', '--input-type=module', '-e', childScript, databasePath],
+      { encoding: 'utf8', timeout: 10_000 },
+    );
+    assert.equal(secondProcess.status, 0, secondProcess.stderr);
+    const reacquired = acquireOpenCodePilotLease(databasePath);
+    reacquired.release();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+
+  const memoryLease = acquireOpenCodePilotLease(':memory:');
+  assert.equal(memoryLease.path, ':memory:');
+  memoryLease.release();
 });
