@@ -1,5 +1,5 @@
 /* Landing page only. Scoped under .landing-page so dashboard and provider screens keep the app system.
- * Format adapts the Fonting reference (centered short hero, specimen strip, hairline sections, quiet stages with product UI)
+ * Format adapts the Fonting reference (centered short hero, specimen strip, hairline sections, product UI directly on the canvas)
  * using Family Gateway tokens, type, logo, colour and real product status. */
 
 .landing-page .hero {
@@ -61,35 +61,10 @@
 .landing-page .hero-actions [data-slot='button'] {
   min-height: 48px;
   padding-inline: var(--space-6);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-base);
   font-weight: 600;
 }
 
-.landing-page .hero-link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--tap);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--color-ink);
-  text-decoration: none;
-  transition: color var(--dur-fast) var(--ease-out);
-}
-
-.landing-page .hero-link:hover {
-  color: var(--color-accent-strong);
-}
-
-.landing-page .hero-link svg {
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-.landing-page .hero-link:hover svg {
-  transform: translateY(2px);
-}
 
 .landing-page .hero-foot {
   margin-top: var(--space-5);
@@ -263,22 +238,11 @@
   text-wrap: balance;
 }
 
-/* Quiet grey stage holding a product-led white panel. */
+/* Product-led panels sit directly on the canvas; cards keep their own borders. */
 
 .landing-page .stage {
   margin-top: clamp(var(--space-7), 4vw, var(--space-12));
-  padding: clamp(var(--space-3), 2.5vw, var(--space-7));
-  background: var(--color-paper-2);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-3xl);
   min-width: 0;
-}
-
-@media (max-width: 560px) {
-  .landing-page .stage {
-    padding: 10px;
-    border-radius: var(--radius-2xl);
-  }
 }
 
 .landing-page .stage-panel {
@@ -342,9 +306,9 @@
 }
 
 .landing-page .steps {
-  padding: var(--space-2) var(--space-5);
-  background: var(--color-paper-2);
-  border-color: var(--color-rule);
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .landing-page .steps li {
@@ -355,11 +319,7 @@
   margin-bottom: 2px;
 }
 
-/* Provider ledger cards on the grey stage. */
-
-.landing-page .stage--providers {
-  padding: clamp(var(--space-3), 2vw, var(--space-5));
-}
+/* Provider ledger cards. */
 
 .landing-page .landing-provider-grid {
   display: grid;
@@ -386,8 +346,8 @@
 
 .landing-page .landing-provider__head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 
@@ -397,6 +357,25 @@
   font-weight: 600;
   letter-spacing: 0;
   line-height: 1.25;
+}
+
+.landing-page .landing-provider__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.landing-page .landing-provider__badges [data-slot='badge'] {
+  height: 20px;
+  padding-inline: 6px;
+  gap: 4px;
+  font-size: 0.6875rem;
+}
+
+.landing-page .landing-provider__badges [data-slot='badge']::before {
+  width: 5px;
+  height: 5px;
 }
 
 .landing-page .landing-provider p {
@@ -425,11 +404,7 @@
   padding-top: var(--space-1);
 }
 
-/* Today capability cards on the grey stage. */
-
-.landing-page .stage--today {
-  padding: clamp(var(--space-3), 2vw, var(--space-5));
-}
+/* Today capability cards. */
 
 .landing-page .today-grid {
   margin-top: 0;
@@ -543,7 +518,7 @@
 }
 
 .landing-page .landing-closing .btn-row [data-slot='button'] {
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-base);
   padding-inline: var(--space-6);
 }
 

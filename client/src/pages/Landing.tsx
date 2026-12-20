@@ -217,10 +217,12 @@ export function LandingPage() {
                   <Link to="/signin">Sign in to start a group</Link>
                 </Button>
               )}
-              <a className="hero-link" href="#provider-status">
-                Read the provider ledger
-                <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
-              </a>
+              <Button asChild variant="outline" size="lg">
+                <a href="#provider-status">
+                  Read the provider ledger
+                  <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+                </a>
+              </Button>
             </div>
             <div className="hero-foot">
               <Badge variant="outline" className={WARN_BADGE_CLASS}>
@@ -291,10 +293,12 @@ export function LandingPage() {
                 <article className="landing-provider" key={provider.name}>
                   <div className="landing-provider__head">
                     <h3 className="landing-provider__name">{provider.name}</h3>
-                    <Badge variant={provider.sharingVariant} className={provider.sharingClass}>
-                      {provider.sharing}
-                    </Badge>
-                    <Badge variant={provider.trackingVariant}>{provider.tracking}</Badge>
+                    <div className="landing-provider__badges">
+                      <Badge variant={provider.sharingVariant} className={provider.sharingClass}>
+                        {provider.sharing}
+                      </Badge>
+                      <Badge variant={provider.trackingVariant}>{provider.tracking}</Badge>
+                    </div>
                   </div>
                   <p>{provider.summary}</p>
                   <p className="landing-provider__docs">

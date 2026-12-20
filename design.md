@@ -6,7 +6,7 @@ A locked design system for this app. Every page reads this file before changing 
 modern-minimal (ledger console)
 
 ## Macrostructure family
-- Marketing landing: centered editorial format adapted from the Fonting reference — short centered hero with quiet descriptor, one large display title, one-sentence lede, pill primary CTA, quiet arrow text link, gating note, and a six-tile specimen strip of real provider and flow statuses; then four sections separated by centered 1px hairlines, each with a centered heading and a quiet grey stage holding white product UI (request flow, provider ledger, capability cards, house rules + closing action).
+- Marketing landing: centered editorial format adapted from the Fonting reference — short centered hero with quiet descriptor, one large display title, one-sentence lede, 4px primary CTA, outline secondary button with arrow, gating note, and a six-tile specimen strip of real provider and flow statuses; then four sections separated by centered 1px hairlines, each with a centered heading and product UI sitting directly on the canvas (request flow panel, bordered provider ledger cards with smaller badges below each title, bordered capability cards, bordered house rules + closing panel) without redundant grey outer frames.
 - App pages: Workbench — short page title on the canvas, then stacked white panels; the dashboard opens with a weighted allowance overview next to quiet grey stat cards.
 - Auth pages: single centred panel on the shared canvas with header and footer.
 
@@ -14,7 +14,7 @@ modern-minimal (ledger console)
 - `--color-page` (outer desk) `oklch(95.6% 0.005 258)` — light grey
 - `--color-paper` (canvas) `oklch(98.8% 0.0015 258)` — near-white
 - `--color-card` (panels) `oklch(100% 0 0)`
-- `--color-paper-2` (quiet cards, grey stages) `oklch(96.6% 0.004 258)`
+- `--color-paper-2` (quiet cards, subtle surfaces) `oklch(96.6% 0.004 258)`
 - `--color-ink` `oklch(17% 0.016 264)` — near-black navy
 - `--color-ink-2` `oklch(41% 0.014 262)`
 - `--color-ink-3` `oklch(52% 0.013 260)`
@@ -38,7 +38,7 @@ modern-minimal (ledger console)
 4-point named scale in `tokens.css` (`--space-1` … `--space-28`). Panels: 20 mobile / 28–32 desktop. Landing sections: generous vertical padding with centered hairlines. Quiet cards share one internal padding rhythm.
 
 ## Shape and depth
-- Frame radius 28 desktop / 22 mobile; panels 22; quiet cards and ledger lists 18; controls 10; status chips 8; landing CTA pills use the pill radius.
+- Every UI surface and control uses a consistent 4px corner radius: frames, panels, cards, navigation links, buttons, inputs, badges, menus and progress meters. Semantic status dots (and the signature eyebrow/status chip dots) stay circular.
 - Depth comes from the near-white canvas, white panels and 1px hairlines. No decorative inset shadows or inset outlines. Only floating auth surfaces use the soft neutral `--shadow-lift`.
 - No gradients, glows, colored shadows, blobs or decorative left-edge borders. All borders are 1px and consistent on all sides.
 - Touch targets: header controls (brand, navigation links, Sign in, Sign out, mobile menu), footer brand and links, primary/secondary landing actions, and provider documentation links are at least 44px in both width and height at every viewport.

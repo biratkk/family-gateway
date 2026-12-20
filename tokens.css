@@ -108,14 +108,15 @@
   --rule-strong: 2px;
   --rule-accent: 3px;
 
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
-  --radius-2xl: 22px;
-  --radius-3xl: 28px;
-  --radius-pill: 999px;
+  /* One 4px corner radius for every UI surface and control; status dots stay circular. */
+  --radius-base: 4px;
+  --radius-xs: var(--radius-base);
+  --radius-sm: var(--radius-base);
+  --radius-md: var(--radius-base);
+  --radius-lg: var(--radius-base);
+  --radius-xl: var(--radius-base);
+  --radius-2xl: var(--radius-base);
+  --radius-3xl: var(--radius-base);
 
   --shadow-card: 0 1px 2px oklch(17% 0.016 264 / 0.04);
   --shadow-lift: 0 8px 28px oklch(17% 0.016 264 / 0.07);

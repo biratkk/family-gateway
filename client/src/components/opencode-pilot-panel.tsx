@@ -187,7 +187,7 @@ export function OpenCodePilotPanel({ session, initial }: OpenCodePilotPanelProps
               with the tier alias <strong>{tierName}</strong>; the gateway always maps that alias to the one configured
               model.
             </p>
-            <pre className="mt-3 overflow-x-auto rounded-lg border border-border bg-background/70 p-3 text-xs">
+            <pre className="mt-3 overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-background/70 p-3 text-xs">
               <code>{buildConfigSnippet(issued, tierName)}</code>
             </pre>
           </Alert>
