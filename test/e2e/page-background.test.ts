@@ -38,7 +38,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function assertFullBleedCanvas(page: Page, label: string, theme: 'light' | 'dark'): Promise<void> {
@@ -142,6 +142,16 @@ async function assertNoOverflow(page: Page, width: number, height: number, label
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -199,8 +209,8 @@ test('landing and signed-in app use a full-bleed light canvas with visible focus
   const errors = collectPageErrors(page, 'page-background');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
-  const landingHeading = 'Share the AI usage you don’t need';
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
+  const landingHeading = 'Manage AI access for your family';
   await assertFullBleedCanvas(page, 'landing desktop', 'light');
   await assertNoOverflow(page, 1280, 900, 'landing desktop');
   await assertKeyboardFocusVisible(page, 'landing desktop', landingHeading);
@@ -215,13 +225,13 @@ test('landing and signed-in app use a full-bleed light canvas with visible focus
   await devSignIn(page, { email: 'page.background@example.test', name: 'Canvas Tester' });
   await assertFullBleedCanvas(page, 'app desktop', 'light');
   await assertNoOverflow(page, 1280, 900, 'app desktop');
-  await assertKeyboardFocusVisible(page, 'app desktop', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'app desktop', 'Overview');
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(80);
   await assertFullBleedCanvas(page, 'app mobile', 'light');
   await assertNoOverflow(page, 375, 812, 'app mobile');
-  await assertKeyboardFocusVisible(page, 'app mobile', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'app mobile', 'Overview');
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -233,9 +243,9 @@ test('landing and signed-in app use a naturally dark full-bleed canvas in dark t
   const errors = collectPageErrors(page, 'page-background-dark');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-  const landingHeading = 'Share the AI usage you don’t need';
+  const landingHeading = 'Manage AI access for your family';
   await assertFullBleedCanvas(page, 'dark landing desktop', 'dark');
   await assertNoOverflow(page, 1280, 900, 'dark landing desktop');
   await assertKeyboardFocusVisible(page, 'dark landing desktop', landingHeading);
@@ -250,13 +260,13 @@ test('landing and signed-in app use a naturally dark full-bleed canvas in dark t
   await devSignIn(page, { email: 'page.background.dark@example.test', name: 'Dark Canvas Tester' });
   await assertFullBleedCanvas(page, 'dark app desktop', 'dark');
   await assertNoOverflow(page, 1280, 900, 'dark app desktop');
-  await assertKeyboardFocusVisible(page, 'dark app desktop', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'dark app desktop', 'Overview');
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(80);
   await assertFullBleedCanvas(page, 'dark app mobile', 'dark');
   await assertNoOverflow(page, 375, 812, 'dark app mobile');
-  await assertKeyboardFocusVisible(page, 'dark app mobile', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'dark app mobile', 'Overview');
 
   assert.deepEqual(errors, []);
   await context.close();

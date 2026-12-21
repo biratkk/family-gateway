@@ -17,10 +17,28 @@ const ERROR_COPY: Record<string, string> = {
   config: 'Google sign-in is not configured on this server yet. Set the OIDC settings from .env.example to turn it on.',
 };
 
+function GoogleMark() {
+  return (
+    <span className="google-signin-button__mark">
+      <img src="/brand/google/g-logo.png" alt="Google" width={18} height={18} decoding="async" />
+    </span>
+  );
+}
+
+function GoogleButtonContent() {
+  return (
+    <>
+      <GoogleMark />
+      <span>Continue with Google</span>
+    </>
+  );
+}
+
 function safeReturnTo(value: string | null): string {
   if (!value) return '/app';
   const trimmed = value.trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/app';
+  if (trimmed.length > 512 || /[\u0000-\u001f\u007f]/.test(trimmed)) return '/app';
   return trimmed;
 }
 
@@ -109,10 +127,10 @@ export function SignInPage() {
     <div className="container auth-wrap">
       <div className="auth-panel">
         <h1 className="page-title">Sign in to Family Gateway</h1>
-        <p className="page-lede">
-          Google sign-in uses OpenID Connect with only the permissions needed to sign you in: your name, email address,
-          and basic profile. Signing out of Family Gateway does not sign you out of Google. Your Google account stays
-          separate from any AI provider connection.
+        <p className="page-lede">Use your Google account to open or create your Family Gateway account.</p>
+        <p className="auth-note">
+          Only your name, email address, and basic profile are requested. Your Google account stays separate from AI
+          provider connections.
         </p>
 
         {errorCode ? (
@@ -122,7 +140,7 @@ export function SignInPage() {
         ) : null}
 
         <div className="form-panel">
-          <h2 className="section-title text-xl">Continue with Google</h2>
+          <h2 className="section-title text-xl">Google sign-in</h2>
           {backendUnavailable ? (
             <>
               <Alert variant="destructive" role="alert" data-testid="backend-unavailable-alert">
@@ -135,7 +153,7 @@ export function SignInPage() {
                   {error}
                 </p>
               ) : null}
-              <div className="btn-row">
+              <div className="btn-row auth-actions">
                 <Button
                   type="button"
                   variant="outline"
@@ -145,20 +163,39 @@ export function SignInPage() {
                 >
                   {retrying ? 'Checking again…' : 'Check again'}
                 </Button>
-                <Button type="button" disabled>
-                  Continue with Google
-                </Button>
+                <div className="google-signin-action">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="google-signin-button"
+                    disabled
+                    aria-label="Continue with Google"
+                    aria-describedby="google-signin-unavailable"
+                  >
+                    <GoogleButtonContent />
+                  </Button>
+                  <p className="google-signin-status" id="google-signin-unavailable">
+                    Unavailable
+                  </p>
+                </div>
               </div>
             </>
           ) : googleEnabled ? (
             <>
-              <p className="small muted">
-                You’ll be sent to Google, then returned to Family Gateway
-                {returnTo === '/app' ? ' dashboard' : ' to finish what you started'}.
-              </p>
-              <Button asChild>
-                <a href={`/auth/google?returnTo=${encodeURIComponent(returnTo)}`}>Continue with Google</a>
+              <Button
+                asChild
+                variant="outline"
+                className="google-signin-button"
+                aria-label="Continue with Google"
+              >
+                <a href={`/auth/google?returnTo=${encodeURIComponent(returnTo)}`}>
+                  <GoogleButtonContent />
+                </a>
               </Button>
+              <p className="small muted">
+                You’ll return to Family Gateway after Google. First sign-in creates your account; later sign-ins return
+                to the same account.
+              </p>
             </>
           ) : (
             <>
@@ -166,15 +203,23 @@ export function SignInPage() {
                 Google sign-in is not configured on this server. An operator needs to set OIDC_CLIENT_ID,
                 OIDC_CLIENT_SECRET, and OIDC_ISSUER (or OIDC_DISCOVERY_URL).
               </p>
-              <Button type="button" disabled>
-                Continue with Google
-              </Button>
+              <div className="google-signin-action">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="google-signin-button"
+                  disabled
+                  aria-label="Continue with Google"
+                  aria-describedby="google-signin-unavailable"
+                >
+                  <GoogleButtonContent />
+                </Button>
+                <p className="google-signin-status" id="google-signin-unavailable">
+                  Unavailable
+                </p>
+              </div>
             </>
           )}
-          <p className="xs muted">
-            First sign-in creates your Family Gateway account. Later sign-ins with the same Google account return to
-            the same account.
-          </p>
         </div>
 
         {devMode ? (
@@ -183,8 +228,7 @@ export function SignInPage() {
             <form className="form-panel" onSubmit={handleDevSignIn} noValidate>
               <Alert className={WARN_ALERT_CLASS}>
                 <span className="block font-semibold">Development sign-in is enabled.</span>
-                This bypasses Google and is only for local development and tests. Never enable AUTH_DEV_MODE in
-                production.
+                This bypasses Google for local development and tests. Never enable AUTH_DEV_MODE in production.
               </Alert>
               {devError ? (
                 <Alert id="dev-signin-error" variant="destructive" role="alert">

@@ -67,7 +67,7 @@ function NotFoundPage() {
   return (
     <div className="container auth-wrap">
       <div className="auth-panel">
-        <h1 className="page-title">That page is not in the ledger</h1>
+        <h1 className="page-title">That page was not found</h1>
         <p className="page-lede">The address may be mistyped, or the page may have moved.</p>
         <div className="btn-row mt-6">
           <Button asChild>

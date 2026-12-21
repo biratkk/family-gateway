@@ -12,7 +12,7 @@ async function devSignIn(page: Page, baseUrl: string, user: { email: string; nam
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function createGroup(page: Page, name: string): Promise<string> {
@@ -301,7 +301,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     );
 
     await owner.goto(`${server.baseUrl}/app`);
-    await owner.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+    await owner.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
     assert.match(await owner.locator('body').innerText(), /No requests involving you yet\./);
     for (const width of [320, 375, 414, 768]) {
       await owner.goto(`${server.baseUrl}/app/groups/${groupId}`);

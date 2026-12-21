@@ -13,6 +13,7 @@
 5. Put imports at the top of each file.
 6. Use React and shadcn/ui for the UI.
 7. Do not use thick or curved left-edge borders or inset outlines as decoration. Use no border, a straight 1px left border, or a consistent border on all sides.
+8. Do not use the word "ledger" in user-facing text, documentation, or comments.
 
 ## Model workflow
 

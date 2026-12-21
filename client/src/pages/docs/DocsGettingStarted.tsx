@@ -10,7 +10,7 @@ export function DocsGettingStartedPage() {
     >
       <DocsSection id="what-family-gateway-does" title="What Family Gateway does">
         <p>
-          Family Gateway is a private ledger for groups that want to share AI usage allowances when a provider allows
+          Family Gateway is a private workspace for groups that want to share AI usage allowances when a provider allows
           it. Today it covers the groundwork: Google sign-in, private groups and invitations, encrypted provider key
           connections, and read-only OpenRouter usage tracking.
         </p>
@@ -36,7 +36,7 @@ export function DocsGettingStartedPage() {
             <div>
               <h3>Create a private group</h3>
               <p>
-                In your ledger, name a new group (2 to 60 characters) and create it. You become the owner. Only current
+                In your overview, name a new group (2 to 60 characters) and create it. You become the owner. Only current
                 members can see the group and its activity.
               </p>
             </div>
@@ -77,7 +77,7 @@ export function DocsGettingStartedPage() {
             <Link to="/signin">Sign in</Link>
           </Button>
           <Button asChild variant="outline">
-            <Link to="/app">Open your ledger</Link>
+            <Link to="/app">Open overview</Link>
           </Button>
         </div>
       </DocsSection>

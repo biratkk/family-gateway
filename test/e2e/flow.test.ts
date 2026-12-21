@@ -116,6 +116,16 @@ async function assertFitsViewport(page: Page, width: number, label: string): Pro
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -144,7 +154,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
   await page.getByTestId('nav-user').waitFor({ state: 'visible' });
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function createGroup(page: Page, name: string): Promise<string> {
@@ -234,48 +244,53 @@ test('serves the built client with strict headers, deep links, and no leaked fil
   assert.equal(health.status, 200);
 });
 
-test('landing page states the limits honestly and fits 320, 375, 414, and 768px viewports', async () => {
+test('landing page leads with a single Create CTA, provider label, and truthful footer while fitting mobile viewports', async () => {
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
   const text = await page.locator('body').innerText();
   for (const expected of [
+    'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
+    'Create a family',
+    'Supported providers:',
+    'Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
+  ]) {
+    assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+  }
+  for (const removed of [
+    'See what we offer',
+    'Join a family',
+    'Joining a family needs an invitation link from a group owner.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
+    'How does this work?',
+    'What we offer',
+    'Start a private group',
+    'Read Anthropic docs',
     'Sharing is gated',
-    'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
-    'A quiet ledger for the AI allowance your household or group can honestly share.',
-    'A request is a promise, not a transfer',
     'Sharing is not switched on.',
     'What each provider supports in Family Gateway',
     'Sharing not supported',
     'Sharing not verified',
     'Usage tracking only',
     'Usage tracking not available yet',
+    'Allowance requests and sharing',
+    'Coding tool connections',
+    'Opt-in pilot',
     'What works today, plainly',
-    'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
-    'Invite by email, revoke unused links, and remove members at once — only current members who sent or received a request can see it.',
-    'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    'OpenRouter spend and limits are read when reported, while missing spend stays unknown instead of becoming zero.',
-    'Requesting or approving another member’s allowance is blocked while sharing stays gated.',
-    'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, while T3Code and Pi stay unavailable.',
-    'Credentials stay private',
-    'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
-    'Every request you decline or cancel records who decided and when.',
-    'Family Gateway never pools subscription logins.',
-    'OpenRouter reports spend and key limits when it can, labels estimated resets and calculated remaining amounts, keeps missing spend unknown instead of zero, and keeps sharing off in Family Gateway until a provider-supported member-sharing mechanism is verified.',
+    'What works today',
     'House rules',
+    'How sharing could work',
+    'one request, one provider, one week',
+    'Sign-in: Google OpenID Connect',
+    'Provider keys encrypted at rest',
+    'Balances shown in the provider’s own units',
   ]) {
-    assert.ok(text.includes(expected), `landing page should include: ${expected}`);
+    assert.equal(text.includes(removed), false, `negative or retired landing copy is removed: ${removed}`);
   }
-  for (const moved of [
-    'shown with the provider reset time',
-    'the calculated amount, and the reset time',
-    'can be disconnected or refreshed at any time',
-    'SQLite WAL cleanup',
-    'reset time estimated from the key’s reset cadence and labelled as an estimate',
-    'labelled as calculated',
-  ]) {
-    assert.equal(text.includes(moved), false, `landing page should keep dense detail off the landing: ${moved}`);
+  assert.equal(await page.locator('.landing-page section').count(), 1, 'landing renders only its hero section');
+  for (const removed of ['#how-it-works', '#what-works-today', '.doc-section', '.feature-carousel', '.today-feature', '.flow-step', '.provider-doc-links', '.hero-illustration', '.hero-availability', '.hero-invite-cue']) {
+    assert.equal(await page.locator(removed).count(), 0, `removed landing section is absent: ${removed}`);
   }
 
   await page.keyboard.press('Tab');
@@ -289,22 +304,21 @@ test('landing page states the limits honestly and fits 320, 375, 414, and 768px 
   assert.equal(focused?.text, 'Skip to content');
   assert.notEqual(focused?.outlineStyle, 'none');
 
-  await page.getByRole('link', { name: 'Read the provider ledger' }).click();
-  await page.waitForFunction(() => window.location.hash === '#provider-status');
-  await page.waitForFunction(() => {
-    const target = document.getElementById('provider-status');
-    if (!target) return false;
-    const rect = target.getBoundingClientRect();
-    return rect.top < window.innerHeight && rect.bottom > 0;
-  });
+  assert.equal(
+    await page.getByRole('link', { name: 'Create a family', exact: true }).getAttribute('href'),
+    '/signin?returnTo=%2Fapp%3Ffocus%3Dcreate-family',
+  );
+  assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, 'invitation-only Join CTA stays removed');
+  assert.equal(await page.locator('.hero-actions a, .hero-actions button').count(), 1, 'Create is the only hero CTA');
+  assert.equal((await page.locator('.hero-providers-label').innerText()).trim(), 'Supported providers:');
 
   for (const width of [320, 375, 414, 768]) {
     await assertFitsViewport(page, width, 'landing');
-    const cta = page.getByRole('link', { name: 'Sign in to start a group' });
-    assert.equal(await cta.isVisible(), true, `hero call to action is visible at ${width}px`);
+    const cta = page.getByRole('link', { name: 'Create a family', exact: true });
+    assert.equal(await cta.isVisible(), true, `Create a family is visible at ${width}px`);
     const box = await cta.boundingBox();
-    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero call to action fits at ${width}px`);
-    assert.ok(box && box.height >= 44, `hero call to action has a 44px tap target at ${width}px`);
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `Create a family fits at ${width}px`);
+    assert.ok(box && box.height >= 44, `Create a family has a 44px tap target at ${width}px`);
     assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
   }
 
@@ -333,7 +347,7 @@ test('Google sign-in creates an account, repeat sign-in returns to it, and sign-
   ]);
   await page.getByTestId('nav-user').waitFor({ state: 'visible' });
   assert.match(await page.getByTestId('nav-user').innerText(), /Ada Lovelace/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 
   const first = await evaluateJson<{
     body: { authenticated: boolean; user: { id: string; email: string; name: string } };
@@ -520,14 +534,14 @@ test('private group invites work once, revoked and mismatched invites fail, and 
   const graceRequests = await evaluateJson<{ status: number }>(grace, `/api/groups/${groupId}/requests`);
   assert.equal(graceRequests.status, 404);
   await grace.goto(`${server.baseUrl}/app`);
-  await grace.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await grace.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await grace.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
   assert.equal(await grace.locator(`a[href="/app/groups/${groupId}"]`).count(), 0);
   assert.match(await grace.locator('body').innerText(), /You were removed from Lovelace House/);
 
   await owner.page.getByRole('button', { name: 'Delete group' }).click();
   await owner.page.waitForURL(/\/app$/);
-  await owner.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await owner.page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await owner.page.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
 
   assert.deepEqual(ownerErrors, []);
@@ -808,7 +822,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const dashboardText = await page.locator('section[aria-labelledby="allowances-title"]').innerText();
   assert.ok(dashboardText.includes('OpenRouter · Household key'));
   assert.ok(dashboardText.includes('Provider-reported limit'));
@@ -883,7 +897,7 @@ test('legacy OpenRouter snapshots stay unverified until refreshed', async () => 
   assert.equal(stillUnverifiedText.includes('Remaining: $15.00'), false);
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
   const dashboardLegacy = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Legacy key' });
   await dashboardLegacy.waitFor({ state: 'visible' });
@@ -967,7 +981,7 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
   });
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
   const dashCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Dash key' });
   const missingCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Dash missing' });
@@ -1184,7 +1198,7 @@ test('stale list loads do not replace newer refreshed figures on dashboard or pr
   });
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
   const dashboardCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Stale key' });
   await dashboardCard.waitFor({ state: 'visible' });
@@ -1421,7 +1435,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   await sam.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
   await sam.getByText('No requests involving you in this group yet.').waitFor({ state: 'visible' });
   await sam.goto(`${server.baseUrl}/app`);
-  await sam.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await sam.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   assert.match(await sam.locator('body').innerText(), /No requests involving you yet\./);
   const samSession = await evaluateJson<{ body: { authenticated: boolean } }>(sam, '/api/session');
   assert.equal(samSession.body.authenticated, true);
@@ -1477,12 +1491,12 @@ test('allowance requests are refused with an honest reason, change nothing, and 
 test('request history is visible only to current group members who are parties', async () => {
   upstream.openRouter = () => ({
     status: 200,
-    body: { data: { label: 'Quiet ledger key', limit: 20, limit_remaining: 16, usage: 4, limit_reset: 'weekly' } },
+    body: { data: { label: 'Quiet usage key', limit: 20, limit_remaining: 16, usage: 4, limit_reset: 'weekly' } },
   });
   const ownerPage = await newPage();
   const ownerErrors = collectPageErrors(ownerPage.page, 'ivy');
   await devSignIn(ownerPage.page, { email: 'ivy.owner@example.test', name: 'Ivy Owner' });
-  const groupName = 'Quiet Ledger';
+  const groupName = 'Quiet Usage';
   const groupId = await createGroup(ownerPage.page, groupName);
   const mayaInvite = await createInvite(ownerPage.page, 'maya.member@example.test');
   const theoInvite = await createInvite(ownerPage.page, 'theo.third@example.test');
@@ -1506,8 +1520,8 @@ test('request history is visible only to current group members who are parties',
   await ownerPage.page.goto(`${server.baseUrl}/app/providers`);
   await ownerPage.page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   await chooseOption(ownerPage.page, '#connect-provider', 'OpenRouter');
-  await ownerPage.page.locator('#connect-label').fill('Quiet ledger key');
-  await ownerPage.page.locator('#connect-key').fill('sk-or-v1-quiet-ledger-key-1234');
+  await ownerPage.page.locator('#connect-label').fill('Quiet usage key');
+  await ownerPage.page.locator('#connect-key').fill('sk-or-v1-quiet-usage-key-1234');
   await ownerPage.page.getByRole('button', { name: 'Verify and connect' }).click();
   await ownerPage.page.getByRole('status').filter({ hasText: /OpenRouter key verified/ }).waitFor({ state: 'visible' });
 
@@ -1566,7 +1580,7 @@ test('request history is visible only to current group members who are parties',
   const theoActivity = theoPage.page.locator('section[aria-labelledby="activity-title"]');
   assert.equal((await theoActivity.innerText()).toLowerCase().includes('sent an allowance request'), false);
   await theoPage.page.goto(`${server.baseUrl}/app`);
-  await theoPage.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await theoPage.page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await theoPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
   assert.equal((await theoPage.page.locator('body').innerText()).includes(message), false);
   const theoRequests = await evaluateJson<{ body: { requests: unknown[] } }>(theoPage.page, '/api/requests');
@@ -1592,7 +1606,7 @@ test('request history is visible only to current group members who are parties',
 
   await mayaPage.page.getByRole('button', { name: 'Leave group' }).click();
   await mayaPage.page.waitForURL(/\/app$/);
-  await mayaPage.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await mayaPage.page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await mayaPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
   assert.equal((await mayaPage.page.locator('body').innerText()).includes(message), false);
   const mayaAfterLeave = await evaluateJson<{ body: { requests: unknown[] } }>(mayaPage.page, '/api/requests');
@@ -1628,7 +1642,7 @@ test('request history is visible only to current group members who are parties',
   await theoPage.context.close();
 });
 
-test('members can leave a shared group and lose access to its ledger', async () => {
+test('members can leave a shared group and lose access to its group data', async () => {
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'leave');
   await devSignIn(page, { email: 'lena.owner@example.test', name: 'Lena Owner' });

@@ -7,7 +7,7 @@ import { useSession } from '../lib/session.tsx';
 import type { SessionResponse } from '../lib/types.ts';
 
 const APP_LINKS = [
-  { to: '/app', label: 'Ledger', end: true },
+  { to: '/app', label: 'Overview', end: true },
   { to: '/app/providers', label: 'Providers', end: false },
   { to: '/app/tools', label: 'Coding tools', end: false },
   { to: '/docs', label: 'Docs', end: false },
@@ -80,6 +80,8 @@ export function HashScroller() {
     const isInitialRender = initialRender.current;
     initialRender.current = false;
     const targetId = location.hash ? location.hash.slice(1) : '';
+    const focusIntent = new URLSearchParams(location.search).get('focus');
+    if (!targetId && focusIntent === 'create-family') return;
     if (!isInitialRender) {
       return runAfterLayout(() => {
         if (targetId) {
@@ -116,6 +118,8 @@ export function RouteFocus() {
       return;
     }
     if (location.hash) return;
+    const focusIntent = new URLSearchParams(location.search).get('focus');
+    if (focusIntent === 'create-family') return;
     return runAfterLayout(() => {
       scrollToTop();
       if (isNormalControlFocused()) return;
@@ -211,9 +215,6 @@ export function SiteHeader() {
         <Brand to="/" label="Family Gateway home" />
         <div className="nav-right">
           <nav className="nav-links" aria-label="Main">
-            <Link className="nav-link" to="/#how-it-works">
-              How it works
-            </Link>
             <NavLink className="nav-link" to="/docs">
               Docs
             </NavLink>
@@ -243,9 +244,6 @@ export function SiteHeader() {
       {menuOpen ? (
         <div className="nav-sheet" id="site-menu">
           <nav className="container nav-sheet__inner" aria-label="Main menu">
-            <Link className="nav-link" to="/#how-it-works" onClick={closeMobileMenu}>
-              How it works
-            </Link>
             <NavLink className="nav-link" to="/docs" onClick={closeMobileMenu}>
               Docs
             </NavLink>
@@ -260,11 +258,28 @@ export function SiteHeader() {
 }
 
 export function SiteLayout() {
+  const location = useLocation();
+  const frameRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const frame = frameRef.current;
+    const nav = frame?.querySelector<HTMLElement>('.site-nav');
+    if (!frame || !nav) return;
+    const syncNavHeight = () => {
+      frame.style.setProperty('--site-nav-height', `${nav.getBoundingClientRect().height}px`);
+    };
+    syncNavHeight();
+    const observer = new ResizeObserver(syncNavHeight);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+
+  const isLanding = location.pathname === '/';
   return (
-    <div className="app-frame">
+    <div className="app-frame" ref={frameRef}>
       <SkipLink />
       <SiteHeader />
-      <main id="main" className="page" tabIndex={-1}>
+      <main id="main" className={isLanding ? 'page page--landing' : 'page'} tabIndex={-1}>
         <Outlet />
       </main>
       <SiteFooter />
@@ -280,8 +295,8 @@ export function SiteFooter() {
           <div>
             <Brand to="/" label="Family Gateway home" />
             <p className="footer-note">
-              A private ledger for sharing AI usage allowances inside a group. Sharing stays off in Family Gateway until
-              a verified provider-supported member-sharing mechanism exists.
+              Private groups, provider connections, and OpenRouter usage for your family. Sharing unused AI usage is
+              planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.
             </p>
           </div>
           <div>
@@ -322,11 +337,6 @@ export function SiteFooter() {
             </ul>
           </div>
         </div>
-        <p className="colophon">
-          <span>Sign-in: Google OpenID Connect</span>
-          <span>Provider keys encrypted at rest</span>
-          <span>Balances shown in the provider’s own units</span>
-        </p>
       </div>
     </footer>
   );

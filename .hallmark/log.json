@@ -1,12 +1,30 @@
 [
   {
+    "date": "2026-12-21",
+    "macrostructure": "Marquee Hero + positive feature overview",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / chromatic-other (emerald)",
+    "vibe": "cream canvas, navy ink, emerald accent",
+    "enrichment": "local recoloured unDraw SVG illustrations with light art plates; buttons use rounded-xl (12px)",
+    "brief": "Family Gateway \u00b7 authentic unDraw landing art, 12px button corners, and clear workspace copy"
+  },
+  {
+    "date": "2026-12-20",
+    "macrostructure": "Marquee Hero + positive feature ledger",
+    "theme": "custom",
+    "theme_axes": "light / grotesk-sans / cool (signal blue)",
+    "vibe": "cream ledger, navy ink, emerald accent",
+    "enrichment": "code-built ledger preview, planned sharing flow, feature glyphs, and ledger SVG illustrations inspired by Magic UI patterns (no new dependency)",
+    "brief": "Family Gateway \u00b7 positive marketing landing with code-built section illustrations"
+  },
+  {
     "date": "2026-12-20",
     "macrostructure": "Long Document + Workbench sidebar",
     "theme": "custom",
     "theme_axes": "light / grotesk-sans / cool (signal blue)",
     "vibe": "grey desk, near-white ledger, navy and signal-blue ink",
     "enrichment": "none (typography and status ledger)",
-    "brief": "Family Gateway · in-app documentation (/docs)"
+    "brief": "Family Gateway \u00b7 in-app documentation (/docs)"
   },
   {
     "date": "2026-12-20",
@@ -15,7 +33,7 @@
     "theme_axes": "light / grotesk-sans / cool (signal blue)",
     "vibe": "grey desk, near-white ledger, navy and signal-blue ink",
     "enrichment": "Tier-A CSS product preview (sharing readiness)",
-    "brief": "Family Gateway · full redesign around the supplied F logo"
+    "brief": "Family Gateway \u00b7 full redesign around the supplied F logo"
   },
   {
     "date": "2026-12-20",
@@ -24,6 +42,6 @@
     "theme_axes": "light / high-contrast-serif / chromatic-other (moss green)",
     "vibe": "warm oat ledger, deep moss ink",
     "enrichment": "none (typography only)",
-    "brief": "Family Gateway · private AI allowance sharing ledger"
+    "brief": "Family Gateway \u00b7 private AI allowance sharing ledger"
   }
 ]

@@ -75,9 +75,9 @@ A usage allowance is how much AI usage a member can spend. A usage window is the
 ### Shared usage
 
 - [ ] At approval, make sure that the recipient still has enough unused, eligible allowance to share.
-  - Not implemented: no approval path or share ledger exists.
+  - Not implemented: no approval path or share record exists.
 - [ ] On approval, reserve the shared amount for the requester and remove it from the recipient's available balance in one operation.
-  - Not implemented: no reservation or shared-balance ledger exists.
+  - Not implemented: no reservation or shared-balance record exists.
 - [ ] Apply each approved request only once, even if a user retries it.
   - Not implemented: no approval path exists.
 - [ ] Prevent simultaneous approvals or AI calls from spending the same allowance twice.

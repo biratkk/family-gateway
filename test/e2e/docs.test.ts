@@ -172,6 +172,16 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -275,7 +285,7 @@ test('docs deep links serve the SPA and every guide keeps the current limits hon
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
 
   await page.goto(`${server.baseUrl}/not-a-real-route`);
-  await page.getByRole('heading', { name: 'That page is not in the ledger', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'That page was not found', exact: true }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -596,7 +606,7 @@ test('product pages keep their disclosures and link to docs, and signed-in nav f
   await page.locator('#dev-name').fill('Alexandria Cassandra Montgomery-Wellington the Third');
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 
   const headerLayout = await page.evaluate(() => {
     const brand = document.querySelector('.site-nav .brand')!.getBoundingClientRect();

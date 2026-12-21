@@ -2,7 +2,7 @@
  * Source direction: shadcnblocks Exploremiam theme tokens (cream canvas, navy ink, emerald primary; deep-navy dark canvas, lifted emerald).
  * Full-bleed canvas in both themes: the page background matches the paper canvas, with no contrasting outer frame.
  * Verified reference direction: solid emerald default badges, dark-slate filled secondary controls with near-white text, Inter 600 headings.
- * The product keeps its locked 4px corner radius and Family Gateway mark. All colour, type, spacing, motion, rule and radius values live here.
+ * Surfaces, cards, inputs and fields keep the locked 4px corner radius; buttons and button-styled controls use Tailwind rounded-xl (12px). All colour, type, spacing, motion, rule and radius values live here.
  */
 
 @font-face {
@@ -114,15 +114,20 @@
   --rule-strong: 2px;
   --rule-accent: 3px;
 
-  /* One 4px corner radius for every UI surface and control; status dots stay circular. */
+  /* Surfaces, cards, inputs and menus keep 4px; buttons use rounded-xl (12px); status dots stay circular. */
   --radius-base: 4px;
   --radius-xs: var(--radius-base);
   --radius-sm: var(--radius-base);
   --radius-md: var(--radius-base);
   --radius-lg: var(--radius-base);
-  --radius-xl: var(--radius-base);
+  --radius-button: 12px;
+  --radius-xl: var(--radius-button);
   --radius-2xl: var(--radius-base);
   --radius-3xl: var(--radius-base);
+
+  /* Fixed light art plates keep local unDraw illustrations legible in both themes. */
+  --color-art-surface: oklch(98.58% 0.0045 78.2984);
+  --color-art-rule: oklch(92.88% 0.0126 255.5078);
 
   --shadow-card: 0 1px 2px oklch(20.77% 0.0398 265.7549 / 0.05);
   --shadow-lift: 0 12px 32px oklch(20.77% 0.0398 265.7549 / 0.10);

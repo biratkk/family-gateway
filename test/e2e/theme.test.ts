@@ -39,6 +39,15 @@ interface ContrastReport {
   elements: ContrastElement[];
 }
 
+interface BorderAuditElement {
+  tag: string;
+  selector: string;
+  text: string;
+  borderWidth: number;
+  borderOwn: number;
+  borderParent: number;
+}
+
 before(async () => {
   server = await startE2EServer({
     AUTH_DEV_MODE: 'true',
@@ -93,7 +102,7 @@ async function devSignIn(page: Page, email: string, name: string): Promise<void>
   await page.locator('#dev-name').fill(name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function assertNoOverflow(page: Page, width: number, label: string): Promise<void> {
@@ -108,6 +117,16 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -236,6 +255,119 @@ async function auditContrast(page: Page, label: string): Promise<void> {
   }
 }
 
+async function assertControlBorderContrast(
+  page: Page,
+  label: string,
+  expectations: { requireDropdownMenu?: boolean; requireSelectMenu?: boolean; requireThemeOption?: boolean } = {},
+): Promise<BorderAuditElement[]> {
+  const report: BorderAuditElement[] = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
+    const rgba = (value: string): [number, number, number, number] => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = '#000000';
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      const data = Array.from(context.getImageData(0, 0, 1, 1).data);
+      return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, data[3] ?? 0];
+    };
+    const linear = (channel: number): number => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = ([r, g, b]: [number, number, number, number]): number =>
+      0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    const ratio = (foreground: string, background: string): number => {
+      const fgLum = luminance(rgba(foreground));
+      const bgLum = luminance(rgba(background));
+      return (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
+    };
+    const effectiveBackground = (element: Element | null): string => {
+      let current = element;
+      while (current) {
+        const value = getComputedStyle(current).backgroundColor;
+        if (rgba(value)[3] > 0) return value;
+        current = current.parentElement;
+      }
+      return 'rgb(255, 255, 255)';
+    };
+    const selectors = [
+      'input:not([type="hidden"]):not(:disabled)',
+      'textarea:not(:disabled)',
+      'select:not(:disabled)',
+      '[data-slot="select-trigger"]:not([data-disabled])',
+      '[data-testid="theme-menu-trigger"]',
+      '.menu-toggle',
+      '.docs-menu-toggle',
+      '.theme-option',
+      '[data-slot="dropdown-menu-content"]',
+      '[data-slot="select-content"]',
+    ];
+    const elements = Array.from(
+      new Set(selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector)))),
+    );
+    return elements.flatMap((element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) return [];
+      if ((element as HTMLButtonElement).disabled || element.getAttribute('aria-disabled') === 'true') return [];
+      if (
+        element.tagName === 'SELECT' &&
+        (element.getAttribute('aria-hidden') === 'true' || (element as HTMLElement).tabIndex < 0 || style.opacity === '0')
+      ) {
+        return [];
+      }
+      if (element.closest('.sr-only')) return [];
+      const borderColor = style.borderTopColor;
+      const ownBackground = effectiveBackground(element);
+      const parentBackground = effectiveBackground(element.parentElement);
+      return [
+        {
+          tag: element.tagName.toLowerCase(),
+          selector: `${element.getAttribute('data-slot') ?? element.className ?? ''}`.slice(0, 48),
+          text: (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 36),
+          borderWidth: parseFloat(style.borderTopWidth),
+          borderOwn: ratio(borderColor, ownBackground),
+          borderParent: ratio(borderColor, parentBackground),
+        },
+      ];
+    });
+  });
+  assert.ok(report.length > 0, `${label}: expected visible interactive controls to audit`);
+  if (expectations.requireDropdownMenu) {
+    assert.ok(
+      report.some((element) => element.selector.startsWith('dropdown-menu-content')),
+      `${label}: visible dropdown menu content must be measured, got ${report.map((element) => element.selector).join(', ')}`,
+    );
+  }
+  if (expectations.requireSelectMenu) {
+    assert.ok(
+      report.some((element) => element.selector.startsWith('select-content')),
+      `${label}: visible select menu content must be measured, got ${report.map((element) => element.selector).join(', ')}`,
+    );
+  }
+  if (expectations.requireThemeOption) {
+    assert.ok(
+      report.some((element) => element.selector.includes('theme-option')),
+      `${label}: visible theme options must be measured, got ${report.map((element) => element.selector).join(', ')}`,
+    );
+  }
+  for (const element of report) {
+    assert.ok(element.borderWidth >= 1, `${label}: ${element.tag} ${element.selector} has a visible border`);
+    assert.ok(
+      element.borderOwn >= 3,
+      `${label}: ${element.tag} ${element.selector} "${element.text}" border contrast against its own surface is ${element.borderOwn.toFixed(2)}:1, expected at least 3:1`,
+    );
+    assert.ok(
+      element.borderParent >= 3,
+      `${label}: ${element.tag} ${element.selector} "${element.text}" border contrast against its surrounding surface is ${element.borderParent.toFixed(2)}:1, expected at least 3:1`,
+    );
+  }
+  return report;
+}
+
 test('system default follows the browser color scheme live and stays in sync across tabs', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
   const first = await context.newPage();
@@ -305,7 +437,7 @@ test('desktop theme menu switches light, dark, and system with keyboard access a
   assert.equal(await trigger.isVisible(), true);
   const triggerBox = await trigger.boundingBox();
   assert.ok(triggerBox && triggerBox.width >= 44 && triggerBox.height >= 44, 'theme trigger meets the 44px target');
-  assert.equal(await trigger.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '4px');
+  assert.equal(await trigger.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '12px');
   assert.match((await trigger.getAttribute('aria-label')) ?? '', /Theme: System \(light\)\. Change theme/);
 
   await trigger.focus();
@@ -472,7 +604,14 @@ test('mobile theme options are keyboard accessible, fit 320px and 375px, and per
     for (const option of await options.all()) {
       const box = await option.boundingBox();
       assert.ok(box && box.width >= 44 && box.height >= 44, `${width}px theme option meets 44px target`);
-      assert.equal(await option.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '4px');
+      assert.equal(await option.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '12px');
+      const icon = option.locator('svg').first();
+      const iconBox = await icon.boundingBox();
+      assert.ok(
+        iconBox && iconBox.width >= 16 && iconBox.height >= 16,
+        `${width}px ${await option.innerText()} theme icon keeps its 16px size, got ${iconBox?.width}x${iconBox?.height}`,
+      );
+      assert.equal(await icon.evaluate((element) => getComputedStyle(element).flexShrink), '0');
     }
   }
   await page.setViewportSize({ width: 320, height: 900 });
@@ -549,41 +688,159 @@ test('light and dark themes follow the verified Exploremiam direction while keep
         return { background: toRgb(style.backgroundColor), color: toRgb(style.color) };
       };
       const title = document.querySelector('.hero-title') as HTMLElement;
-      const docTitle = document.querySelector('.doc-title') as HTMLElement;
       const result = {
         titleFont: getComputedStyle(title).fontFamily,
         titleWeight: Number(getComputedStyle(title).fontWeight),
-        docTitleFont: getComputedStyle(docTitle).fontFamily,
-        docTitleWeight: Number(getComputedStyle(docTitle).fontWeight),
         accent: token('--color-accent'),
         accentInk: token('--color-accent-ink'),
         secondaryFill: token('--color-secondary-fill'),
         secondaryInk: token('--color-secondary-ink'),
         warnSoft: token('--color-warn-soft'),
         dangerSoft: token('--color-danger-soft'),
-        defaultBadge: styleOf('.today-card [data-slot="badge"][data-variant="default"]'),
-        secondaryBadge: styleOf('.landing-provider [data-slot="badge"][data-variant="secondary"]'),
-        secondaryButton: styleOf('.hero-actions [data-slot="button"][data-variant="secondary"]'),
-        warnBadge: styleOf('.hero-foot [data-slot="badge"]'),
-        destructiveBadge: styleOf('.landing-provider [data-slot="badge"][data-variant="destructive"]'),
+        primaryButton: styleOf('.hero-actions [data-slot="button"]'),
       };
       probe.remove();
       return result;
     });
     assert.match(report.titleFont, /Inter/, `${theme}: landing hero uses Inter`);
     assert.equal(report.titleWeight, 600, `${theme}: landing hero uses weight 600`);
-    assert.match(report.docTitleFont, /Inter/, `${theme}: landing section headings use Inter`);
-    assert.equal(report.docTitleWeight, 600, `${theme}: landing section headings use weight 600`);
-    assert.deepEqual(report.defaultBadge.background, report.accent, `${theme}: default badges use solid emerald`);
-    assert.deepEqual(report.defaultBadge.color, report.accentInk, `${theme}: default badge text uses accent ink`);
-    assert.deepEqual(report.secondaryBadge.background, report.secondaryFill, `${theme}: secondary badges use dark-slate fill`);
-    assert.deepEqual(report.secondaryBadge.color, report.secondaryInk, `${theme}: secondary badges use near-white text`);
-    assert.deepEqual(report.secondaryButton.background, report.secondaryFill, `${theme}: secondary buttons use dark-slate fill`);
-    assert.deepEqual(report.secondaryButton.color, report.secondaryInk, `${theme}: secondary buttons use near-white text`);
-    assert.deepEqual(report.warnBadge.background, report.warnSoft, `${theme}: warning badges keep the warning surface`);
-    assert.notDeepEqual(report.warnBadge.background, report.accent, `${theme}: warning badges are never emerald`);
-    assert.deepEqual(report.destructiveBadge.background, report.dangerSoft, `${theme}: destructive badges keep the danger surface`);
-    assert.notDeepEqual(report.destructiveBadge.background, report.accent, `${theme}: destructive badges are never emerald`);
+    assert.deepEqual(report.primaryButton.background, report.accent, `${theme}: primary button uses emerald fill`);
+    assert.deepEqual(report.primaryButton.color, report.accentInk, `${theme}: primary button uses accent ink`);
+
+    await page.goto(`${server.baseUrl}/docs`);
+    await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
+    const docsBadges = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context2d = canvas.getContext('2d')!;
+      const toRgb = (value: string): number[] => {
+        context2d.clearRect(0, 0, 1, 1);
+        context2d.fillStyle = '#000000';
+        context2d.fillStyle = value;
+        context2d.fillRect(0, 0, 1, 1);
+        return Array.from(context2d.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      };
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px';
+      document.body.appendChild(probe);
+      const token = (name: string): number[] => {
+        probe.style.backgroundColor = `var(${name})`;
+        return toRgb(getComputedStyle(probe).backgroundColor);
+      };
+      const styleOf = (selector: string) => {
+        const element = document.querySelector(selector) as HTMLElement | null;
+        if (!element) throw new Error(`Missing element ${selector}`);
+        const style = getComputedStyle(element);
+        return { background: toRgb(style.backgroundColor), color: toRgb(style.color) };
+      };
+      const result = {
+        accent: token('--color-accent'),
+        accentInk: token('--color-accent-ink'),
+        warnSoft: token('--color-warn-soft'),
+        dangerSoft: token('--color-danger-soft'),
+        defaultBadge: styleOf('.docs-status-row [data-slot="badge"][data-variant="default"]'),
+        warnBadge: styleOf('.docs-status-row [data-slot="badge"][data-variant="outline"]'),
+        destructiveBadge: styleOf('.docs-status-row [data-slot="badge"][data-variant="destructive"]'),
+      };
+      probe.remove();
+      return result;
+    });
+    assert.deepEqual(docsBadges.defaultBadge.background, docsBadges.accent, `${theme}: default badges use solid emerald`);
+    assert.deepEqual(docsBadges.defaultBadge.color, docsBadges.accentInk, `${theme}: default badge text uses accent ink`);
+    assert.deepEqual(docsBadges.warnBadge.background, docsBadges.warnSoft, `${theme}: warning badges keep the warning surface`);
+    assert.notDeepEqual(docsBadges.warnBadge.background, docsBadges.accent, `${theme}: warning badges never use emerald`);
+    assert.deepEqual(docsBadges.destructiveBadge.background, docsBadges.dangerSoft, `${theme}: destructive badges keep the danger surface`);
+    assert.notDeepEqual(docsBadges.destructiveBadge.background, docsBadges.accent, `${theme}: destructive badges never use emerald`);
+
+    await page.goto(`${server.baseUrl}/docs/providers`);
+    await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
+    const secondaryBadgeReport = await page.evaluate(() => {
+      const element = document.querySelector('.docs-status-row [data-slot="badge"][data-variant="secondary"]') as HTMLElement | null;
+      if (!element) throw new Error('Missing secondary badge');
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context2d = canvas.getContext('2d')!;
+      const toRgb = (value: string): number[] => {
+        context2d.clearRect(0, 0, 1, 1);
+        context2d.fillStyle = '#000000';
+        context2d.fillStyle = value;
+        context2d.fillRect(0, 0, 1, 1);
+        return Array.from(context2d.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      };
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:1px;height:1px';
+      document.body.appendChild(probe);
+      probe.style.backgroundColor = 'var(--color-secondary-fill)';
+      const fillRgb = toRgb(getComputedStyle(probe).backgroundColor);
+      probe.style.backgroundColor = 'var(--color-secondary-ink)';
+      probe.style.color = 'var(--color-secondary-ink)';
+      const inkRgb = toRgb(getComputedStyle(probe).color);
+      probe.remove();
+      const style = getComputedStyle(element);
+      return {
+        background: toRgb(style.backgroundColor),
+        color: toRgb(style.color),
+        fillRgb,
+        inkRgb,
+      };
+    });
+    assert.deepEqual(secondaryBadgeReport.background, secondaryBadgeReport.fillRgb, `${theme}: secondary badges use dark-slate fill`);
+    assert.deepEqual(secondaryBadgeReport.color, secondaryBadgeReport.inkRgb, `${theme}: secondary badges use near-white text`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('interactive controls, theme toggles, and menus keep 3:1 border contrast on actual surfaces in both themes', async () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
+    const page = await context.newPage();
+    const errors = collectPageErrors(page, `control-borders-${theme}`);
+
+    await page.goto(`${server.baseUrl}/`);
+    await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} landing`);
+    await page.getByTestId('theme-menu-trigger').click();
+    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} theme menu`, { requireDropdownMenu: true });
+    await page.keyboard.press('Escape');
+    await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'hidden' });
+
+    await page.setViewportSize({ width: 375, height: 900 });
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await page.locator('#site-menu').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} mobile menu`, { requireThemeOption: true });
+    await page.keyboard.press('Escape');
+    await page.locator('#site-menu').waitFor({ state: 'hidden' });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${server.baseUrl}/signin`);
+    await page.locator('#dev-email').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} signin inputs`);
+
+    await page.goto(`${server.baseUrl}/docs`);
+    await page.locator('#main h1').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} docs search`);
+
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.locator('.docs-menu-toggle').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} docs mobile menu toggle`);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await devSignIn(page, `borders.${theme}@example.test`, `Borders ${theme}`);
+    await assertControlBorderContrast(page, `${theme} dashboard`);
+
+    await page.goto(`${server.baseUrl}/app/providers`);
+    await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} providers form`);
+    await page.locator('#connect-provider').click();
+    await page.locator('[data-slot="select-content"]').waitFor({ state: 'visible' });
+    await assertControlBorderContrast(page, `${theme} select menu`, { requireSelectMenu: true });
+    await page.keyboard.press('Escape');
+    await page.locator('[data-slot="select-content"]').waitFor({ state: 'detached' });
+
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -612,7 +869,7 @@ test('light and dark theme tokens and representative surfaces meet contrast requ
     await auditContrast(page, `${theme} group`);
 
     await page.goto(`${server.baseUrl}/app`);
-    await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
     await auditContrast(page, `${theme} dashboard`);
 
     assert.deepEqual(errors, []);

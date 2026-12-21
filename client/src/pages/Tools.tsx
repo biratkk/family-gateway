@@ -155,7 +155,7 @@ export function ToolsPage() {
             <Link to="/app/providers">Manage provider connections</Link>
           </Button>
           <Button asChild variant="outline">
-            <Link to="/app">Back to your ledger</Link>
+            <Link to="/app">Back to overview</Link>
           </Button>
         </div>
       </section>

@@ -42,11 +42,11 @@ export function DocsTroubleshootingPage() {
           </li>
           <li>
             <strong>Already accepted.</strong> Reopening an accepted invitation shows that it was already accepted. Open{' '}
-            <Link to="/app">your ledger</Link> to see your groups.
+            <Link to="/app">your overview</Link> to see your groups.
           </li>
           <li>
             <strong>Already a member.</strong> If you already belong to the group and open a still-pending invitation for
-            your email, the page points you to your ledger instead of joining twice.
+            your email, the page points you to your overview instead of joining twice.
           </li>
           <li>
             <strong>Cannot invite or remove members.</strong> Only the group owner can invite, revoke invitations, and
