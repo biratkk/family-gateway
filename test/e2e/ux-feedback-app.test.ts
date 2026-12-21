@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import { loadDatabaseConfig } from '../../src/config.ts';
+import { openAppDatabase } from '../../src/db/open-database.ts';
+import type { Db } from '../../src/db/app-db.ts';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type Page, type Route } from 'playwright';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
@@ -268,13 +270,13 @@ async function assertWindowBadgesFitAndWrap(page: Page, label: string): Promise<
   return badges;
 }
 
-function withDatabase<T>(fn: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(server.databasePath);
+async function withDatabase<T>(fn: (db: Db) => Promise<T>): Promise<T> {
+  const config = loadDatabaseConfig({ DATABASE_URL: server.databaseUrl, DATABASE_SCHEMA: server.schema, DATABASE_SSL_MODE: 'disable' });
+  const db = await openAppDatabase(config, { schema: server.schema });
   try {
-    db.exec('PRAGMA busy_timeout = 5000;');
-    return fn(db);
+    return await fn(db);
   } finally {
-    db.close();
+    await db.close();
   }
 }
 
@@ -396,16 +398,6 @@ test('logged-in pages drop redundant grey frames, keep concise truthful copy, an
   assert.equal(await page.locator('#connect-label').isVisible(), true, 'provider label input stays functional');
   assert.equal(await page.locator('#connect-key').isVisible(), true, 'provider key input stays functional');
 
-  await page.goto(`${server.baseUrl}/app/tools`);
-  await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
-  await assertFlatSurfaces(page, '.disclosure-panel', 'tools disclosure panel', 1);
-  const toolSection = await page.locator('.dash-section').first().evaluate((element) => {
-    const style = getComputedStyle(element);
-    return { borderWidth: style.borderTopWidth, background: style.backgroundColor, radius: style.borderTopLeftRadius };
-  });
-  assert.equal(toolSection.borderWidth, '1px', 'tool sections keep their functional card border');
-  assert.notEqual(toolSection.background, 'rgba(0, 0, 0, 0)');
-  assert.equal(toolSection.radius, '4px');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -499,12 +491,11 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   }
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  withDatabase((db) => {
-    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+  await withDatabase(async (db) => {
+    await db.run('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?', [
       '2020-01-01T00:00:00.000Z',
       '2020-01-01T00:00:00.000Z',
-      'Daily window key',
-    );
+      'Daily window key']);
   });
   await page.reload();
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
@@ -551,12 +542,11 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   assert.equal(refreshedDailyText.includes('Jan 1, 2020'), false, 'refresh clears the stale last verified date');
   await assertExpiredWarning('Daily usage window:', false);
 
-  withDatabase((db) => {
-    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+  await withDatabase(async (db) => {
+    await db.run('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?', [
       '2020-01-01T00:00:00.000Z',
       '2020-01-01T00:00:00.000Z',
-      'Weekly window key',
-    );
+      'Weekly window key']);
   });
   await page.reload();
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
@@ -666,11 +656,10 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
   await connectOpenRouter(page, 'Multi weekly A', 'sk-or-v1-multi-weekly-key-a');
   await connectOpenRouter(page, 'Multi weekly B', 'sk-or-v1-multi-weekly-key-b');
 
-  withDatabase((db) => {
-    db.prepare('UPDATE provider_connections SET verified_at = ? WHERE label = ?').run(
+  await withDatabase(async (db) => {
+    await db.run('UPDATE provider_connections SET verified_at = ? WHERE label = ?', [
       '2020-01-02T00:00:00.000Z',
-      'Multi weekly B',
-    );
+      'Multi weekly B']);
   });
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
@@ -691,17 +680,15 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
     }
   }
 
-  withDatabase((db) => {
-    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+  await withDatabase(async (db) => {
+    await db.run('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?', [
       '2020-01-01T00:00:00.000Z',
       '2020-01-01T00:00:00.000Z',
-      'Multi daily A',
-    );
-    db.prepare('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?').run(
+      'Multi daily A']);
+    await db.run('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?', [
       '2020-01-01T00:00:00.000Z',
       '2020-01-01T00:00:00.000Z',
-      'Multi weekly A',
-    );
+      'Multi weekly A']);
   });
   await page.reload();
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
@@ -760,13 +747,11 @@ test('expired snapshots warn on every usage surface, retain last verified figure
   await connectOpenRouter(page, 'Fresh daily key', 'sk-or-v1-stale-fresh-key-2222');
   await connectOpenRouter(page, 'Unknown reset daily key', 'sk-or-v1-stale-unknown-reset-key-3333');
 
-  withDatabase((db) => {
-    db.prepare(
-      'UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?',
-    ).run('2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', 'Expired daily key');
-    db.prepare('UPDATE provider_connections SET provider_reset_at = NULL WHERE label = ?').run(
-      'Unknown reset daily key',
-    );
+  await withDatabase(async (db) => {
+    await db.run('UPDATE provider_connections SET provider_reset_at = ?, verified_at = ? WHERE label = ?',
+      ['2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', 'Expired daily key']);
+    await db.run('UPDATE provider_connections SET provider_reset_at = NULL WHERE label = ?', [
+      'Unknown reset daily key']);
   });
 
   await page.goto(`${server.baseUrl}/app`);
@@ -1016,33 +1001,20 @@ test('group activity is an accessible semantic table with real columns, privacy 
   await connectOpenRouter(owner, 'Activity key', 'sk-or-v1-activity-key-1234');
 
   const message = 'Activity table privacy message.';
-  withDatabase((db) => {
-    const user = (email: string) =>
-      (db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string }).id;
-    const ivyId = user('ivy.activity@example.test');
-    const mayaId = user('maya.activity@example.test');
-    const connection = db
-      .prepare("SELECT id FROM provider_connections WHERE user_id = ? AND status = 'active'")
-      .get(ivyId) as { id: string };
+  await withDatabase(async (db) => {
+    const user = async (email: string) => (await db.get<{ id: string }>('SELECT id FROM users WHERE email = ?', [email]))!.id;
+    const ivyId = await user('ivy.activity@example.test');
+    const mayaId = await user('maya.activity@example.test');
+    const connection = (await db.get<{ id: string }>("SELECT id FROM provider_connections WHERE user_id = ? AND status = 'active'", [ivyId]))!;
     const requestId = 'req_e2e_activity_table';
     const createdAt = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
-        total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
-       VALUES (?, ?, ?, ?, ?, 'openrouter', 20, 20000000, 4000000, '2030-01-07T00:00:00.000Z', '2030-01-14T00:00:00.000Z',
-         'pending', ?, ?)`,
-    ).run(requestId, groupId, mayaId, ivyId, connection.id, message, createdAt);
-    db.prepare(
-      `INSERT INTO audit_events (id, group_id, actor_id, action, subject_type, subject_id, metadata_json, created_at)
-       VALUES (?, ?, ?, 'request.created', 'request', ?, ?, ?)`,
-    ).run(
-      'aud_e2e_activity_table',
-      groupId,
-      mayaId,
-      requestId,
-      JSON.stringify({ provider: 'openrouter', percent: 20 }),
-      createdAt,
-    );
+    await db.run(`INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+      total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
+      VALUES (?, ?, ?, ?, ?, 'openrouter', 20, 20000000, 4000000, '2030-01-07T00:00:00.000Z', '2030-01-14T00:00:00.000Z', 'pending', ?, ?)`,
+      [requestId, groupId, mayaId, ivyId, connection.id, message, createdAt]);
+    await db.run(`INSERT INTO audit_events (id, group_id, actor_id, action, subject_type, subject_id, metadata_json, created_at)
+      VALUES (?, ?, ?, 'request.created', 'request', ?, ?, ?)`,
+      ['aud_e2e_activity_table', groupId, mayaId, requestId, JSON.stringify({ provider: 'openrouter', percent: 20 }), createdAt]);
   });
 
   await owner.goto(`${server.baseUrl}/app/groups/${groupId}`);

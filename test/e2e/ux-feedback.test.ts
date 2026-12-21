@@ -459,34 +459,6 @@ test('representative controls, cards, navigation and menus use 4px surfaces with
   await auditRadii(page, 'providers mobile');
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  await page.goto(`${server.baseUrl}/app/tools`);
-  await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
-  await assertElementRadii(
-    page,
-    [
-      { selector: '.dash-section' },
-      { selector: '.ledger' },
-      { selector: '.disclosure-panel' },
-      { selector: '.ledger [data-slot="badge"]' },
-      { selector: '.btn-row [data-slot="button"]', radius: 12 },
-    ],
-    'tools desktop',
-  );
-  await auditRadii(page, 'tools desktop');
-  await page.setViewportSize({ width: 375, height: 900 });
-  await page.waitForTimeout(60);
-  await assertElementRadii(
-    page,
-    [
-      { selector: '.dash-section' },
-      { selector: '.disclosure-panel' },
-      { selector: '.ledger [data-slot="badge"]' },
-      { selector: '.btn-row [data-slot="button"]', radius: 12 },
-    ],
-    'tools mobile',
-  );
-  await auditRadii(page, 'tools mobile');
-
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await assertElementRadii(

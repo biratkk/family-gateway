@@ -18,6 +18,7 @@ import {
 } from '../helpers/test-app.ts';
 import { decryptSecret } from '../../src/lib/crypto.ts';
 import { ManualClock } from '../../src/lib/time.ts';
+import { PostgresRateLimiter } from '../../src/lib/postgres-rate-limit.ts';
 import { migrateDatabase, openAppDatabase } from '../../src/db/open-database.ts';
 import type { PostgresDatabaseConfig } from '../../src/db/app-db.ts';
 import { upsertOidcUser } from '../../src/auth/users.ts';
@@ -399,7 +400,7 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
       const result = await client.query<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
       return result.rows.map((row) => row.version);
     });
-    assert.deepEqual(versions, [1, 2, 3]);
+    assert.deepEqual(versions, [1, 2, 3, 4]);
 
     await withAdmin(async (client) => {
       await client.query(`SET search_path TO "${schema}"`);
@@ -417,9 +418,9 @@ test('PostgreSQL migration locking serializes concurrent migrators and readiness
     await withAdmin(async (client) => {
       await client.query(`SET search_path TO "${schema}"`);
       await client.query('INSERT INTO schema_migrations (version, applied_at) VALUES (2, $1)', [new Date().toISOString()]);
-      await client.query('DELETE FROM schema_migrations WHERE version = 3');
+      await client.query('DELETE FROM schema_migrations WHERE version = 4');
     });
-    await assert.rejects(openAppDatabase(config, { schema }), /missing migrations 3/);
+    await assert.rejects(openAppDatabase(config, { schema }), /missing migrations 4/);
   } finally {
     await dropSchema(schema);
   }
@@ -768,42 +769,20 @@ test('PostgreSQL adapter enforces configured TLS and does not allow URL paramete
   }
 });
 
-test('PostgreSQL keeps the OpenCode pilot disabled and fail-closed through the API', { skip }, async () => {
-  const schema = uniqueName('fg_pilot_pg');
-  let harness: TestHarness | undefined;
-  try {
-    harness = await createHarness({ backend: 'postgres', schema, env: { AUTH_DEV_MODE: 'true' } });
-    const browser = await devSignIn(harness.app, 'pilot@example.test');
-    const info = await browser.request({ method: 'GET', url: '/api/tools/opencode' });
-    assert.equal(info.statusCode, 200, info.body);
-    assert.equal((info.json() as { pilot: { enabled: boolean } }).pilot.enabled, false);
-    const issue = await browser.request({
-      method: 'POST',
-      url: '/api/tools/opencode/credentials',
-      payload: { connectionId: 'con_missing' },
-      csrf: true,
-    });
-    assert.equal(issue.statusCode, 403);
-    assert.equal((issue.json() as { error: { code: string } }).error.code, 'opencode_pilot_disabled');
 
-    harness.ctx.config.opencodePilot = {
-      enabled: true,
-      tierAlias: 'standard',
-      modelSlug: 'test-vendor/pilot-model',
-      maxOutputTokens: 4096,
-    };
-    const forced = await browser.request({
-      method: 'POST',
-      url: '/api/tools/opencode/credentials',
-      payload: { connectionId: 'con_missing' },
-      csrf: true,
-    });
-    assert.equal(forced.statusCode, 403);
-    assert.equal((forced.json() as { error: { code: string } }).error.code, 'opencode_pilot_disabled');
-    const forcedInfo = await browser.request({ method: 'GET', url: '/api/tools/opencode' });
-    assert.equal((forcedInfo.json() as { pilot: { enabled: boolean } }).pilot.enabled, false);
+test('PostgreSQL rate limits are shared across instances and recover after the window', { skip }, async () => {
+  const harness = await createHarness();
+  try {
+    const first = new PostgresRateLimiter(harness.db, harness.clock);
+    const second = new PostgresRateLimiter(harness.db, harness.clock);
+    const results = await Promise.all(Array.from({ length: 10 }, (_, index) =>
+      (index % 2 ? first : second).consume('shared', 3, 60_000),
+    ));
+    assert.equal(results.filter((result) => result.allowed).length, 3);
+    assert.equal((await second.consume('shared', 3, 60_000)).retryAfterSeconds, 60);
+    harness.clock.advanceMs(60_000);
+    assert.equal((await first.consume('shared', 3, 60_000)).allowed, true);
   } finally {
-    await harness?.close();
-    await dropSchema(schema);
+    await harness.close();
   }
 });

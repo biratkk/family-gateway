@@ -421,24 +421,6 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
     await page.getByRole('heading', { level: 1, name: 'Lovelace House' }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'group');
 
-    await page.goto(`${server.baseUrl}/app/tools`);
-    await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
-    const toolsText = await page.locator('body').innerText();
-    for (const expected of [
-      'The OpenCode pilot is disabled by default.',
-      'It needs explicit operator opt-in on SQLite, is unavailable on PostgreSQL, and never enables allowance sharing.',
-      'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, that uses only your own active OpenRouter connection.',
-      'T3Code stays unavailable until it has its own revocable gateway credential and a verified route.',
-      'Pi stays unavailable until its integration and provider checks exist.',
-      'OpenCode pilot disclosures',
-      'The configured output cap is a request parameter, not a spending limit or bill guarantee.',
-      'fails closed on PostgreSQL deployments.',
-    ]) {
-      assert.ok(toolsText.includes(expected), `tools page explains pilot and limits: ${expected}`);
-    }
-    assert.equal(await page.locator('input, textarea, select').count(), 0, 'disabled pilot page offers no credential form');
-    await assertNoOverflow(page, width, 'tools');
-
     await page.goto(`${server.baseUrl}/app`);
     await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'dashboard');

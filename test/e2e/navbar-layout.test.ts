@@ -296,7 +296,7 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
   const layout = await readHeaderLayout(page);
   assert.deepEqual(layout.directChildren, ['brand', 'nav-right']);
   assert.deepEqual(layout.navRightChildren, ['nav-links', 'nav-actions']);
-  assert.deepEqual(layout.navLinkLabels, ['Overview', 'Providers', 'Coding tools', 'Docs']);
+  assert.deepEqual(layout.navLinkLabels, ['Overview', 'Providers', 'Docs']);
   assert.equal(layout.containsProviderStatusLink, false);
   assert.equal(layout.signOutVisible, true, 'Sign out remains available');
   assert.equal(layout.navUserVisible, true, 'signed-in user label remains available on desktop');
@@ -326,7 +326,7 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
   assert.match(focusOrder[1]?.className ?? '', /\bbrand\b/);
   assert.deepEqual(
     focusOrder.slice(2, 6).map((item) => item.text),
-    ['Overview', 'Providers', 'Coding tools', 'Docs'],
+    ['Overview', 'Providers', 'Docs'],
   );
   assert.equal(focusOrder[6]?.text, 'Sign out');
   assert.equal(focusOrder[7]?.testId, 'theme-menu-trigger');
@@ -335,7 +335,7 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
     await assertNoOverflow(page, width, 'signed-in header');
     if (width >= 900) {
       const sized = await readHeaderLayout(page);
-      assert.deepEqual(sized.navLinkLabels, ['Overview', 'Providers', 'Coding tools', 'Docs']);
+      assert.deepEqual(sized.navLinkLabels, ['Overview', 'Providers', 'Docs']);
       assert.equal(sized.signOutVisible, true);
       assert.ok(sized.linksLeft >= sized.brandRight - 1, `links do not overlap brand at ${width}px`);
       assert.ok(sized.actionsLeft >= sized.linksRight - 1, `actions do not overlap links at ${width}px`);
@@ -460,7 +460,7 @@ test('mobile menus keep auth and Docs navigation, theme options, 44px targets, k
   await appSheet.waitFor({ state: 'visible' });
   assert.deepEqual(
     await appSheet.locator('.nav-link').allInnerTexts(),
-    ['Overview', 'Providers', 'Coding tools', 'Docs'],
+    ['Overview', 'Providers', 'Docs'],
     'signed-in mobile menu preserves all account navigation and Docs',
   );
   assert.equal(await appSheet.getByRole('link', { name: 'Provider status', exact: true }).count(), 0);

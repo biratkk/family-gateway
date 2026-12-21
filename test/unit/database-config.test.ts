@@ -4,9 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ConfigError, loadConfig } from '../../src/config.ts';
-import { AppError } from '../../src/lib/errors.ts';
-import { opencodePilotInfo, requireOpenCodePilotEnabled } from '../../src/domain/opencode-credentials.ts';
-import type { Db } from '../../src/db/app-db.ts';
 import { makeTestConfig } from '../helpers/test-app.ts';
 
 const BASE = {
@@ -19,9 +16,7 @@ function postgresDatabase(config: ReturnType<typeof makeTestConfig>) {
   return config.database;
 }
 
-test('SQLite remains the local default and PostgreSQL is selected by DATABASE_URL', () => {
-  const local = makeTestConfig();
-  assert.deepEqual(local.database, { driver: 'sqlite', path: ':memory:' });
+test('PostgreSQL is selected by DATABASE_URL', () => {
 
   const postgres = makeTestConfig({
     DATABASE_URL: 'postgresql://user:secret@db.internal:5432/family_gateway?sslmode=require',
@@ -271,7 +266,7 @@ test('verified TLS supports a configured CA certificate and rejects mismatched C
 
 test('production requires PostgreSQL and verified PostgreSQL TLS', () => {
   assert.throws(
-    () => makeTestConfig({ ...BASE, NODE_ENV: 'production', DATABASE_PATH: './data/family-gateway.sqlite' }),
+    () => loadConfig({ ...BASE, NODE_ENV: 'production' }),
     (error: unknown) => error instanceof ConfigError && /DATABASE_URL is required/.test(error.message),
   );
   assert.throws(
@@ -349,29 +344,4 @@ test('production requires PostgreSQL and verified PostgreSQL TLS', () => {
     () => makeTestConfig({ DATABASE_URL: 'postgresql://user:secret@db.example' }),
     (error: unknown) => error instanceof ConfigError && /host and database name/.test(error.message),
   );
-});
-
-test('the OpenCode pilot fails closed on PostgreSQL in config and at runtime', () => {
-  assert.throws(
-    () =>
-      makeTestConfig({
-        DATABASE_URL: 'postgresql://user:secret@127.0.0.1:5432/fg',
-        OPENCODE_PILOT_ENABLED: 'true',
-        OPENCODE_PILOT_TIER_ALIAS: 'standard',
-        OPENCODE_PILOT_MODEL_SLUG: 'vendor/model',
-      }),
-    (error: unknown) => error instanceof ConfigError && /not supported with PostgreSQL/.test(error.message),
-  );
-  const enabledConfig = makeTestConfig({
-    OPENCODE_PILOT_ENABLED: 'true',
-    OPENCODE_PILOT_TIER_ALIAS: 'standard',
-    OPENCODE_PILOT_MODEL_SLUG: 'vendor/model',
-  });
-  const fakePostgresDb = { dialect: 'postgres' as const } as unknown as Db;
-  assert.equal(opencodePilotInfo(enabledConfig, fakePostgresDb).enabled, false);
-  assert.throws(
-    () => requireOpenCodePilotEnabled(enabledConfig, fakePostgresDb),
-    (error: unknown) => error instanceof AppError && error.code === 'opencode_pilot_disabled',
-  );
-  assert.equal(loadConfig({ NODE_ENV: 'test', FAMILY_GATEWAY_ENCRYPTION_KEY: BASE.FAMILY_GATEWAY_ENCRYPTION_KEY }).database.driver, 'sqlite');
 });

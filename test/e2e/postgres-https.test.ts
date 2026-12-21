@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import pg from 'pg';
 import { chromium } from 'playwright';
 import { startE2EServer } from '../helpers/e2e-server.ts';
-import { pickHostEnv } from '../helpers/host-env.ts';
 import { startMockOidcProvider } from '../helpers/mock-oidc.ts';
 import { startMockUpstream } from '../helpers/mock-upstream.ts';
 import {
@@ -182,28 +181,32 @@ test(
     try {
       const migrationConfig = makeTestConfig({ DATABASE_URL: database.url, DATABASE_SSL_MODE: 'disable' });
       if (migrationConfig.database.driver !== 'postgres') throw new Error('expected PostgreSQL migration config');
-      const unmigratedStartup = spawnSync(process.execPath, ['--experimental-strip-types', 'src/server.ts'], {
-        cwd: resolve(import.meta.dirname, '../..'),
-        env: {
-          ...pickHostEnv(),
-          NODE_ENV: 'production',
-          APP_BASE_URL: proxyUrl,
-          OIDC_ISSUER: oidc.issuer,
-          OIDC_CLIENT_ID: oidc.clientId,
-          OIDC_CLIENT_SECRET: oidc.clientSecret,
-          OIDC_REDIRECT_URI: `${proxyUrl}/auth/callback`,
-          DATABASE_URL: database.url,
-          DATABASE_MIGRATION_URL: database.url,
-          DATABASE_SSL_MODE: 'disable',
-          FAMILY_GATEWAY_ENCRYPTION_KEY: Buffer.alloc(32, 5).toString('base64'),
-          HOST: '127.0.0.1',
-          PORT: String(await freePort()),
-        },
-        encoding: 'utf8',
-        timeout: 10_000,
-      });
-      assert.notEqual(unmigratedStartup.status, 0, 'server must refuse to serve an uninitialized PostgreSQL database');
-      assert.match(unmigratedStartup.stderr, /schema.*is not initialized/);
+      const runtimeEnv = {
+        NODE_ENV: 'production',
+        APP_BASE_URL: proxyUrl,
+        OIDC_ISSUER: oidc.issuer,
+        OIDC_CLIENT_ID: oidc.clientId,
+        OIDC_CLIENT_SECRET: oidc.clientSecret,
+        OIDC_DISCOVERY_URL: `${oidc.issuer}/.well-known/openid-configuration`,
+        OIDC_REDIRECT_URI: `${proxyUrl}/auth/callback`,
+        DATABASE_URL: database.url,
+        DATABASE_SSL_MODE: 'disable',
+        NODE_EXTRA_CA_CERTS: tls.certPath,
+        AUTH_DEV_MODE: 'false',
+        OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
+        ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
+        OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
+        RATE_LIMIT_AUTH_PER_MINUTE: '200',
+        RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
+      };
+      const unmigrated = await startE2EServer(runtimeEnv, { useExistingDatabase: true, waitForStatus: 500 });
+      try {
+        const response = await fetch(`${unmigrated.baseUrl}/api/health`);
+        assert.equal(response.status, 500);
+        assert.equal((await response.json()).error.code, 'internal_error');
+      } finally {
+        await unmigrated.stop();
+      }
       const unmigratedClient = new pg.Client(testDatabaseClientConfig(database.connection));
       await unmigratedClient.connect();
       try {
@@ -215,25 +218,7 @@ test(
         await unmigratedClient.end();
       }
       await migrateDatabase(migrationConfig.database);
-      server = await startE2EServer({
-        NODE_ENV: 'production',
-        APP_BASE_URL: proxyUrl,
-        OIDC_ISSUER: oidc.issuer,
-        OIDC_CLIENT_ID: oidc.clientId,
-        OIDC_CLIENT_SECRET: oidc.clientSecret,
-        OIDC_DISCOVERY_URL: `${oidc.issuer}/.well-known/openid-configuration`,
-        OIDC_REDIRECT_URI: `${proxyUrl}/auth/callback`,
-        DATABASE_URL: database.url,
-        DATABASE_SSL_MODE: 'disable',
-        NODE_EXTRA_CA_CERTS: tls.certPath,
-        TRUST_PROXY: 'loopback',
-        AUTH_DEV_MODE: 'false',
-        OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
-        ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
-        OPENAI_BASE_URL: `${upstream.baseUrl}/openai`,
-        RATE_LIMIT_AUTH_PER_MINUTE: '200',
-        RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
-      });
+      server = await startE2EServer(runtimeEnv, { useExistingDatabase: true });
       proxy = await startHttpsProxy(server.port, proxyPort, tls);
       browser = await chromium.launch();
       const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
