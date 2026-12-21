@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Link, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import type { AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
@@ -300,6 +300,9 @@ export function DashboardPage() {
   useDocumentTitle('Overview');
   const { session } = useOutletContext<AppOutletContext>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const focusIntent = searchParams.get('focus');
+  const handledFocusIntent = React.useRef<string | null>(null);
   const [data, setData] = React.useState<DashboardData | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -349,6 +352,26 @@ export function DashboardPage() {
   React.useEffect(() => {
     void load();
   }, [load]);
+
+  React.useEffect(() => {
+    if (!data || !focusIntent || handledFocusIntent.current === focusIntent) return;
+    if (focusIntent === 'create-family') {
+      handledFocusIntent.current = focusIntent;
+      const input = document.getElementById('group-name') as HTMLInputElement | null;
+      if (input) {
+        input.scrollIntoView({ block: 'center', behavior: 'instant' });
+        input.focus({ preventScroll: true });
+      }
+    } else if (focusIntent === 'join-family') {
+      handledFocusIntent.current = focusIntent;
+      const heading = document.getElementById('groups-title');
+      if (heading) {
+        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+        heading.focus({ preventScroll: true });
+      }
+    }
+  }, [data, focusIntent]);
 
   async function createGroup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

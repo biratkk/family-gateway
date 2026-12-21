@@ -38,6 +38,7 @@ function safeReturnTo(value: string | null): string {
   if (!value) return '/app';
   const trimmed = value.trim();
   if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return '/app';
+  if (trimmed.length > 512 || /[\u0000-\u001f\u007f]/.test(trimmed)) return '/app';
   return trimmed;
 }
 

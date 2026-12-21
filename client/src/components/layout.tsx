@@ -116,6 +116,8 @@ export function RouteFocus() {
       return;
     }
     if (location.hash) return;
+    const focusIntent = new URLSearchParams(location.search).get('focus');
+    if (focusIntent === 'create-family' || focusIntent === 'join-family') return;
     return runAfterLayout(() => {
       scrollToTop();
       if (isNormalControlFocused()) return;
@@ -211,9 +213,6 @@ export function SiteHeader() {
         <Brand to="/" label="Family Gateway home" />
         <div className="nav-right">
           <nav className="nav-links" aria-label="Main">
-            <Link className="nav-link" to="/#how-it-works">
-              How it works
-            </Link>
             <NavLink className="nav-link" to="/docs">
               Docs
             </NavLink>
@@ -243,9 +242,6 @@ export function SiteHeader() {
       {menuOpen ? (
         <div className="nav-sheet" id="site-menu">
           <nav className="container nav-sheet__inner" aria-label="Main menu">
-            <Link className="nav-link" to="/#how-it-works" onClick={closeMobileMenu}>
-              How it works
-            </Link>
             <NavLink className="nav-link" to="/docs" onClick={closeMobileMenu}>
               Docs
             </NavLink>
@@ -260,11 +256,28 @@ export function SiteHeader() {
 }
 
 export function SiteLayout() {
+  const location = useLocation();
+  const frameRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const frame = frameRef.current;
+    const nav = frame?.querySelector<HTMLElement>('.site-nav');
+    if (!frame || !nav) return;
+    const syncNavHeight = () => {
+      frame.style.setProperty('--site-nav-height', `${nav.getBoundingClientRect().height}px`);
+    };
+    syncNavHeight();
+    const observer = new ResizeObserver(syncNavHeight);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+
+  const isLanding = location.pathname === '/';
   return (
-    <div className="app-frame">
+    <div className="app-frame" ref={frameRef}>
       <SkipLink />
       <SiteHeader />
-      <main id="main" className="page" tabIndex={-1}>
+      <main id="main" className={isLanding ? 'page page--landing' : 'page'} tabIndex={-1}>
         <Outlet />
       </main>
       <SiteFooter />
