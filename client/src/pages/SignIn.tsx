@@ -152,7 +152,7 @@ export function SignInPage() {
                   {error}
                 </p>
               ) : null}
-              <div className="btn-row">
+              <div className="btn-row auth-actions">
                 <Button
                   type="button"
                   variant="outline"
@@ -162,15 +162,21 @@ export function SignInPage() {
                 >
                   {retrying ? 'Checking again…' : 'Check again'}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="google-signin-button"
-                  disabled
-                  aria-label="Continue with Google"
-                >
-                  <GoogleButtonContent />
-                </Button>
+                <div className="google-signin-action">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="google-signin-button"
+                    disabled
+                    aria-label="Continue with Google"
+                    aria-describedby="google-signin-unavailable"
+                  >
+                    <GoogleButtonContent />
+                  </Button>
+                  <p className="google-signin-status" id="google-signin-unavailable">
+                    Unavailable
+                  </p>
+                </div>
               </div>
             </>
           ) : googleEnabled ? (
@@ -196,15 +202,21 @@ export function SignInPage() {
                 Google sign-in is not configured on this server. An operator needs to set OIDC_CLIENT_ID,
                 OIDC_CLIENT_SECRET, and OIDC_ISSUER (or OIDC_DISCOVERY_URL).
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="google-signin-button"
-                disabled
-                aria-label="Continue with Google"
-              >
-                <GoogleButtonContent />
-              </Button>
+              <div className="google-signin-action">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="google-signin-button"
+                  disabled
+                  aria-label="Continue with Google"
+                  aria-describedby="google-signin-unavailable"
+                >
+                  <GoogleButtonContent />
+                </Button>
+                <p className="google-signin-status" id="google-signin-unavailable">
+                  Unavailable
+                </p>
+              </div>
             </>
           )}
         </div>

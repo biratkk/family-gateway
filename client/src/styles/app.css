@@ -2324,8 +2324,8 @@
 .google-signin-button:disabled:hover {
   opacity: 1;
   cursor: not-allowed;
-  border-color: var(--color-control-border);
-  background: var(--color-paper-2);
+  border-color: color-mix(in oklch, var(--color-control-border), var(--color-ink-2) 30%);
+  background: var(--color-paper-3);
   color: var(--color-ink-2);
 }
 
@@ -2335,18 +2335,45 @@
 .dark .google-signin-button:disabled:hover {
   opacity: 1;
   cursor: not-allowed;
-  border-color: var(--color-control-border);
-  background: var(--color-paper-2);
-  color: var(--color-ink-2);
+  border-color: color-mix(in oklch, var(--color-control-border), var(--color-ink-3) 35%);
+  background: var(--color-paper-3);
+  color: var(--color-ink-3);
 }
 
 .google-signin-button:disabled .google-signin-button__mark {
   background: var(--color-art-surface);
 }
 
-.btn-row .google-signin-button {
-  flex: 1 1 180px;
-  width: auto;
+.google-signin-button:disabled .google-signin-button__mark img {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+
+.google-signin-action {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.auth-actions .google-signin-action {
+  flex: 1 1 200px;
+}
+
+.google-signin-action .google-signin-button {
+  width: 100%;
+}
+
+.google-signin-status {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--color-ink-2);
+}
+
+.auth-actions {
+  align-items: flex-start;
 }
 
 .google-signin-button__mark {

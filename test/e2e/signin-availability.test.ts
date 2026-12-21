@@ -274,6 +274,26 @@ async function readGoogleButtonPresentation(page: Page) {
       imgAlt: img.getAttribute('alt'),
       imgSrc: img.getAttribute('src'),
       imgLoaded: img.complete && img.naturalWidth > 0,
+      imgFilter: getComputedStyle(img).filter,
+      imgOpacity: Number.parseFloat(getComputedStyle(img).opacity),
+      ariaLabel: element.getAttribute('aria-label'),
+      ariaDescribedBy: element.getAttribute('aria-describedby'),
+    };
+  });
+}
+
+async function readNamedButtonPresentation(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true }).evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      text: (element as HTMLElement).innerText.trim(),
+      disabled: (element as HTMLButtonElement).disabled,
+      background: style.backgroundColor,
+      color: style.color,
+      borderColor: style.borderTopColor,
+      opacity: style.opacity,
+      radius: style.borderTopLeftRadius,
+      height: element.getBoundingClientRect().height,
     };
   });
 }
@@ -298,6 +318,15 @@ async function assertDisabledGoogleState(
   assert.equal(disabled.imgAlt, 'Google', `${label}: disabled Google logo keeps accessible alt text`);
   assert.equal(disabled.imgSrc, '/brand/google/g-logo.png', `${label}: disabled Google logo remains local`);
   assert.equal(disabled.imgLoaded, true, `${label}: disabled Google logo loads`);
+  assert.match(disabled.imgFilter, /grayscale\(1\)/, `${label}: disabled Google logo is muted to greyscale`);
+  assert.ok(disabled.imgOpacity > 0 && disabled.imgOpacity <= 0.6, `${label}: disabled Google logo has reduced opacity (${disabled.imgOpacity})`);
+  assert.equal(disabled.ariaLabel, 'Continue with Google', `${label}: accessible name stays Continue with Google`);
+  assert.equal(disabled.ariaDescribedBy, 'google-signin-unavailable', `${label}: disabled button is described by the status label`);
+  const status = page.locator('#google-signin-unavailable');
+  await status.waitFor({ state: 'visible' });
+  assert.equal((await status.innerText()).trim(), 'Unavailable', `${label}: short visible Unavailable status is shown`);
+  assert.equal(await status.evaluate((element) => Boolean(element.closest('button, a'))), false, `${label}: Unavailable status sits outside the button accessible name`);
+  assert.equal(await page.locator('#google-signin-unavailable').count(), 1, `${label}: only one Unavailable status is shown`);
   assert.notEqual(disabled.background, enabled.background, `${label}: disabled surface differs from enabled`);
   assert.notEqual(disabled.color, enabled.color, `${label}: disabled text colour differs from enabled`);
   assert.notEqual(disabled.borderColor, enabled.borderColor, `${label}: disabled border differs from enabled`);
@@ -405,6 +434,8 @@ test('sign-in page distinguishes an unavailable backend from unconfigured Google
       assert.equal(enabled.color, theme === 'light' ? 'rgb(31, 31, 31)' : 'rgb(227, 227, 227)');
       assert.equal(enabled.borderColor, theme === 'light' ? 'rgb(116, 119, 117)' : 'rgb(142, 145, 143)');
       assert.equal(enabled.opacity, '1');
+      assert.equal(enabled.imgFilter, 'none', `${theme}: enabled Google logo is shown in full colour`);
+      assert.equal(enabled.imgOpacity, 1, `${theme}: enabled Google logo is fully opaque`);
       assert.ok(enabled.textContrast >= 4.5, `${theme}: enabled Google text contrast is ${enabled.textContrast.toFixed(2)}:1`);
       assert.ok(enabled.borderContrast >= 3, `${theme}: enabled Google border contrast is ${enabled.borderContrast.toFixed(2)}:1`);
       assert.deepEqual(
@@ -434,6 +465,19 @@ test('sign-in page distinguishes an unavailable backend from unconfigured Google
       assert.equal(unavailable.background, noOidc.background, `${theme}: both disabled states share one disabled surface`);
       assert.equal(unavailable.color, noOidc.color, `${theme}: both disabled states share one disabled text colour`);
       assert.equal(unavailable.borderColor, noOidc.borderColor, `${theme}: both disabled states share one disabled border colour`);
+      const checkAgain = await readNamedButtonPresentation(themePage, 'Check again');
+      assert.equal(checkAgain.disabled, false, `${theme}: Check again stays enabled beside the disabled Google button`);
+      assert.equal(checkAgain.radius, '12px');
+      assert.ok(checkAgain.height >= 44);
+      assert.notEqual(unavailable.background, checkAgain.background, `${theme}: disabled Google surface differs from adjacent enabled Check again`);
+      assert.notEqual(unavailable.color, checkAgain.color, `${theme}: disabled Google text differs from adjacent enabled Check again`);
+      assert.notEqual(unavailable.borderColor, checkAgain.borderColor, `${theme}: disabled Google border differs from adjacent enabled Check again`);
+      if (theme === 'dark') {
+        assert.match(unavailable.imgFilter, /grayscale\(1\)/, 'dark: disabled Google logo is greyscale');
+        assert.ok(unavailable.imgOpacity <= 0.6, 'dark: disabled Google logo opacity is reduced');
+        assert.ok(unavailable.textContrast >= 4.5, 'dark: disabled Google text keeps AA contrast');
+        assert.ok(unavailable.borderContrast >= 3, 'dark: disabled Google boundary keeps 3:1 contrast');
+      }
       assert.deepEqual(themeErrors, [], `${theme}: no page errors during disabled-state checks`);
       await themeContext.close();
     }
