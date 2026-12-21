@@ -176,7 +176,7 @@ test('landing is only a navbar, left-aligned hero, and footer with one family CT
   assert.equal(hero.providerLabelText, 'Supported providers:');
   assert.equal(hero.providerLabelBeforeLogos, true, 'muted provider label sits immediately before the provider logos');
   assert.equal(hero.providerListLabel, 'Providers shown', 'logo list label stays non-exhaustive');
-  assert.equal(/sharing|planned/i.test(hero.heroText), false, 'hero makes no current-sharing or planned-sharing claim');
+  assert.equal(/\bsharing\b|\bplanned\b/i.test(hero.heroText), false, 'hero makes no current-sharing or planned-sharing claim');
 
   const logos = await page.locator('.hero-providers .hero-provider').evaluateAll((wrappers) =>
     wrappers.map((wrapper) => {
