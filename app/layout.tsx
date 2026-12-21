@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import Script from 'next/script';
 import type * as React from 'react';
 import '../client/src/styles/app.css';
 import { AppProviders } from '../client/src/components/providers.tsx';
@@ -23,7 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <Script src="/theme-init.js" strategy="beforeInteractive" nonce={nonce} />
+        <script src="/theme-init.js" nonce={nonce} />
       </head>
       <body>
         <AppProviders>{children}</AppProviders>

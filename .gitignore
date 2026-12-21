@@ -17,5 +17,6 @@ playwright-report/
 coverage/
 
 .next*/
+.next-e2e-*.tsconfig.json
 *.tsbuildinfo
 next-env.d.ts

@@ -8,9 +8,14 @@ const SECURITY_HEADERS = [
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
 ];
 
+const distDir = process.env.FAMILY_GATEWAY_NEXT_DIST_DIR;
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  distDir: process.env.FAMILY_GATEWAY_NEXT_DIST_DIR ?? '.next',
+  ...(distDir ? { distDir, typescript: { tsconfigPath: `${distDir}.tsconfig.json` } } : {}),
+  devIndicators: false,
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       { source: '/:path*', headers: SECURITY_HEADERS },

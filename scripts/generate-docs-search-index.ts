@@ -36,7 +36,8 @@ async function freePort(): Promise<number> {
 }
 
 const port = await freePort();
-const server = spawn(process.execPath, [resolve(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-H', '127.0.0.1', '-p', String(port)], {
+const existingBaseUrl = process.env.DOCS_INDEX_BASE_URL;
+const server = existingBaseUrl ? null : spawn(process.execPath, [resolve(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-H', '127.0.0.1', '-p', String(port)], {
   cwd: ROOT,
   stdio: 'ignore',
 });
@@ -45,9 +46,9 @@ let browser: Browser | null = null;
 try {
   let ready = false;
   for (let attempt = 0; attempt < 120; attempt++) {
-    if (server.exitCode !== null) throw new Error('Next.js exited before starting.');
+    if (server && server.exitCode !== null) throw new Error('Next.js exited before starting.');
     try {
-      await fetch(`http://127.0.0.1:${port}/docs`);
+      await fetch(`${existingBaseUrl ?? `http://127.0.0.1:${port}`}/docs`);
       ready = true;
       break;
     } catch {
@@ -61,7 +62,7 @@ try {
   const entries: Array<{ path: string; lines: string[] }> = [];
 
   for (const docPage of DOC_PAGES) {
-    await page.goto(`http://127.0.0.1:${port}${docPage.path}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${existingBaseUrl ?? `http://127.0.0.1:${port}`}${docPage.path}`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { level: 1, name: docPage.title, exact: true }).waitFor({ state: 'visible' });
     const text = await page.locator('.docs-sections').innerText();
     entries.push({ path: docPage.path, lines: normalizeLines(text) });
@@ -96,5 +97,5 @@ ${body}
   }
 } finally {
   await browser?.close();
-  server.kill('SIGTERM');
+  server?.kill('SIGTERM');
 }
