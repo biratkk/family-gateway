@@ -169,10 +169,7 @@ function HeroLedgerIllustration() {
     >
       <div className="hero-ledger__sheet" aria-hidden="true">
         <div className="hero-ledger__head">
-          <span className="hero-ledger__title">
-            <span className="status-dot status-dot--accent" />
-            Ledger preview
-          </span>
+          <span className="hero-ledger__title">Ledger preview</span>
           <span className="hero-ledger__chip">
             <LockKeyhole size={12} strokeWidth={1.75} aria-hidden="true" />
             Private group
@@ -192,7 +189,7 @@ function HeroLedgerIllustration() {
                   </div>
                   <span className="hero-ledger__node-meta">{node.meta}</span>
                 </div>
-                {index < HERO_LEDGER_NODES.length - 1 ? <span className="hero-ledger__beam" /> : null}
+                {index < HERO_LEDGER_NODES.length - 1 ? <span className="hero-ledger__connector" /> : null}
               </Fragment>
             );
           })}
@@ -270,7 +267,7 @@ function RulesIllustration() {
       className="rules-illustration"
       data-illustration="rules-ledger"
       role="img"
-      aria-label="Sealed ledger illustration: private keys, private content, and recorded decisions"
+      aria-label="Ledger illustration: private keys, private content, and recorded decisions"
     >
       <svg viewBox="0 0 280 128" fill="none" aria-hidden="true" focusable="false">
         <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -309,6 +306,9 @@ export function LandingPage() {
             <p className="hero-lede">
               A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.
             </p>
+            <p className="hero-availability">
+              Private groups and OpenRouter usage today; allowance sharing is planned.
+            </p>
             <div className="hero-actions">
               {authenticated ? (
                 <Button asChild size="lg">
@@ -326,9 +326,6 @@ export function LandingPage() {
                 </a>
               </Button>
             </div>
-            <p className="hero-availability">
-              Private groups and OpenRouter usage today; allowance sharing is planned.
-            </p>
             <HeroProviderLogos />
             <HeroLedgerIllustration />
           </div>

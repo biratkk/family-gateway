@@ -1,6 +1,6 @@
 /* Landing page only. Scoped under .landing-page so dashboard and provider screens keep the app system.
- * Illustration layouts are inspired by Magic UI (MIT, https://magicui.design) patterns — Animated Beam,
- * Bento Grid, and Grid Pattern — and built from scratch with existing React, CSS, and SVG. */
+ * Illustration layouts are inspired by Magic UI (MIT, https://magicui.design) patterns — Bento Grid
+ * and Grid Pattern — and built from scratch with existing React, CSS, and SVG. */
 
 .landing-page .container {
   padding-inline: var(--landing-gutter);
@@ -67,7 +67,7 @@
 }
 
 .landing-page .hero-actions {
-  margin-top: var(--space-7);
+  margin-top: var(--space-4);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -228,42 +228,11 @@
   overflow-wrap: anywhere;
 }
 
-.landing-page .hero-ledger__beam {
-  position: relative;
-  overflow: hidden;
+.landing-page .hero-ledger__connector {
   align-self: center;
   width: 100%;
   height: var(--rule-hair);
   background: var(--color-rule-2);
-}
-
-.landing-page .hero-ledger__beam::after {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 100%;
-  background: linear-gradient(90deg, transparent, var(--color-accent-bright), transparent);
-  transform: translateX(-100%);
-  animation: ledger-beam-horizontal 3.2s var(--ease-out) infinite;
-}
-
-@keyframes ledger-beam-horizontal {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes ledger-beam-vertical {
-  from {
-    transform: translateY(-100%);
-  }
-  to {
-    transform: translateY(100%);
-  }
 }
 
 @media (max-width: 760px) {
@@ -280,25 +249,10 @@
     padding: var(--space-3);
   }
 
-  .landing-page .hero-ledger__beam {
+  .landing-page .hero-ledger__connector {
     justify-self: center;
     width: var(--rule-hair);
     height: 20px;
-  }
-
-  .landing-page .hero-ledger__beam::after {
-    inset: 0;
-    width: auto;
-    height: 100%;
-    background: linear-gradient(180deg, transparent, var(--color-accent-bright), transparent);
-    animation-name: ledger-beam-vertical;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .landing-page .hero-ledger__beam::after {
-    animation: none;
-    display: none;
   }
 }
 

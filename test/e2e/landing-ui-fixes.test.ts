@@ -145,13 +145,15 @@ test('hero is centered and replaces the status mosaic with only small accessible
     const actionsRect = actions.getBoundingClientRect();
     const lineRect = line.getBoundingClientRect();
     return {
-      gap: lineRect.top - actionsRect.bottom,
+      gap: actionsRect.top - lineRect.bottom,
+      aboveActions: lineRect.bottom <= actionsRect.top,
       top: lineRect.top,
       bottom: lineRect.bottom,
       viewportHeight: window.innerHeight,
       style: getComputedStyle(line).fontSize,
     };
   });
+  assert.equal(availabilityLayout.aboveActions, true, 'availability line sits above the hero CTA');
   assert.ok(availabilityLayout.gap >= 0 && availabilityLayout.gap <= 32, 'availability line sits adjacent to the hero CTA');
   assert.ok(availabilityLayout.top >= 0 && availabilityLayout.bottom <= availabilityLayout.viewportHeight, 'availability line is visible in the first viewport');
   assert.ok(parseFloat(availabilityLayout.style) <= 14, 'availability line stays quiet and small');
@@ -226,24 +228,37 @@ test('hero is centered and replaces the status mosaic with only small accessible
   assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer retains the essential sharing disclosure');
   assert.ok(bodyText.includes('Read Anthropic docs') && bodyText.includes('Read OpenAI docs') && bodyText.includes('Read OpenRouter docs'));
 
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.waitForTimeout(80);
-  const mobileAvailability = await page.evaluate(() => {
-    const actions = document.querySelector('.hero-actions') as HTMLElement;
-    const line = document.querySelector('.hero-availability') as HTMLElement;
-    const actionsRect = actions.getBoundingClientRect();
-    const lineRect = line.getBoundingClientRect();
-    return {
-      gap: lineRect.top - actionsRect.bottom,
-      top: lineRect.top,
-      bottom: lineRect.bottom,
-      viewportHeight: window.innerHeight,
-      text: line.innerText.trim(),
-    };
-  });
-  assert.equal(mobileAvailability.text, 'Private groups and OpenRouter usage today; allowance sharing is planned.');
-  assert.ok(mobileAvailability.gap >= 0 && mobileAvailability.gap <= 32, 'mobile availability line sits adjacent to the CTA');
-  assert.ok(mobileAvailability.top >= 0 && mobileAvailability.bottom <= mobileAvailability.viewportHeight, 'mobile availability line is visible in the first viewport');
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 812 },
+    { width: 812, height: 375 },
+  ]) {
+    await assertNoOverflow(page, viewport.width, viewport.height, 'hero availability');
+    await page.waitForTimeout(80);
+    const mobileAvailability = await page.evaluate(() => {
+      const actions = document.querySelector('.hero-actions') as HTMLElement;
+      const line = document.querySelector('.hero-availability') as HTMLElement;
+      const actionsRect = actions.getBoundingClientRect();
+      const lineRect = line.getBoundingClientRect();
+      return {
+        gap: actionsRect.top - lineRect.bottom,
+        aboveActions: lineRect.bottom <= actionsRect.top,
+        left: lineRect.left,
+        right: lineRect.right,
+        top: lineRect.top,
+        bottom: lineRect.bottom,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        text: line.innerText.trim(),
+      };
+    });
+    const label = `${viewport.width}x${viewport.height}`;
+    assert.equal(mobileAvailability.text, 'Private groups and OpenRouter usage today; allowance sharing is planned.', `${label}: availability line is not hidden or removed`);
+    assert.equal(mobileAvailability.aboveActions, true, `${label}: availability line sits above the hero CTA`);
+    assert.ok(mobileAvailability.gap >= 0 && mobileAvailability.gap <= 32, `${label}: availability line sits adjacent to the CTA`);
+    assert.ok(mobileAvailability.left >= 0 && mobileAvailability.right <= mobileAvailability.viewportWidth, `${label}: availability line fits horizontally`);
+    assert.ok(mobileAvailability.top >= 0 && mobileAvailability.bottom <= mobileAvailability.viewportHeight, `${label}: availability line is visible in the first viewport`);
+  }
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -1009,7 +1024,7 @@ test('every landing section shows a meaningful accessible illustration at all br
     assert.ok(rules.left >= -1 && rules.right <= width + 1, `${width}px: house rules illustration fits horizontally`);
     assert.ok(rules.top >= rules.sectionTop - 1 && rules.bottom <= rules.sectionBottom + 1, `${width}px: house rules illustration stays inside its section`);
     assert.equal(rules.role, 'img');
-    assert.match(rules.ariaLabel ?? '', /Sealed ledger/i);
+    assert.equal(rules.ariaLabel, 'Ledger illustration: private keys, private content, and recorded decisions');
     assert.ok(rules.svgParts >= 8, `${width}px: house rules illustration draws meaningful SVG shapes`);
   }
 
@@ -1027,27 +1042,58 @@ test('every landing section shows a meaningful accessible illustration at all br
   assert.equal(/\d/.test(ledgerText), false, 'hero ledger contains no invented usage figures or metrics');
   assert.equal(await heroLedger.locator('.hero-ledger__sheet').getAttribute('aria-hidden'), 'true');
   assert.equal(await heroLedger.locator('.hero-ledger__node').count(), 3);
+  assert.equal(await heroLedger.locator('.status-dot').count(), 0, 'hero ledger has no decorative status dot');
   assert.equal(await page.locator('.rules-illustration svg').getAttribute('aria-hidden'), 'true');
   assert.equal(await page.locator('.feature-glyph[aria-hidden="true"]').count(), 4);
 
-  const normalMotion = await page.evaluate(() => {
-    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
-    const after = getComputedStyle(beam, '::after');
-    return { animationName: after.animationName, animationDuration: after.animationDuration, display: after.display };
+  const staticConnector = await page.evaluate(() => {
+    const connectors = Array.from(document.querySelectorAll<HTMLElement>('.hero-ledger__connector'));
+    const first = connectors[0];
+    const style = first ? getComputedStyle(first) : null;
+    const pseudo = first ? getComputedStyle(first, '::after') : null;
+    const gradientOffenders = Array.from(document.querySelectorAll<HTMLElement>('.landing-page *')).filter((element) => {
+      const elementStyle = getComputedStyle(element);
+      const before = getComputedStyle(element, '::before');
+      const after = getComputedStyle(element, '::after');
+      return [elementStyle, before, after].some((candidate) => candidate.backgroundImage.includes('gradient'));
+    }).length;
+    return {
+      count: connectors.length,
+      backgroundImage: style?.backgroundImage ?? null,
+      animationName: style?.animationName ?? null,
+      pseudoContent: pseudo?.content ?? null,
+      pseudoAnimationName: pseudo?.animationName ?? null,
+      width: first?.getBoundingClientRect().width ?? 0,
+      height: first?.getBoundingClientRect().height ?? 0,
+      gradientOffenders,
+    };
   });
-  assert.equal(normalMotion.animationName, 'ledger-beam-horizontal');
-  assert.ok(parseFloat(normalMotion.animationDuration) > 0.5);
-  assert.notEqual(normalMotion.display, 'none');
+  assert.equal(staticConnector.count, 2, 'hero ledger uses two static connectors');
+  assert.equal(staticConnector.backgroundImage, 'none', 'connector is a flat line, not a gradient');
+  assert.equal(staticConnector.animationName, 'none', 'connector never loops or animates');
+  assert.equal(staticConnector.pseudoContent, 'none', 'connector has no animated overlay');
+  assert.equal(staticConnector.pseudoAnimationName, 'none');
+  assert.ok(staticConnector.width > 0 && staticConnector.width > staticConnector.height, 'desktop connector is a horizontal static line');
+  assert.equal(staticConnector.gradientOffenders, 0, 'landing uses no gradient backgrounds');
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(80);
-  const stackedMotion = await page.evaluate(() => {
-    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
-    const after = getComputedStyle(beam, '::after');
-    return { animationName: after.animationName, display: after.display };
+  const stackedConnector = await page.evaluate(() => {
+    const connector = document.querySelector('.hero-ledger__connector') as HTMLElement;
+    const style = getComputedStyle(connector);
+    const rect = connector.getBoundingClientRect();
+    return {
+      backgroundImage: style.backgroundImage,
+      animationName: style.animationName,
+      display: style.display,
+      width: rect.width,
+      height: rect.height,
+    };
   });
-  assert.equal(stackedMotion.animationName, 'ledger-beam-vertical', 'stacked mobile connector animates along the vertical flow');
-  assert.notEqual(stackedMotion.display, 'none');
+  assert.equal(stackedConnector.backgroundImage, 'none', 'stacked connector is flat, not a gradient');
+  assert.equal(stackedConnector.animationName, 'none', 'stacked connector does not loop');
+  assert.notEqual(stackedConnector.display, 'none');
+  assert.ok(stackedConnector.height > stackedConnector.width, 'stacked mobile connector is vertical');
 
   for (const theme of ['light', 'dark'] as const) {
     const themeContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
@@ -1145,32 +1191,47 @@ test('every landing section shows a meaningful accessible illustration at all br
   await reducedPage.goto(`${server.baseUrl}/`);
   await reducedPage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   const reduced = await reducedPage.evaluate(() => {
-    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
-    const after = getComputedStyle(beam, '::after');
+    const connector = document.querySelector('.hero-ledger__connector') as HTMLElement;
+    const style = getComputedStyle(connector);
+    const rect = connector.getBoundingClientRect();
     const illustrations = Array.from(document.querySelectorAll<HTMLElement>('[data-illustration]')).filter((element) => {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
+      const elementRect = element.getBoundingClientRect();
+      const elementStyle = getComputedStyle(element);
+      return elementRect.width > 0 && elementRect.height > 0 && elementStyle.display !== 'none' && elementStyle.visibility !== 'hidden';
     });
     return {
-      animationName: after.animationName,
-      display: after.display,
+      backgroundImage: style.backgroundImage,
+      animationName: style.animationName,
+      display: style.display,
+      width: rect.width,
+      height: rect.height,
       illustrations: illustrations.length,
     };
   });
-  assert.equal(reduced.animationName, 'none', 'beam animation stops under reduced motion');
-  assert.equal(reduced.display, 'none', 'animated beam segment is hidden under reduced motion');
+  assert.equal(reduced.backgroundImage, 'none', 'static connector remains flat under reduced motion');
+  assert.equal(reduced.animationName, 'none', 'connector has no motion to stop under reduced motion');
+  assert.notEqual(reduced.display, 'none', 'static connector stays visible under reduced motion');
+  assert.ok(reduced.width > 0 && reduced.height > 0, 'static connector keeps its layout size under reduced motion');
   assert.ok(reduced.illustrations >= 7, 'illustrations remain visible without motion');
   await assertNoOverflow(reducedPage, 320, 812, 'reduced motion illustrations');
   await reducedPage.setViewportSize({ width: 1280, height: 900 });
   await reducedPage.waitForTimeout(80);
   const reducedDesktop = await reducedPage.evaluate(() => {
-    const beam = document.querySelector('.hero-ledger__beam') as HTMLElement;
-    const after = getComputedStyle(beam, '::after');
-    return { animationName: after.animationName, display: after.display };
+    const connector = document.querySelector('.hero-ledger__connector') as HTMLElement;
+    const style = getComputedStyle(connector);
+    const rect = connector.getBoundingClientRect();
+    return {
+      animationName: style.animationName,
+      backgroundImage: style.backgroundImage,
+      display: style.display,
+      width: rect.width,
+      height: rect.height,
+    };
   });
-  assert.equal(reducedDesktop.animationName, 'none', 'desktop beam animation stops under reduced motion');
-  assert.equal(reducedDesktop.display, 'none');
+  assert.equal(reducedDesktop.animationName, 'none');
+  assert.equal(reducedDesktop.backgroundImage, 'none');
+  assert.notEqual(reducedDesktop.display, 'none');
+  assert.ok(reducedDesktop.width > reducedDesktop.height, 'desktop connector stays horizontal under reduced motion');
   assert.deepEqual(reducedErrors, []);
   await reducedContext.close();
 
