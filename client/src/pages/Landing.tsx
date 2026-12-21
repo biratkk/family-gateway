@@ -295,7 +295,7 @@ export function LandingPage() {
                 reports.
               </p>
               <p className="hero-availability">
-                Private groups and OpenRouter usage today; allowance sharing is planned.
+                Private groups and OpenRouter usage today; sharing unused AI usage is planned.
               </p>
               <div className="hero-actions">
                 {authenticated ? (
@@ -325,19 +325,15 @@ export function LandingPage() {
         <div className="container">
           <header className="landing-section__head landing-section__head--wide">
             <p className="flow-eyebrow">
-              <Badge variant="outline" className={WARN_BADGE_CLASS}>
+              <Badge id="how-planned" variant="outline" className={WARN_BADGE_CLASS}>
                 Planned
               </Badge>
             </p>
-            <span id="how-planned" className="sr-only">
-              Planned:
-            </span>
             <h2 className="doc-title landing-flow-title" id="how-title">
               How does this work?
             </h2>
             <p className="doc-lede">
-              Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now,
-              but you cannot share allowance yet.
+              Sharing unused AI usage is planned. You can set up your group now, but sharing is not available yet.
             </p>
           </header>
           <div className="stage stage--flow">

@@ -73,6 +73,97 @@ async function assertNoOverflow(page: Page, width: number, height: number, label
   assert.deepEqual(result.offenders, [], `${label}: elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
+async function readHeroLayout(page: Page) {
+  return page.evaluate(() => {
+    const query = (selector: string) => document.querySelector(selector) as HTMLElement;
+    const toRect = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const intersects = (
+      first: { left: number; right: number; top: number; bottom: number },
+      second: { left: number; right: number; top: number; bottom: number },
+    ) => !(first.right <= second.left || second.right <= first.left || first.bottom <= second.top || second.bottom <= first.top);
+    const hero = query('.hero');
+    const content = query('.landing-hero');
+    const copy = query('.landing-hero__copy');
+    const art = query('.hero-illustration');
+    const availability = query('.hero-availability');
+    const actions = query('.hero-actions');
+    const eyebrow = query('.hero-eyebrow');
+    const title = query('.hero-title');
+    const lede = query('.hero-lede');
+    const providers = query('.hero-providers');
+    const buttons = Array.from(actions.querySelectorAll<HTMLElement>('[data-slot="button"]'));
+    const heroRect = toRect(hero);
+    const contentRect = toRect(content);
+    const copyRect = toRect(copy);
+    const artRect = toRect(art);
+    const availabilityRect = toRect(availability);
+    const actionsRect = toRect(actions);
+    const buttonRects = buttons.map((button) => {
+      const style = getComputedStyle(button);
+      return {
+        text: button.innerText.trim(),
+        fontSize: parseFloat(style.fontSize),
+        ...toRect(button),
+      };
+    });
+    const insideViewport = (rect: { left: number; right: number; top: number; bottom: number }) =>
+      rect.left >= -1 &&
+      rect.right <= window.innerWidth + 1 &&
+      rect.top >= -1 &&
+      rect.bottom <= window.innerHeight + 1;
+    const noTextOverflow = [eyebrow, title, lede, availability, actions].every(
+      (element) => element.scrollWidth <= element.clientWidth + 1,
+    );
+    const buttonsOverlap = buttonRects.some((button, index) =>
+      buttonRects.slice(index + 1).some((other) => intersects(button, other)),
+    );
+    return {
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      availabilityText: availability.innerText.trim(),
+      availabilityRect,
+      availabilityInside: insideViewport(availabilityRect),
+      availabilityAboveActions: availabilityRect.bottom <= actionsRect.top,
+      buttonRects,
+      primaryInside: buttonRects[0] ? insideViewport(buttonRects[0]) : false,
+      secondaryInside: buttonRects[1] ? insideViewport(buttonRects[1]) : false,
+      buttonsInsideCopy: buttonRects.every((button) => button.left >= copyRect.left - 1 && button.right <= copyRect.right + 1),
+      buttonsOverlap,
+      fonts: {
+        eyebrow: parseFloat(getComputedStyle(eyebrow).fontSize),
+        title: parseFloat(getComputedStyle(title).fontSize),
+        lede: parseFloat(getComputedStyle(lede).fontSize),
+        availability: parseFloat(getComputedStyle(availability).fontSize),
+      },
+      overlapsArt: intersects(copyRect, artRect),
+      artRect,
+      artHorizontalInside: artRect.left >= -1 && artRect.right <= window.innerWidth + 1,
+      providersInside: providers.getBoundingClientRect().right <= window.innerWidth + 1,
+      heroContentInside:
+        contentRect.left >= heroRect.left - 1 &&
+        contentRect.right <= heroRect.right + 1 &&
+        contentRect.top >= heroRect.top - 1 &&
+        contentRect.bottom <= heroRect.bottom + 1,
+      heroHeight: heroRect.height,
+      heroScrollHeight: hero.scrollHeight,
+      heroClientHeight: hero.clientHeight,
+      heroOverflowY: getComputedStyle(hero).overflowY,
+      noTextOverflow,
+      pageScrollable: document.documentElement.scrollHeight > window.innerHeight,
+    };
+  });
+}
+
 async function devSignIn(page: Page, user: { email: string; name: string }): Promise<void> {
   await page.goto(`${server.baseUrl}/signin`);
   await page.locator('#dev-email').waitFor({ state: 'visible' });
@@ -146,7 +237,7 @@ test('hero is left-aligned with the illustration on the right and only small acc
   const availability = page.locator('.hero-availability');
   assert.equal(
     (await availability.innerText()).trim(),
-    'Private groups and OpenRouter usage today; allowance sharing is planned.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'hero carries one quiet honest availability line near the CTA',
   );
   const availabilityLayout = await page.evaluate(() => {
@@ -279,7 +370,7 @@ test('hero is left-aligned with the illustration on the right and only small acc
       };
     });
     const label = `${viewport.width}x${viewport.height}`;
-    assert.equal(mobileAvailability.text, 'Private groups and OpenRouter usage today; allowance sharing is planned.', `${label}: availability line is not hidden or removed`);
+    assert.equal(mobileAvailability.text, 'Private groups and OpenRouter usage today; sharing unused AI usage is planned.', `${label}: availability line is not hidden or removed`);
     assert.equal(mobileAvailability.aboveActions, true, `${label}: availability line sits above the hero CTA`);
     assert.ok(mobileAvailability.gap >= 0 && mobileAvailability.gap <= 32, `${label}: availability line sits adjacent to the CTA`);
     assert.ok(mobileAvailability.left >= 0 && mobileAvailability.right <= mobileAvailability.viewportWidth, `${label}: availability line fits horizontally`);
@@ -290,69 +381,98 @@ test('hero is left-aligned with the illustration on the right and only small acc
   await context.close();
 });
 
-test('short landscape hero keeps the availability line and both CTAs visible without clipping or overlap', async () => {
-  const context = await browser.newContext({ viewport: { width: 812, height: 375 } });
+test('short landscape hero keeps the planned notice and primary CTA visible with readable text, scrollable extra content, and no overlap', async () => {
+  const context = await browser.newContext({ viewport: { width: 568, height: 320 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'short-landscape');
+  const viewports = [
+    { width: 568, height: 320 },
+    { width: 667, height: 375 },
+    { width: 700, height: 360 },
+    { width: 761, height: 360 },
+    { width: 812, height: 375 },
+    { width: 896, height: 360 },
+    { width: 926, height: 375 },
+    { width: 1280, height: 550 },
+    { width: 1440, height: 600 },
+  ];
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
 
-  for (const viewport of [
-    { width: 812, height: 375 },
-    { width: 700, height: 360 },
-    { width: 667, height: 375 },
-  ]) {
+  for (const viewport of viewports) {
     const label = `${viewport.width}x${viewport.height}`;
     await assertNoOverflow(page, viewport.width, viewport.height, `short landscape ${label}`);
-    const report = await page.evaluate(() => {
-      const hero = document.querySelector('.hero') as HTMLElement;
-      const copy = document.querySelector('.landing-hero__copy') as HTMLElement;
-      const art = document.querySelector('.hero-illustration') as HTMLElement;
-      const availability = document.querySelector('.hero-availability') as HTMLElement;
-      const actions = document.querySelector('.hero-actions') as HTMLElement;
-      const buttons = Array.from(actions.querySelectorAll<HTMLElement>('[data-slot="button"]'));
-      const toRect = (element: Element) => {
-        const rect = element.getBoundingClientRect();
-        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
-      };
-      const copyRect = toRect(copy);
-      const artRect = toRect(art);
-      const availabilityRect = toRect(availability);
-      const actionsRect = toRect(actions);
-      const buttonRects = buttons.map((button) => ({ text: button.innerText.trim(), ...toRect(button) }));
-      const insideViewport = (rect: { left: number; right: number; top: number; bottom: number }) =>
-        rect.left >= -1 && rect.right <= window.innerWidth + 1 && rect.top >= -1 && rect.bottom <= window.innerHeight + 1;
-      return {
-        width: window.innerWidth,
-        height: window.innerHeight,
-        availabilityText: availability.innerText.trim(),
-        availabilityRect,
-        availabilityInside: insideViewport(availabilityRect),
-        availabilityAboveActions: availabilityRect.bottom <= actionsRect.top,
-        buttonRects,
-        buttonsInside: buttonRects.every((button) => insideViewport(button) && button.width > 0 && button.height >= 44),
-        copyBottom: copyRect.bottom,
-        overlapsArt: !(copyRect.right <= artRect.left || artRect.right <= copyRect.left || copyRect.bottom <= artRect.top || artRect.bottom <= copyRect.top),
-        artInside: insideViewport(artRect),
-        heroScrollHeight: hero.scrollHeight,
-        heroClientHeight: hero.clientHeight,
-        heroOverflowY: getComputedStyle(hero).overflowY,
-      };
-    });
-    assert.equal(report.availabilityText, 'Private groups and OpenRouter usage today; allowance sharing is planned.', `${label}: availability copy stays present`);
-    assert.equal(report.availabilityInside, true, `${label}: availability line sits inside the first viewport`);
-    assert.equal(report.availabilityAboveActions, true, `${label}: availability line stays above the CTAs`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(80);
+    const report = await readHeroLayout(page);
+
+    assert.equal(report.availabilityText, 'Private groups and OpenRouter usage today; sharing unused AI usage is planned.', `${label}: planned notice stays present`);
+    assert.equal(report.availabilityInside, true, `${label}: planned notice sits inside the first viewport`);
+    assert.equal(report.availabilityAboveActions, true, `${label}: planned notice stays above the actions`);
     assert.deepEqual(
       report.buttonRects.map((button) => button.text),
       ['Sign in to start a group', 'See what we offer'],
-      `${label}: both hero CTAs stay present`,
+      `${label}: hero keeps both CTAs`,
     );
-    assert.equal(report.buttonsInside, true, `${label}: both CTAs sit inside the first viewport with 44px targets`);
+    assert.equal(report.primaryInside, true, `${label}: primary CTA sits inside the first viewport`);
+    assert.equal(report.buttonsInsideCopy, true, `${label}: buttons stay inside the copy bounds without clipping`);
+    assert.equal(report.buttonsOverlap, false, `${label}: buttons never overlap`);
+    for (const button of report.buttonRects) {
+      assert.ok(button.width >= 44 && button.height >= 44, `${label}: ${button.text} keeps a 44px target`);
+      assert.ok(button.fontSize >= 14, `${label}: ${button.text} keeps readable button text (${button.fontSize}px)`);
+    }
+    assert.ok(report.fonts.title >= 28, `${label}: hero title stays readable (${report.fonts.title}px)`);
+    assert.ok(report.fonts.lede >= 14, `${label}: hero lede keeps readable body text (${report.fonts.lede}px)`);
+    assert.ok(report.fonts.availability >= 13, `${label}: planned notice keeps readable meta text (${report.fonts.availability}px)`);
+    assert.ok(report.fonts.eyebrow >= 13, `${label}: hero eyebrow keeps readable meta text (${report.fonts.eyebrow}px)`);
     assert.equal(report.overlapsArt, false, `${label}: hero copy does not overlap the illustration`);
-    assert.equal(report.artInside, true, `${label}: hero illustration fits inside the first viewport`);
-    assert.notEqual(report.heroOverflowY, 'hidden', `${label}: hero does not clip its content`);
-    assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, `${label}: hero grows or fits without hidden overflow`);
+    assert.equal(report.artHorizontalInside, true, `${label}: hero illustration fits the viewport width`);
+    assert.equal(report.providersInside, true, `${label}: provider logos fit the viewport width`);
+    assert.equal(report.heroContentInside, true, `${label}: hero content stays inside the hero bounds`);
+    assert.equal(report.noTextOverflow, true, `${label}: hero copy and controls do not clip their text`);
+    assert.notEqual(report.heroOverflowY, 'hidden', `${label}: hero does not hide overflow`);
+    assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, `${label}: hero grows or fits without clipping`);
+    assert.ok(report.heroHeight >= report.viewportHeight - 1, `${label}: hero keeps at least full-viewport height`);
+    assert.equal(report.pageScrollable, true, `${label}: page keeps natural vertical scroll`);
+
+    const secondary = page.locator('.hero-actions a[href="#what-works-today"]');
+    await secondary.scrollIntoViewIfNeeded();
+    const secondaryBox = await secondary.boundingBox();
+    assert.ok(
+      secondaryBox &&
+        secondaryBox.y >= -1 &&
+        secondaryBox.y + secondaryBox.height <= viewport.height + 1 &&
+        secondaryBox.x >= -1 &&
+        secondaryBox.x + secondaryBox.width <= viewport.width + 1,
+      `${label}: secondary CTA stays reachable by natural scroll`,
+    );
+    const illustration = page.locator('.hero-illustration');
+    await illustration.scrollIntoViewIfNeeded();
+    const illustrationBox = await illustration.boundingBox();
+    assert.ok(
+      illustrationBox &&
+        illustrationBox.y >= -1 &&
+        illustrationBox.y + illustrationBox.height <= viewport.height + 1 &&
+        illustrationBox.x >= -1 &&
+        illustrationBox.x + illustrationBox.width <= viewport.width + 1,
+      `${label}: illustration stays reachable by natural scroll`,
+    );
+  }
+
+  for (const width of [568, 639, 640, 667, 699, 700, 760, 761, 767, 768, 811, 812, 899, 900, 926, 1024, 1279, 1280]) {
+    const label = `${width}x360 breakpoint sweep`;
+    await assertNoOverflow(page, width, 360, label);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(40);
+    const report = await readHeroLayout(page);
+    assert.equal(report.availabilityInside, true, `${label}: planned notice stays in the first viewport`);
+    assert.equal(report.primaryInside, true, `${label}: primary CTA stays in the first viewport`);
+    assert.equal(report.overlapsArt, false, `${label}: copy never overlaps the illustration across breakpoint changes`);
+    assert.equal(report.heroContentInside, true, `${label}: content stays inside the hero across breakpoint changes`);
+    assert.equal(report.buttonsOverlap, false, `${label}: CTAs never overlap across breakpoint changes`);
+    assert.equal(report.noTextOverflow, true, `${label}: text does not clip across breakpoint changes`);
+    assert.equal(report.heroScrollHeight <= report.heroClientHeight + 1, true, `${label}: hero does not clip across breakpoint changes`);
   }
 
   assert.deepEqual(errors, []);
@@ -570,10 +690,14 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   assert.equal(sectionTag.tag, 'SECTION');
   assert.equal(sectionTag.labelledBy, 'how-planned how-title');
 
+  const plannedBadge = section.locator('#how-planned');
+  assert.equal(await plannedBadge.getAttribute('data-slot'), 'badge');
+  assert.equal((await plannedBadge.innerText()).trim(), 'Planned', 'the visible badge carries the how-planned id');
+  assert.equal(await section.locator('.sr-only').count(), 0, 'the section name does not duplicate the visible Planned badge with hidden text');
   assert.equal(
-    await page.getByRole('region', { name: /^Planned: How does this work\?/ }).count(),
+    await page.getByRole('region', { name: /^Planned How does this work\?$/ }).count(),
     1,
-    'planned flow section name carries the planned status with the heading',
+    'planned flow section name uses the visible Planned badge with the heading',
   );
   assert.equal(await section.locator('.stage-panel, .steps').count(), 0, 'bulky request panel screenshot is removed');
   assert.equal((await section.innerText()).includes('How a request would work'), false);
@@ -586,7 +710,7 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   assert.equal(await label.locator('[data-slot="badge"]').count(), 1);
   assert.equal(
     (await section.locator('.doc-lede').innerText()).trim(),
-    'Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.',
+    'Sharing unused AI usage is planned. You can set up your group now, but sharing is not available yet.',
     'planned flow explains what visitors can set up now and what is still gated',
   );
   const removedFlowText = await section.innerText();
@@ -924,7 +1048,7 @@ test('former house rules stay truthful inside What we offer, the closing panel s
   assert.equal(bodyText.includes('How sharing could work'), false, 'removed how-sharing-could-work paragraph is absent');
   assert.equal(/one request, one provider, one week/i.test(bodyText), false, 'removed flow promise paragraph is absent');
   assert.ok(bodyText.includes('How does this work?'), 'planned flow heading and steps remain');
-  assert.ok(bodyText.includes('Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.'));
+  assert.ok(bodyText.includes('Sharing unused AI usage is planned. You can set up your group now, but sharing is not available yet.'));
 
   const footer = page.locator('.site-footer');
   await footer.waitFor({ state: 'visible' });

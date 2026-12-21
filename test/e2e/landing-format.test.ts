@@ -263,7 +263,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   assert.equal((await how.locator('#how-title').innerText()).trim(), 'How does this work?');
   assert.equal((await how.locator('.flow-eyebrow').innerText()).trim(), 'Planned', 'planned flow carries one discreet label');
   const howLede = (await how.locator('.doc-lede').innerText()).trim();
-  assert.equal(howLede, 'Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.');
+  assert.equal(howLede, 'Sharing unused AI usage is planned. You can set up your group now, but sharing is not available yet.');
   assert.equal(sentenceCount(howLede), 2, 'planned flow explanation stays concise');
   const howTextRemoved = await how.innerText();
   assert.equal(howTextRemoved.includes('How sharing could work'), false, 'removed flow paragraph copy is absent');
@@ -353,7 +353,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   for (const expected of [
     'Manage AI access for your family',
     'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
-    'Private groups and OpenRouter usage today; allowance sharing is planned.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'Planned',
     'How does this work?',
     'What we offer',

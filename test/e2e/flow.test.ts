@@ -253,10 +253,10 @@ test('landing page leads with positive available features, labels planned sharin
   for (const expected of [
     'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
     'See what we offer',
-    'Private groups and OpenRouter usage today; allowance sharing is planned.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'How does this work?',
     'Planned',
-    'Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.',
+    'Sharing unused AI usage is planned. You can set up your group now, but sharing is not available yet.',
     'Sharing availability and details in Docs',
     'Current availability and details in Docs',
     'What we offer',
