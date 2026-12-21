@@ -361,7 +361,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   await page.keyboard.press('Tab');
   const afterSkip = await page.evaluate(() => (document.activeElement as HTMLElement).innerText.trim());
-  assert.equal(afterSkip, 'Sign in to start a group', 'skip link moves the next Tab stop into the page content');
+  assert.equal(afterSkip, 'Create a family', 'skip link moves the next Tab stop into the page content');
 
   const footer = page.locator('.site-footer');
   const footerOverview = footer.getByRole('link', { name: 'Overview', exact: true });
@@ -371,7 +371,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   await assertRouteLayout(page, 'footer same-route navigation');
   await assertFocusInViewport(page, 'footer same-route navigation');
-  await tabIntoContent(page, 'footer same-route navigation', 'Sign in to start a group');
+  await tabIntoContent(page, 'footer same-route navigation', 'Create a family');
 
   const footerSignIn = footer.getByRole('link', { name: 'Sign in', exact: true });
   await tabTo(page, footerSignIn, 'footer Sign in link');
@@ -568,18 +568,10 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
     const active = document.activeElement as HTMLElement | null;
     return active?.closest('#site-menu') ? active.innerText.trim() : null;
   });
-  assert.equal(focusedInsideMenu, 'How it works', 'Tab moves focus inside the open mobile menu');
+  assert.equal(focusedInsideMenu, 'Docs', 'Tab moves focus inside the open mobile menu');
   await page.keyboard.press('Escape');
   await page.locator('#site-menu').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Open menu');
-
-  await page.getByRole('button', { name: 'Open menu' }).tap();
-  await page.locator('#site-menu').waitFor({ state: 'visible' });
-  await page.locator('#site-menu').getByRole('link', { name: 'How it works' }).tap();
-  await page.waitForFunction(() => window.location.hash === '#how-it-works');
-  await page.locator('#site-menu').waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => document.activeElement?.id === 'how-it-works');
-  await assertHashTargetInView(page, 'how-it-works', 'mobile menu hash navigation');
 
   await page.getByRole('button', { name: 'Open menu' }).tap();
   await page.locator('#site-menu').waitFor({ state: 'visible' });
@@ -588,13 +580,6 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
-  await page.getByRole('button', { name: 'Open menu' }).tap();
-  await page.locator('#site-menu').waitFor({ state: 'visible' });
-  await page.locator('#site-menu').getByRole('link', { name: 'How it works' }).tap();
-  await page.locator('#site-menu').waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => window.location.hash === '#how-it-works');
-  await page.waitForFunction(() => document.activeElement?.id === 'how-it-works');
-  await assertHashTargetInView(page, 'how-it-works', 'mobile same-route hash navigation');
 
   await page.locator('.site-nav .nav-cta').tap();
   await page.waitForURL(/\/signin$/);

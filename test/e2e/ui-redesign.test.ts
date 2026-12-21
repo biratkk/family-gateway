@@ -126,7 +126,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
-test('landing redesign keeps the honest gating, real logo, and responsive navigation', async () => {
+test('landing keeps the honest hero, real logo, and responsive navigation without removed sections', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing');
@@ -146,7 +146,6 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
       frameRadius: parseFloat(frameStyle.borderTopLeftRadius),
       titleFont: titleStyle.fontFamily,
       titleWeight: titleStyle.fontWeight,
-      docTitleWeight: getComputedStyle(document.querySelector('.doc-title') as HTMLElement).fontWeight,
       navCtaShadow: getComputedStyle(document.querySelector('.nav-cta') as HTMLElement).boxShadow,
       primaryShadow: getComputedStyle(document.querySelector('.hero-actions [data-slot="button"]') as HTMLElement).boxShadow,
       logoSource: logo.getAttribute('src'),
@@ -157,13 +156,12 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.equal(design.frameRadius, 0, 'the full-bleed canvas has no outer frame radius');
   assert.match(design.titleFont, /Inter/, 'Inter 600 headings match the Exploremiam reference direction');
   assert.equal(Number(design.titleWeight), 600, 'landing display headings use Inter weight 600');
-  assert.ok(Number(design.docTitleWeight) <= 600, 'document headings stay at 600 or below');
   assert.equal(design.navCtaShadow.includes('inset'), false, 'primary nav CTA has no decorative inset shadow');
   assert.equal(design.primaryShadow.includes('inset'), false, 'primary buttons have no decorative inset shadow');
   assert.equal(design.logoSource, '/brand/family-gateway-mark.png');
   assert.equal(design.logoLoaded, true, 'the supplied Family Gateway mark loads');
 
-  assert.equal(await page.locator('.specimen-grid, .preview-panel').count(), 0, 'the hero status mosaic is replaced');
+  assert.equal(await page.locator('.specimen-grid, .preview-panel, .doc-section, .feature-carousel, .today-feature, .flow-step').count(), 0, 'removed landing sections and hero mosaic stay absent');
   const heroLogos = page.locator('.hero-providers img');
   assert.equal(await heroLogos.count(), 2, 'hero shows only Anthropic and OpenAI logos');
   const heroLogoLabels = await heroLogos.evaluateAll((images) =>
@@ -175,15 +173,32 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.deepEqual(heroLogoLabels.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
   for (const logo of heroLogoLabels) assert.equal(logo.loaded, true, `${logo.alt} hero logo is accessible and loaded`);
   const landingText = await page.locator('body').innerText();
-  for (const text of ['Start a private group', 'Connect your AI providers', 'See your OpenRouter usage', 'Planned', 'What we offer', 'How does this work?']) {
+  for (const text of [
+    'Manage AI access for your family',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
+    'Create a family',
+    'Join a family',
+    'Joining a family needs an invitation link from a group owner.',
+  ]) {
     assert.ok(landingText.includes(text), `marketing landing keeps positive truthful content: ${text}`);
   }
-  for (const negative of ['How sharing could work', 'one request, one provider, one week', 'Sharing is gated', 'Sharing is not switched on.', 'What each provider supports in Family Gateway', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
-    assert.equal(landingText.includes(negative), false, `marketing landing removes repeated negative notice: ${negative}`);
+  for (const removed of [
+    'How sharing could work',
+    'one request, one provider, one week',
+    'Sharing is gated',
+    'Sharing is not switched on.',
+    'What each provider supports in Family Gateway',
+    'Sharing not supported',
+    'Sharing not verified',
+    'Usage tracking only',
+    'How does this work?',
+    'What we offer',
+    'See what we offer',
+  ]) {
+    assert.equal(landingText.includes(removed), false, `marketing landing removes retired content: ${removed}`);
   }
-  assert.equal(await page.getByRole('heading', { name: 'What we offer', exact: true }).isVisible(), true);
-  assert.equal(await page.getByRole('heading', { name: 'What we offer.', exact: true }).count(), 0, 'short section heading has no trailing period');
-  assert.equal(await page.locator('#house-rules, .landing-rule').count(), 0, 'house rules are merged into the offer carousel');
+  assert.equal(await page.locator('#house-rules, .landing-rule, #how-it-works, #what-works-today').count(), 0, 'removed landing sections stay absent');
+  assert.equal(await page.locator('.landing-page section').count(), 1, 'landing contains only the hero section');
 
   await page.keyboard.press('Tab');
   const focused = await page.evaluate(() => {
@@ -197,11 +212,13 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   for (const width of ALL_WIDTHS) {
     await assertNoOverflow(page, width, 'landing');
     await assertTouchTargets(page, `landing ${width}`);
-    const cta = page.getByRole('link', { name: 'Sign in to start a group' });
-    assert.equal(await cta.isVisible(), true, `hero CTA is visible at ${width}px`);
-    const box = await cta.boundingBox();
-    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero CTA fits at ${width}px`);
-    assert.ok(box && box.height >= 44, `hero CTA is at least 44px tall at ${width}px`);
+    for (const label of ['Create a family', 'Join a family']) {
+      const cta = page.getByRole('link', { name: label, exact: true });
+      assert.equal(await cta.isVisible(), true, `${label} is visible at ${width}px`);
+      const box = await cta.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${label} fits at ${width}px`);
+      assert.ok(box && box.height >= 44, `${label} is at least 44px tall at ${width}px`);
+    }
     assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
     if (width < 900) {
       const signInBox = await page.locator('.site-nav .nav-cta').boundingBox();
@@ -217,16 +234,11 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   await page.getByRole('button', { name: 'Open menu' }).click();
   const sheet = page.locator('#site-menu');
   await sheet.waitFor({ state: 'visible' });
-  await sheet.getByRole('link', { name: 'How it works' }).click();
-  await page.waitForFunction(() => window.location.hash === '#how-it-works');
-  const sheetClosed = await page.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded');
-  assert.equal(sheetClosed, 'false', 'mobile menu closes after navigation');
-
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('link', { name: 'See what we offer' }).click();
-  await page.waitForFunction(() => window.location.hash === '#what-works-today');
-  await page.getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
+  assert.deepEqual(await sheet.locator('.nav-link').allInnerTexts(), ['Docs']);
+  await sheet.getByRole('link', { name: 'Docs' }).click();
+  await page.waitForURL(/\/docs$/);
+  await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#site-menu').count(), 0, 'mobile menu closes after navigation');
 
   assert.deepEqual(errors, []);
   await context.close();

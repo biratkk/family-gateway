@@ -688,12 +688,9 @@ test('light and dark themes follow the verified Exploremiam direction while keep
         return { background: toRgb(style.backgroundColor), color: toRgb(style.color) };
       };
       const title = document.querySelector('.hero-title') as HTMLElement;
-      const docTitle = document.querySelector('.doc-title') as HTMLElement;
       const result = {
         titleFont: getComputedStyle(title).fontFamily,
         titleWeight: Number(getComputedStyle(title).fontWeight),
-        docTitleFont: getComputedStyle(docTitle).fontFamily,
-        docTitleWeight: Number(getComputedStyle(docTitle).fontWeight),
         accent: token('--color-accent'),
         accentInk: token('--color-accent-ink'),
         secondaryFill: token('--color-secondary-fill'),
@@ -701,19 +698,14 @@ test('light and dark themes follow the verified Exploremiam direction while keep
         warnSoft: token('--color-warn-soft'),
         dangerSoft: token('--color-danger-soft'),
         secondaryButton: styleOf('.hero-actions [data-slot="button"][data-variant="secondary"]'),
-        warnBadge: styleOf('.flow-eyebrow [data-slot="badge"]'),
       };
       probe.remove();
       return result;
     });
     assert.match(report.titleFont, /Inter/, `${theme}: landing hero uses Inter`);
     assert.equal(report.titleWeight, 600, `${theme}: landing hero uses weight 600`);
-    assert.match(report.docTitleFont, /Inter/, `${theme}: landing section headings use Inter`);
-    assert.equal(report.docTitleWeight, 600, `${theme}: landing section headings use weight 600`);
     assert.deepEqual(report.secondaryButton.background, report.secondaryFill, `${theme}: secondary buttons use dark-slate fill`);
     assert.deepEqual(report.secondaryButton.color, report.secondaryInk, `${theme}: secondary buttons use near-white text`);
-    assert.deepEqual(report.warnBadge.background, report.warnSoft, `${theme}: warning badges keep the warning surface`);
-    assert.notDeepEqual(report.warnBadge.background, report.accent, `${theme}: warning badges never use emerald`);
 
     await page.goto(`${server.baseUrl}/docs`);
     await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });

@@ -6,33 +6,27 @@ import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
 let browser: Browser;
 let server: RunningServer;
 
-const LANDING_SECTION_IDS = ['how-it-works', 'what-works-today'];
-const WIDTHS = [320, 375, 414, 768, 1280, 1440];
-
-interface LandingSectionReport {
-  className: string;
-  id: string;
-  minHeight: number;
-  height: number;
-  paddingTop: number;
-  paddingBottom: number;
-  containerPaddingLeft: number;
-  expectedHeight: number;
-  scrollHeight: number;
-  clientHeight: number;
-  overflowY: string;
-  contentInside: boolean;
-  headingInside: boolean;
-  headingHeight: number;
-  top: number;
-  bottom: number;
-}
+const LANDING_WIDTHS = [320, 375, 414, 768, 1280, 1440];
 
 interface LandingReport {
   viewportHeight: number;
-  sections: LandingSectionReport[];
-  footer: { height: number; minHeight: string; top: number };
-  noOverlap: boolean;
+  navHeight: number;
+  heroMinHeight: number;
+  heroHeight: number;
+  heroExpectedHeight: number;
+  heroPaddingTop: number;
+  heroPaddingBottom: number;
+  heroOverflowY: string;
+  heroScrollHeight: number;
+  heroClientHeight: number;
+  heroContentInside: boolean;
+  headingInside: boolean;
+  headingHeight: number;
+  containerPaddingLeft: number;
+  footerHeight: number;
+  footerMinHeight: string;
+  footerTop: number;
+  footerAfterHero: boolean;
   documentWidth: number;
   bodyWidth: number;
   viewportWidth: number;
@@ -75,62 +69,46 @@ async function devSignIn(page: Page, email: string, name: string): Promise<void>
 
 async function readLandingReport(page: Page): Promise<LandingReport> {
   return page.evaluate(() => {
-    const sections = Array.from(
-      document.querySelectorAll('.landing-page .hero, .landing-page .doc-section'),
-    ) as HTMLElement[];
-    const viewportHeight = window.innerHeight;
-    const reports = sections.map((section) => {
-      const rect = section.getBoundingClientRect();
-      const style = getComputedStyle(section);
-      const container = section.querySelector(':scope > .container') as HTMLElement;
-      const containerRect = container.getBoundingClientRect();
-      const containerStyle = getComputedStyle(container);
-      const heading = section.querySelector('.hero-title, .doc-title') as HTMLElement;
-      const headingRect = heading.getBoundingClientRect();
-      const paddingTop = parseFloat(style.paddingTop);
-      const paddingBottom = parseFloat(style.paddingBottom);
-      return {
-        className: section.className,
-        id: section.id,
-        minHeight: parseFloat(style.minHeight),
-        height: rect.height,
-        paddingTop,
-        paddingBottom,
-        containerPaddingLeft: parseFloat(containerStyle.paddingLeft),
-        expectedHeight: Math.max(viewportHeight, paddingTop + paddingBottom + containerRect.height),
-        scrollHeight: section.scrollHeight,
-        clientHeight: section.clientHeight,
-        overflowY: style.overflowY,
-        contentInside: containerRect.top >= rect.top - 1 && containerRect.bottom <= rect.bottom + 1,
-        headingInside:
-          headingRect.height > 0 &&
-          headingRect.top >= rect.top - 1 &&
-          headingRect.bottom <= rect.bottom + 1 &&
-          headingRect.left >= rect.left - 1 &&
-          headingRect.right <= rect.right + 1,
-        headingHeight: headingRect.height,
-        top: rect.top + window.scrollY,
-        bottom: rect.bottom + window.scrollY,
-      };
-    });
+    const nav = document.querySelector('.site-nav') as HTMLElement;
+    const hero = document.querySelector('.landing-page .hero') as HTMLElement;
+    const container = hero.querySelector(':scope > .container') as HTMLElement;
+    const heading = hero.querySelector('.hero-title') as HTMLElement;
     const footer = document.querySelector('.site-footer') as HTMLElement;
+    const navRect = nav.getBoundingClientRect();
+    const heroRect = hero.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const headingRect = heading.getBoundingClientRect();
     const footerRect = footer.getBoundingClientRect();
+    const heroStyle = getComputedStyle(hero);
     const footerStyle = getComputedStyle(footer);
-    const lastSection = sections[sections.length - 1];
+    const containerStyle = getComputedStyle(container);
+    const paddingTop = parseFloat(heroStyle.paddingTop);
+    const paddingBottom = parseFloat(heroStyle.paddingBottom);
+    const viewportHeight = window.innerHeight;
     return {
       viewportHeight,
-      sections: reports,
-      footer: {
-        height: footerRect.height,
-        minHeight: footerStyle.minHeight,
-        top: footerRect.top + window.scrollY,
-      },
-      noOverlap:
-        sections.every((section, index) => {
-          if (index === 0) return true;
-          const previous = sections[index - 1] as HTMLElement;
-          return section.getBoundingClientRect().top >= previous.getBoundingClientRect().bottom - 1;
-        }) && (lastSection ? footerRect.top >= lastSection.getBoundingClientRect().bottom - 1 : false),
+      navHeight: navRect.height,
+      heroMinHeight: parseFloat(heroStyle.minHeight),
+      heroHeight: heroRect.height,
+      heroExpectedHeight: Math.max(viewportHeight - navRect.height, paddingTop + paddingBottom + containerRect.height),
+      heroPaddingTop: paddingTop,
+      heroPaddingBottom: paddingBottom,
+      heroOverflowY: heroStyle.overflowY,
+      heroScrollHeight: hero.scrollHeight,
+      heroClientHeight: hero.clientHeight,
+      heroContentInside: containerRect.top >= heroRect.top - 1 && containerRect.bottom <= heroRect.bottom + 1,
+      headingInside:
+        headingRect.height > 0 &&
+        headingRect.top >= heroRect.top - 1 &&
+        headingRect.bottom <= heroRect.bottom + 1 &&
+        headingRect.left >= heroRect.left - 1 &&
+        headingRect.right <= heroRect.right + 1,
+      headingHeight: headingRect.height,
+      containerPaddingLeft: parseFloat(containerStyle.paddingLeft),
+      footerHeight: footerRect.height,
+      footerMinHeight: footerStyle.minHeight,
+      footerTop: footerRect.top + window.scrollY,
+      footerAfterHero: footerRect.top >= heroRect.bottom - 1,
       documentWidth: document.documentElement.scrollWidth,
       bodyWidth: document.body.scrollWidth,
       viewportWidth: document.documentElement.clientWidth,
@@ -177,7 +155,7 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('landing hero and every distinct section use full-viewport min-height without fixed clipping, overflow, or overlap', async () => {
+test('landing hero fills the viewport beside the navbar and the footer follows naturally without clipping', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-height');
@@ -185,144 +163,78 @@ test('landing hero and every distinct section use full-viewport min-height witho
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
   const anchors = await page.evaluate(() => ({
-    ids: Array.from(document.querySelectorAll('.landing-page .doc-section')).map((section) => section.id),
+    sectionCount: document.querySelectorAll('.landing-page section').length,
+    removedSections: document.querySelectorAll('#how-it-works, #what-works-today, .doc-section').length,
     uniqueIds: new Set(Array.from(document.querySelectorAll('[id]')).map((element) => element.id)).size ===
       document.querySelectorAll('[id]').length,
-    inlineHeights: Array.from(
-      document.querySelectorAll<HTMLElement>('.landing-page .hero, .landing-page .doc-section'),
-    ).filter((section) => section.style.height.length > 0).length,
+    inlineHeights: Array.from(document.querySelectorAll<HTMLElement>('.landing-page .hero')).filter(
+      (section) => section.style.height.length > 0,
+    ).length,
   }));
-  assert.deepEqual(anchors.ids, LANDING_SECTION_IDS, 'all distinct landing sections expose hash anchors');
+  assert.equal(anchors.sectionCount, 1, 'landing renders one hero section only');
+  assert.equal(anchors.removedSections, 0, 'removed landing sections stay absent');
   assert.equal(anchors.uniqueIds, true);
-  assert.equal(anchors.inlineHeights, 0, 'landing sections do not rely on inline fixed heights');
+  assert.equal(anchors.inlineHeights, 0, 'landing hero does not rely on inline fixed heights');
 
-  for (const width of WIDTHS) {
+  for (const width of LANDING_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(80);
     const report = await readLandingReport(page);
-    assert.equal(report.sections.length, 3, 'landing has one hero and two distinct sections');
-    assert.equal(report.documentWidth <= report.viewportWidth, true, `landing does not overflow at ${width}px`);
-    assert.equal(report.bodyWidth <= report.viewportWidth, true, `landing body does not overflow at ${width}px`);
-    assert.equal(report.noOverlap, true, `landing sections and footer do not overlap at ${width}px`);
-
-    for (const section of report.sections) {
-      const label = section.id || 'hero';
-      assert.equal(section.minHeight, report.viewportHeight, `${width}px ${label} resolves min-height: 100svh to the viewport height`);
-      assert.ok(section.height >= report.viewportHeight - 1, `${width}px ${label} is at least one viewport tall`);
-      assert.ok(
-        Math.abs(section.height - section.expectedHeight) <= 2,
-        `${width}px ${label} grows from min-height/content without a fixed height (${section.height} vs ${section.expectedHeight})`,
-      );
-      assert.ok(section.scrollHeight <= section.clientHeight + 1, `${width}px ${label} does not clip its content`);
-      assert.notEqual(section.overflowY, 'hidden', `${width}px ${label} does not hide overflow`);
-      assert.equal(section.contentInside, true, `${width}px ${label} keeps content inside its bounds`);
-      assert.equal(section.headingInside, true, `${width}px ${label} keeps its heading visible inside the section`);
-      assert.ok(section.headingHeight > 0);
-      if (section.className.includes('hero')) {
-        assert.ok(section.paddingTop >= 48 && section.paddingTop <= 80, `${width}px hero keeps generous vertical padding`);
-      } else {
-        assert.ok(section.paddingTop >= 64 && section.paddingTop <= 112, `${width}px ${label} keeps generous section padding`);
-        assert.ok(section.paddingBottom >= 64 && section.paddingBottom <= 112, `${width}px ${label} keeps generous bottom padding`);
-      }
-      if (width >= 1280) {
-        assert.ok(section.containerPaddingLeft >= 48 && section.containerPaddingLeft <= 64, `${width}px ${label} keeps generous horizontal padding`);
-      } else {
-        assert.ok(section.containerPaddingLeft >= 16 && section.containerPaddingLeft <= 48, `${width}px ${label} keeps usable mobile gutters`);
-      }
+    const label = `${width}px landing`;
+    assert.equal(report.documentWidth <= report.viewportWidth, true, `${label} does not overflow horizontally`);
+    assert.equal(report.bodyWidth <= report.viewportWidth, true, `${label} body does not overflow horizontally`);
+    assert.ok(
+      Math.abs(report.heroMinHeight - (report.viewportHeight - report.navHeight)) <= 1,
+      `${label}: hero min-height subtracts the measured navbar height (${report.heroMinHeight} vs ${report.viewportHeight - report.navHeight})`,
+    );
+    assert.ok(report.heroHeight >= report.heroMinHeight - 1, `${label}: hero keeps at least its remaining-viewport min-height`);
+    assert.ok(
+      Math.abs(report.heroHeight - report.heroExpectedHeight) <= 2,
+      `${label}: hero grows from min-height and content without a fixed height (${report.heroHeight} vs ${report.heroExpectedHeight})`,
+    );
+    assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, `${label}: hero does not clip content`);
+    assert.notEqual(report.heroOverflowY, 'hidden', `${label}: hero does not hide overflow`);
+    assert.equal(report.heroContentInside, true, `${label}: hero content stays inside hero bounds`);
+    assert.equal(report.headingInside, true, `${label}: hero heading stays visible inside the hero`);
+    assert.ok(report.headingHeight > 0);
+    assert.ok(report.heroPaddingTop >= 48 && report.heroPaddingTop <= 80, `${label}: hero keeps generous vertical padding`);
+    assert.ok(Math.abs(report.heroPaddingTop - report.heroPaddingBottom) <= 1, `${label}: hero padding is even`);
+    if (width >= 1280) {
+      assert.ok(report.containerPaddingLeft >= 48 && report.containerPaddingLeft <= 64, `${label}: desktop gutter stays generous`);
+      assert.ok(Math.abs(report.heroHeight - report.heroMinHeight) <= 1, `${label}: desktop hero fills the remaining viewport`);
+      assert.ok(Math.abs(report.footerTop - report.viewportHeight) <= 1, `${label}: footer begins at the first viewport bottom`);
+    } else {
+      assert.ok(report.containerPaddingLeft >= 16 && report.containerPaddingLeft <= 48, `${label}: mobile/tablet gutter stays usable`);
     }
-
-    const footer = report.footer;
-    assert.ok(['0px', 'auto', 'none'].includes(footer.minHeight), `${width}px footer has no artificial min-height`);
-    assert.ok(footer.height < report.viewportHeight, `${width}px footer stays naturally shorter than a full viewport (${footer.height}px)`);
+    assert.equal(report.footerAfterHero, true, `${label}: footer follows the hero without overlap`);
+    assert.ok(['0px', 'auto', 'none'].includes(report.footerMinHeight), `${label}: footer has no artificial min-height`);
+    assert.ok(report.footerHeight < report.viewportHeight, `${label}: footer stays shorter than one viewport`);
     if (width <= 414) {
-      assert.ok(
-        report.sections.some((section) => section.height > report.viewportHeight + 20),
-        `${width}px long mobile content grows beyond min-height rather than being clipped`,
-      );
-    } else if (width >= 1280) {
-      assert.ok(
-        report.sections.some((section) => Math.abs(section.height - report.viewportHeight) <= 1),
-        `${width}px short desktop sections settle at the viewport min-height`,
-      );
-      assert.ok(
-        report.sections.every((section) => section.height <= report.viewportHeight + 120),
-        `${width}px desktop sections do not create doubled empty bands`,
-      );
+      assert.ok(report.heroHeight > report.heroMinHeight + 20, `${label}: long mobile hero grows beyond min-height instead of clipping`);
     }
   }
 
-  for (const width of [375, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const id of LANDING_SECTION_IDS) {
-      await page.goto(`${server.baseUrl}/#${id}`);
-      await page.locator(`#${id} h2`).waitFor({ state: 'visible' });
-      await page.waitForFunction((targetId) => {
-        const target = document.getElementById(targetId);
-        if (!target) return false;
-        const rect = target.getBoundingClientRect();
-        return Math.abs(rect.top) <= 4;
-      }, id);
-      const target = await page.evaluate((targetId) => {
-        const section = document.getElementById(targetId) as HTMLElement;
-        const rect = section.getBoundingClientRect();
-        const heading = section.querySelector('h2') as HTMLElement;
-        const headingRect = heading.getBoundingClientRect();
-        return {
-          top: rect.top,
-          height: rect.height,
-          viewportHeight: window.innerHeight,
-          headingTop: headingRect.top,
-          headingBottom: headingRect.bottom,
-          headingHeight: headingRect.height,
-        };
-      }, id);
-      assert.ok(Math.abs(target.top) <= 4, `${id} hash anchor aligns to the top at ${width}px`);
-      assert.ok(target.height >= target.viewportHeight - 1, `${id} keeps full-height section after hash navigation at ${width}px`);
-      assert.ok(
-        target.headingHeight > 0 && target.headingTop >= -1 && target.headingBottom <= target.viewportHeight + 1,
-        `${id} heading is visible after hash navigation at ${width}px`,
-      );
-    }
-  }
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.goto(`${server.baseUrl}/#what-works-today`);
+  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#what-works-today, #how-it-works, .doc-section').count(), 0, 'removed landing hashes do not create hidden sections');
 
   assert.deepEqual(errors, []);
   await context.close();
 });
 
-test('reduced motion keeps landing hash navigation instant, visible, and full-height', async () => {
-  const context = await browser.newContext({ viewport: { width: 375, height: 900 }, reducedMotion: 'reduce' });
+test('reduced motion keeps landing scrolling instant and the footer reachable', async () => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-reduced-motion');
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), 'auto');
-  await page.getByRole('link', { name: 'See what we offer' }).click();
-  await page.waitForFunction(() => window.location.hash === '#what-works-today');
-  await page.waitForFunction(() => {
-    const section = document.getElementById('what-works-today');
-    if (!section) return false;
-    const rect = section.getBoundingClientRect();
-    return Math.abs(rect.top) <= 4;
-  });
-  const target = await page.evaluate(() => {
-    const section = document.getElementById('what-works-today') as HTMLElement;
-    const rect = section.getBoundingClientRect();
-    const heading = section.querySelector('h2') as HTMLElement;
-    const headingRect = heading.getBoundingClientRect();
-    const motion = getComputedStyle(document.documentElement);
-    return {
-      height: rect.height,
-      minHeight: parseFloat(getComputedStyle(section).minHeight),
-      viewportHeight: window.innerHeight,
-      headingTop: headingRect.top,
-      headingBottom: headingRect.bottom,
-      scrollBehavior: motion.scrollBehavior,
-    };
-  });
-  assert.equal(target.scrollBehavior, 'auto');
-  assert.equal(target.minHeight, target.viewportHeight);
-  assert.ok(target.height >= target.viewportHeight - 1);
-  assert.ok(target.headingTop >= 0 && target.headingBottom <= target.viewportHeight);
+  await page.locator('.site-footer').evaluate((element) => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await page.waitForTimeout(40);
+  const footer = await page.locator('.site-footer').boundingBox();
+  assert.ok(footer && footer.y >= -1 && footer.y < 812, 'footer scrolls into view under reduced motion');
+  assert.equal(await page.locator('.landing-page section').count(), 1);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -335,20 +247,15 @@ test('public and signed-in section spacing roughly doubles outside related contr
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   const landingDesktop = await page.evaluate(() => {
-    const section = document.querySelector('.landing-page .doc-section') as HTMLElement;
     const hero = document.querySelector('.landing-page .hero') as HTMLElement;
-    const container = section.querySelector(':scope > .container') as HTMLElement;
+    const container = hero.querySelector(':scope > .container') as HTMLElement;
     return {
-      sectionPaddingTop: parseFloat(getComputedStyle(section).paddingTop),
-      sectionPaddingBottom: parseFloat(getComputedStyle(section).paddingBottom),
       heroPaddingTop: parseFloat(getComputedStyle(hero).paddingTop),
       gutter: parseFloat(getComputedStyle(container).paddingLeft),
     };
   });
-  assert.ok(landingDesktop.sectionPaddingTop >= 96 && landingDesktop.sectionPaddingTop <= 112);
-  assert.equal(landingDesktop.sectionPaddingTop, landingDesktop.sectionPaddingBottom);
-  assert.ok(landingDesktop.heroPaddingTop >= 64 && landingDesktop.heroPaddingTop <= 80);
-  assert.ok(landingDesktop.gutter >= 48 && landingDesktop.gutter <= 64);
+  assert.ok(landingDesktop.heroPaddingTop >= 64 && landingDesktop.heroPaddingTop <= 80, 'landing hero keeps generous vertical padding');
+  assert.ok(landingDesktop.gutter >= 48 && landingDesktop.gutter <= 64, 'landing hero keeps generous horizontal gutters');
 
   await page.goto(`${server.baseUrl}/docs`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
@@ -374,11 +281,9 @@ test('public and signed-in section spacing roughly doubles outside related contr
   const docsMobile = await page.evaluate(() => {
     const sections = document.querySelector('.docs-sections') as HTMLElement;
     const pageElement = document.querySelector('.docs-page') as HTMLElement;
-    const landingSection = document.querySelector('.landing-page .doc-section') as HTMLElement | null;
     return {
       sectionsGap: parseFloat(getComputedStyle(sections).rowGap),
       pageBottom: parseFloat(getComputedStyle(pageElement).paddingBottom),
-      landingPadding: landingSection ? parseFloat(getComputedStyle(landingSection).paddingTop) : null,
     };
   });
   assert.ok(docsMobile.sectionsGap >= 48 && docsMobile.sectionsGap <= 56, 'mobile docs sections keep readable separation');

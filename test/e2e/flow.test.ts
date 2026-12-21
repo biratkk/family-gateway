@@ -244,7 +244,7 @@ test('serves the built client with strict headers, deep links, and no leaked fil
   assert.equal(health.status, 200);
 });
 
-test('landing page leads with positive available features, labels planned sharing, and fits 320, 375, 414, and 768px viewports', async () => {
+test('landing page leads with hero-only family CTAs, labels planned sharing, and fits 320, 375, 414, and 768px viewports', async () => {
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
@@ -252,31 +252,21 @@ test('landing page leads with positive available features, labels planned sharin
   const text = await page.locator('body').innerText();
   for (const expected of [
     'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
-    'See what we offer',
     'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
-    'How does this work?',
-    'Planned',
-    'Sharing unused AI usage is planned. You can set up your group now, but sharing is not available yet.',
-    'Sharing availability and details in Docs',
-    'Current availability and details in Docs',
-    'What we offer',
-    'Private groups, connected provider keys, and OpenRouter usage are ready to use.',
-    'Start a private group',
-    'Create a private group and invite people by email. Only current members can see group content. Owners manage invitations, revoke unused links, and remove members.',
-    'Connect your AI providers',
-    'Add Anthropic, OpenAI, or OpenRouter API keys. Keys are encrypted at rest, and you can disconnect a key at any time. The full key is never returned to the browser, logged, or shown to other members. Only a short hint and label are visible.',
-    'See your OpenRouter usage',
-    'See the spend and limits that OpenRouter reports. Missing spend stays unknown, and usage records store amounts, not prompts or replies.',
-    'Read Anthropic docs',
-    'Read OpenAI docs',
-    'Read OpenRouter docs',
+    'Create a family',
+    'Join a family',
+    'Joining a family needs an invitation link from a group owner.',
     'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
   }
   for (const removed of [
+    'See what we offer',
+    'How does this work?',
+    'What we offer',
+    'Start a private group',
+    'Read Anthropic docs',
     'Sharing is gated',
-    'Family Gateway has no verified provider-supported member-sharing mechanism yet.',
     'Sharing is not switched on.',
     'What each provider supports in Family Gateway',
     'Sharing not supported',
@@ -289,30 +279,17 @@ test('landing page leads with positive available features, labels planned sharin
     'What works today, plainly',
     'What works today',
     'House rules',
-    'A request is a promise, not a transfer',
-    'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
-    'Start where the ground is solid.',
-    'Compare providers',
     'How sharing could work',
     'one request, one provider, one week',
-    'How a request would work',
-    'Groups are visible only to their current members, and invitation details stay with the owner.',
-    'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
     'Sign-in: Google OpenID Connect',
     'Provider keys encrypted at rest',
     'Balances shown in the provider’s own units',
   ]) {
     assert.equal(text.includes(removed), false, `negative or retired landing copy is removed: ${removed}`);
   }
-  for (const moved of [
-    'shown with the provider reset time',
-    'the calculated amount, and the reset time',
-    'can be disconnected or refreshed at any time',
-    'SQLite WAL cleanup',
-    'reset time estimated from the key’s reset cadence and labelled as an estimate',
-    'labelled as calculated',
-  ]) {
-    assert.equal(text.includes(moved), false, `landing page should keep dense detail off the landing: ${moved}`);
+  assert.equal(await page.locator('.landing-page section').count(), 1, 'landing renders only its hero section');
+  for (const removed of ['#how-it-works', '#what-works-today', '.doc-section', '.feature-carousel', '.today-feature', '.flow-step', '.provider-doc-links']) {
+    assert.equal(await page.locator(removed).count(), 0, `removed landing section is absent: ${removed}`);
   }
 
   await page.keyboard.press('Tab');
@@ -326,22 +303,24 @@ test('landing page leads with positive available features, labels planned sharin
   assert.equal(focused?.text, 'Skip to content');
   assert.notEqual(focused?.outlineStyle, 'none');
 
-  await page.getByRole('link', { name: 'See what we offer' }).click();
-  await page.waitForFunction(() => window.location.hash === '#what-works-today');
-  await page.waitForFunction(() => {
-    const target = document.getElementById('what-works-today');
-    if (!target) return false;
-    const rect = target.getBoundingClientRect();
-    return rect.top < window.innerHeight && rect.bottom > 0;
-  });
+  assert.equal(
+    await page.getByRole('link', { name: 'Create a family', exact: true }).getAttribute('href'),
+    '/signin?returnTo=%2Fapp%3Ffocus%3Dcreate-family',
+  );
+  assert.equal(
+    await page.getByRole('link', { name: 'Join a family', exact: true }).getAttribute('href'),
+    '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family',
+  );
 
   for (const width of [320, 375, 414, 768]) {
     await assertFitsViewport(page, width, 'landing');
-    const cta = page.getByRole('link', { name: 'Sign in to start a group' });
-    assert.equal(await cta.isVisible(), true, `hero call to action is visible at ${width}px`);
-    const box = await cta.boundingBox();
-    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `hero call to action fits at ${width}px`);
-    assert.ok(box && box.height >= 44, `hero call to action has a 44px tap target at ${width}px`);
+    for (const label of ['Create a family', 'Join a family']) {
+      const cta = page.getByRole('link', { name: label, exact: true });
+      assert.equal(await cta.isVisible(), true, `${label} is visible at ${width}px`);
+      const box = await cta.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${label} fits at ${width}px`);
+      assert.ok(box && box.height >= 44, `${label} has a 44px tap target at ${width}px`);
+    }
     assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
   }
 

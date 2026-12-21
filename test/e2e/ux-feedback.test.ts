@@ -69,9 +69,6 @@ async function auditRadii(page: Page, label: string): Promise<number> {
         'button, [role="button"], [data-slot="button"], .nav-cta, .nav-link, .theme-option, .menu-toggle, .docs-menu-toggle, .docs-nav__link, .skip-link',
       );
 
-    const isCarouselControl = (element: Element, pseudo: string): boolean =>
-      pseudo === '' && element.matches('.feature-carousel__control');
-
     const describe = (element: Element): string => {
       const className = element.getAttribute('class') ?? '';
       return `${element.tagName.toLowerCase()}.${className.replace(/\s+/g, '.').slice(0, 48)}`;
@@ -79,8 +76,7 @@ async function auditRadii(page: Page, label: string): Promise<number> {
 
     const offenders: RadiusOffender[] = [];
     const inspect = (element: Element, style: CSSStyleDeclaration, pseudo: string): void => {
-      const circularAllowed = allowsCircular(element, pseudo) || isCarouselControl(element, pseudo);
-      const carouselControl = isCarouselControl(element, pseudo);
+      const circularAllowed = allowsCircular(element, pseudo);
       const expected = isButtonLike(element, pseudo) ? 12 : 4;
       for (const corner of corners) {
         const raw = style[corner];
@@ -92,10 +88,6 @@ async function auditRadii(page: Page, label: string): Promise<number> {
         }
         const px = Number.parseFloat(raw);
         if (!Number.isFinite(px) || Math.abs(px) <= 0.05) continue;
-        if (carouselControl) {
-          offenders.push({ element: describe(element), pseudo, corner, radius: raw });
-          continue;
-        }
         if (Math.abs(px - expected) <= 0.05) continue;
         offenders.push({ element: describe(element), pseudo, corner, radius: raw });
       }
@@ -125,7 +117,7 @@ async function auditRadii(page: Page, label: string): Promise<number> {
   assert.deepEqual(
     result.offenders,
     [],
-    `${label} uses 12px on buttons and button-styled controls, 4px on other surfaces, circular 44px carousel controls, and circles for status dots and provider logo badges: ${JSON.stringify(result.offenders)}`,
+    `${label} uses 12px on buttons and button-styled controls, 4px on other surfaces, and circles for status dots and provider logo badges: ${JSON.stringify(result.offenders)}`,
   );
   return result.checked;
 }
@@ -149,8 +141,10 @@ async function assertCircularStatusDots(page: Page, label: string): Promise<void
     assert.equal(circles.dotRadius, '50%', `${label} status dot stays circular`);
     assert.equal(circles.dotWidth, circles.dotHeight, `${label} status dot is square before rounding`);
   }
-  assert.equal(circles.badgeDotRadius, '50%', `${label} badge status dot stays circular`);
-  assert.equal(circles.badgeDotWidth, circles.badgeDotHeight, `${label} badge status dot is square before rounding`);
+  if (circles.badgeDotRadius) {
+    assert.equal(circles.badgeDotRadius, '50%', `${label} badge status dot stays circular`);
+    assert.equal(circles.badgeDotWidth, circles.badgeDotHeight, `${label} badge status dot is square before rounding`);
+  }
 }
 
 async function assertElementRadii(
@@ -180,67 +174,8 @@ async function assertElementRadii(
   }
 }
 
-async function assertLandingWrapperStyles(page: Page, label: string): Promise<void> {
-  const audit = await page.evaluate(() => {
-    const stages = Array.from(document.querySelectorAll('.landing-page .stage')).map((element) => {
-      const style = getComputedStyle(element);
-      return {
-        background: style.backgroundColor,
-        borderWidth: style.borderTopWidth,
-        radius: style.borderTopLeftRadius,
-        paddingTop: style.paddingTop,
-        paddingRight: style.paddingRight,
-        paddingBottom: style.paddingBottom,
-        paddingLeft: style.paddingLeft,
-      };
-    });
-    const steps = document.querySelector('.landing-page .flow-diagram') as HTMLElement | null;
-    const stepsStyle = steps ? getComputedStyle(steps) : null;
-    const cards = ['.flow-step', '.today-feature'];
-    const cardBorders = cards.flatMap((selector) =>
-      Array.from(document.querySelectorAll(selector)).map((element) => {
-        const style = getComputedStyle(element);
-        return {
-          selector,
-          borderWidth: parseFloat(style.borderTopWidth),
-          borderStyle: style.borderTopStyle,
-          borderColor: style.borderTopColor,
-          radius: parseFloat(style.borderTopLeftRadius),
-        };
-      }),
-    );
-    return {
-      stages,
-      steps: stepsStyle
-        ? { background: stepsStyle.backgroundColor, borderWidth: stepsStyle.borderTopWidth }
-        : null,
-      cardBorders,
-    };
-  });
-  assert.equal(audit.stages.length, 2, `${label}: landing keeps two structural stage wrappers`);
-  for (const stage of audit.stages) {
-    assert.equal(stage.background, 'rgba(0, 0, 0, 0)', `${label}: card-group wrapper has no grey background`);
-    assert.equal(stage.borderWidth, '0px', `${label}: card-group wrapper has no outer border`);
-    assert.equal(stage.radius, '0px', `${label}: card-group wrapper has no outer frame radius`);
-    assert.equal(stage.paddingTop, '0px', `${label}: card-group wrapper has no top frame padding`);
-    assert.equal(stage.paddingRight, '0px', `${label}: card-group wrapper has no right frame padding`);
-    assert.equal(stage.paddingBottom, '0px', `${label}: card-group wrapper has no bottom frame padding`);
-    assert.equal(stage.paddingLeft, '0px', `${label}: card-group wrapper has no left frame padding`);
-  }
-  assert.ok(audit.steps, `${label}: request flow diagram is present`);
-  assert.equal(audit.steps?.background, 'rgba(0, 0, 0, 0)', `${label}: flow diagram has no grey inner frame`);
-  assert.equal(audit.steps?.borderWidth, '0px', `${label}: flow diagram has no redundant outer border`);
-  assert.ok(audit.cardBorders.length >= 7, `${label}: individual landing cards are measured`);
-  for (const card of audit.cardBorders) {
-    assert.equal(card.borderWidth, 1, `${label}: ${card.selector} keeps its useful 1px border`);
-    assert.equal(card.borderStyle, 'solid', `${label}: ${card.selector} border is solid`);
-    assert.notEqual(card.borderColor, 'rgba(0, 0, 0, 0)', `${label}: ${card.selector} border stays visible`);
-    assert.equal(card.radius, 4, `${label}: ${card.selector} uses the 4px radius`);
-  }
-}
-
 async function assertHeroSecondaryAction(page: Page): Promise<void> {
-  const link = page.getByRole('link', { name: 'See what we offer', exact: true });
+  const link = page.getByRole('link', { name: 'Join a family', exact: true });
   await link.waitFor({ state: 'visible' });
   const details = await link.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -310,9 +245,9 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
   assert.equal(details.tag, 'A');
   assert.equal(details.slot, 'button', 'hero secondary action is a shadcn Button');
   assert.equal(details.variant, 'secondary', 'hero secondary action uses the dark-slate filled secondary variant');
-  assert.equal(details.href, '#what-works-today');
-  assert.equal(details.text, 'See what we offer');
-  assert.equal(details.hasArrow, true, 'hero secondary action keeps its down arrow');
+  assert.equal(details.href, '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family');
+  assert.equal(details.text, 'Join a family');
+  assert.equal(details.hasArrow, false, 'hero secondary action keeps its plain exact label');
   assert.equal(details.radius, 12, 'hero secondary action uses the 12px radius');
   assert.ok(details.height >= 44, `hero secondary action is at least 44px tall (${details.height}px)`);
   assert.ok(details.width >= 44, `hero secondary action is at least 44px wide (${details.width}px)`);
@@ -344,7 +279,7 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
         active &&
           active.getAttribute('data-slot') === 'button' &&
           active.getAttribute('data-variant') === 'secondary' &&
-          active.getAttribute('href') === '#what-works-today',
+          active.getAttribute('href') === '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family',
       );
     });
   }
@@ -363,12 +298,12 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
   assert.notEqual(focus.outlineColor, 'rgba(0, 0, 0, 0)');
 }
 
-test('landing marketing sections keep quiet wrappers, 4px surfaces, 12px buttons, and a dark-slate secondary hero action', async () => {
+test('landing hero keeps 4px surfaces, 12px buttons, and a dark-slate Join a family secondary action', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-ux');
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Manage AI access for your family', exact: true }).waitFor({ state: 'visible' });
 
   await assertHeroSecondaryAction(page);
   await assertCircularStatusDots(page, 'landing desktop');
@@ -378,9 +313,7 @@ test('landing marketing sections keep quiet wrappers, 4px surfaces, 12px buttons
     [
       { selector: '.hero-actions [data-slot="button"]', radius: 12 },
       { selector: '.hero-actions a[data-variant="secondary"]', radius: 12 },
-      { selector: '.flow-step' },
-      { selector: '.flow-eyebrow [data-slot="badge"]' },
-      { selector: '.today-feature' },
+      { selector: '.hero-illustration', radius: 4 },
       { selector: '.site-nav .nav-cta', radius: 12 },
     ],
     'landing desktop',
@@ -390,9 +323,8 @@ test('landing marketing sections keep quiet wrappers, 4px surfaces, 12px buttons
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
     const label = `landing ${width}px`;
-    assert.equal(await page.locator('.landing-provider').count(), 0, `${label}: negative provider cards stay removed`);
-    assert.equal(await page.locator('.today-feature .lucide-check').count(), 3, `${label}: all three available features are checked`);
-    await assertLandingWrapperStyles(page, label);
+    assert.equal(await page.locator('.landing-page section').count(), 1, `${label}: only the hero section remains`);
+    assert.equal(await page.locator('#how-it-works, #what-works-today, .flow-step, .today-feature, .feature-carousel').count(), 0, `${label}: removed sections and cards stay absent`);
     await auditRadii(page, label);
   }
 

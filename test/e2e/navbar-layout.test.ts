@@ -213,8 +213,8 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
   const layout = await readHeaderLayout(page);
   assert.deepEqual(layout.directChildren, ['brand', 'nav-right']);
   assert.deepEqual(layout.navRightChildren, ['nav-links', 'nav-actions']);
-  assert.deepEqual(layout.navLinkLabels, ['How it works', 'Docs']);
-  assert.deepEqual(layout.navLinkHrefs, ['/#how-it-works', '/docs']);
+  assert.deepEqual(layout.navLinkLabels, ['Docs']);
+  assert.deepEqual(layout.navLinkHrefs, ['/docs']);
   assert.equal(layout.containsProviderStatusLink, false, 'Provider status is removed from the navbar');
   assert.equal(layout.signInVisible, true);
   assert.ok(layout.signInLeft >= layout.linksRight, 'Sign in follows the nav links without overlap');
@@ -233,46 +233,32 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
   assert.equal(layout.triggerRadius, 12, 'theme toggle uses 12px button corners');
   assert.equal(layout.menuToggleDisplay, 'none', 'mobile menu control is hidden on desktop');
 
-  const anchors = await page.evaluate(() => {
-    const section = document.getElementById('what-works-today');
-    const oldProviderSection = document.getElementById('provider-status');
-    const hero = document.querySelector('.hero-actions a[href="#what-works-today"]') as HTMLAnchorElement | null;
-    const compare = Array.from(document.querySelectorAll('a')).find(
-      (link) => (link.textContent ?? '').trim() === 'Compare providers',
-    ) as HTMLAnchorElement | undefined;
-    return {
-      sectionExists: Boolean(section),
-      oldProviderSectionExists: Boolean(oldProviderSection),
-      sectionHeading: section?.querySelector('h2')?.textContent?.trim() ?? '',
-      heroHref: hero?.getAttribute('href') ?? '',
-      compareHref: compare?.getAttribute('href') ?? '',
-    };
-  });
-  assert.equal(anchors.sectionExists, true, 'the What we offer section stays on the page');
-  assert.equal(anchors.oldProviderSectionExists, false, 'negative Provider status section is removed from marketing');
-  assert.equal(anchors.sectionHeading, 'What we offer');
-  assert.equal(anchors.heroHref, '#what-works-today');
-  assert.equal(anchors.compareHref, '', 'the removed closing panel no longer links to Compare providers');
-
-  await page.getByRole('link', { name: 'See what we offer' }).click();
-  await page.waitForFunction(() => window.location.hash === '#what-works-today');
-  await page.locator('#what-works-today').waitFor({ state: 'visible' });
+  const anchors = await page.evaluate(() => ({
+    removedSections: document.querySelectorAll('#how-it-works, #what-works-today, #provider-status').length,
+    hashLinks: Array.from(document.querySelectorAll('a:not(.skip-link)')).filter((link) => link.getAttribute('href')?.startsWith('#')).length,
+    heroCtas: Array.from(document.querySelectorAll<HTMLAnchorElement>('.hero-actions [data-slot="button"]')).map((link) => ({
+      text: link.innerText.trim(),
+      href: link.getAttribute('href'),
+    })),
+  }));
+  assert.equal(anchors.removedSections, 0, 'removed landing sections are absent from marketing');
+  assert.equal(anchors.hashLinks, 0, 'navbar and landing contain no broken removed-section hash links');
+  assert.deepEqual(anchors.heroCtas.map((cta) => cta.text), ['Create a family', 'Join a family']);
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const focusOrder: FocusDescriptor[] = [];
-  for (let index = 0; index < 6; index += 1) {
+  for (let index = 0; index < 5; index += 1) {
     await page.keyboard.press('Tab');
     focusOrder.push(await activeDescriptor(page));
   }
   assert.equal(focusOrder[0]?.className, 'skip-link');
   assert.match(focusOrder[1]?.className ?? '', /\bbrand\b/);
-  assert.equal(focusOrder[2]?.text, 'How it works');
-  assert.equal(focusOrder[3]?.text, 'Docs');
-  assert.equal(focusOrder[4]?.text, 'Sign in');
-  assert.equal(focusOrder[5]?.testId, 'theme-menu-trigger');
-  assert.match(focusOrder[5]?.ariaLabel ?? '', /^Theme: /);
+  assert.equal(focusOrder[2]?.text, 'Docs');
+  assert.equal(focusOrder[3]?.text, 'Sign in');
+  assert.equal(focusOrder[4]?.testId, 'theme-menu-trigger');
+  assert.match(focusOrder[4]?.ariaLabel ?? '', /^Theme: /);
   await page.keyboard.press('Enter');
   await page.locator('[data-slot="dropdown-menu-content"]').waitFor({ state: 'visible' });
   await page.keyboard.press('Escape');
@@ -284,7 +270,7 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
     await assertNoOverflow(page, width, 'desktop marketing header');
     if (width >= 900) {
       const sized = await readHeaderLayout(page);
-      assert.deepEqual(sized.navLinkLabels, ['How it works', 'Docs']);
+      assert.deepEqual(sized.navLinkLabels, ['Docs']);
       assert.equal(sized.signInVisible, true);
       assert.ok(sized.brandRight < sized.navRightLeft, `marketing header containers do not overlap at ${width}px`);
       assert.ok(sized.triggerWidth >= 44 && sized.triggerHeight >= 44, `theme trigger fits at ${width}px`);
@@ -415,20 +401,20 @@ test('mobile menus keep auth and Docs navigation, theme options, 44px targets, k
   const sheet = page.locator('#site-menu');
   await sheet.waitFor({ state: 'visible' });
   assert.equal(await page.getByRole('button', { name: 'Close menu' }).getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(await sheet.locator('.nav-link').allInnerTexts(), ['How it works', 'Docs']);
+  assert.deepEqual(await sheet.locator('.nav-link').allInnerTexts(), ['Docs']);
   assert.equal(await sheet.getByRole('link', { name: 'Provider status', exact: true }).count(), 0, 'mobile menu omits Provider status');
   assert.equal(await sheet.getByRole('link', { name: 'Docs', exact: true }).isVisible(), true);
   const themeGroup = sheet.getByRole('group', { name: 'Theme' });
   await themeGroup.waitFor({ state: 'visible' });
 
   const focusOrder: FocusDescriptor[] = [];
-  for (let index = 0; index < 5; index += 1) {
+  for (let index = 0; index < 4; index += 1) {
     await page.keyboard.press('Tab');
     focusOrder.push(await activeDescriptor(page));
   }
   assert.deepEqual(
     focusOrder.map((item) => item.text),
-    ['How it works', 'Docs', 'Light', 'Dark', 'System'],
+    ['Docs', 'Light', 'Dark', 'System'],
     'keyboard Tab order enters links then theme options in the mobile menu',
   );
   for (const target of await sheet.locator('.nav-link, .theme-option').all()) {
