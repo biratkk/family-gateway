@@ -229,7 +229,7 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
     'Create a family',
     'Join a family',
     'Joining a family needs an invitation link from a group owner.',
-    'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
+    'Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(bodyText.includes(expected), `landing keeps truthful copy: ${expected}`);
   }
@@ -265,8 +265,43 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
   assert.equal(footerReport.hrefs.some((href) => href?.startsWith('#')), false, 'footer has no broken removed-section hash links');
   assert.equal(footerReport.colophons, 0);
   assert.ok(footerReport.heights.every((height) => height >= 44));
-  assert.ok(footerReport.text.includes('Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
+  assert.ok(footerReport.text.includes('Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
   assert.ok(footerReport.text.includes('Provider docs'));
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('public metadata and footer describe current features and planned sharing without false claims', async () => {
+  const expectedDescription =
+    'Family Gateway supports private groups, provider connections, and OpenRouter usage. Sharing unused AI usage is planned.';
+  const expectedFooter =
+    'Private groups, provider connections, and OpenRouter usage for your family. Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.';
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page);
+
+  for (const path of ['/', '/signin', '/docs']) {
+    await page.goto(`${server.baseUrl}${path}`);
+    await page.getByRole('heading', { level: 1 }).first().waitFor({ state: 'visible' });
+    const metaDescription = await page.locator('meta[name="description"]').getAttribute('content');
+    assert.equal(metaDescription, expectedDescription, `${path}: meta description states current features and planned sharing`);
+    assert.equal(/allowance/i.test(metaDescription ?? ''), false, `${path}: meta description avoids allowance jargon`);
+    assert.equal(/private workspace for sharing|sharing AI usage allowances/i.test(metaDescription ?? ''), false, `${path}: meta description makes no false sharing claim`);
+    assert.equal(/\bledger\b/i.test(metaDescription ?? ''), false, `${path}: meta description avoids the banned term`);
+
+    const footerText = (await page.locator('.site-footer .footer-note').innerText()).trim().replace(/\s+/g, ' ');
+    assert.equal(footerText, expectedFooter, `${path}: footer note states current features and planned sharing`);
+    assert.equal(/allowance/i.test(footerText), false, `${path}: footer avoids allowance jargon`);
+    assert.equal(/\bledger\b/i.test(footerText), false, `${path}: footer avoids the banned term`);
+    assert.equal(
+      /(?:private workspace for sharing|sharing AI usage allowances|sharing works today|sharing is (?:available|enabled))/i.test(footerText),
+      false,
+      `${path}: footer makes no false sharing claim`,
+    );
+    assert.ok(footerText.includes('Sharing unused AI usage is planned'));
+    assert.ok(footerText.includes('stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists'));
+  }
 
   assert.deepEqual(errors, []);
   await context.close();

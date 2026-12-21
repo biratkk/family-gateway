@@ -349,6 +349,56 @@ test('short landscape hero keeps the planned notice, exact CTAs, and invitation 
   await context.close();
 });
 
+test('ultra-short landscape at 280px keeps readable type and 44px controls with accessible natural scroll', async () => {
+  const context = await browser.newContext({ viewport: { width: 568, height: 280 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'ultra-short-landscape');
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
+  await assertNoOverflow(page, 568, 280, 'ultra-short 568x280');
+  const report = await readHeroLayout(page);
+
+  assert.equal(report.availabilityText, AVAILABILITY_TEXT);
+  assert.equal(report.cueText, INVITE_CUE);
+  assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family', 'Join a family']);
+  assert.equal(report.availabilityInside, true, 'planned notice stays visible in the ultra-short viewport');
+  assert.equal(report.primaryInside, true, 'primary CTA stays visible in the ultra-short viewport');
+  assert.ok(report.fonts.title >= 28, `ultra-short title keeps readable size (${report.fonts.title}px)`);
+  assert.ok(report.fonts.lede >= 14, `ultra-short body keeps readable size (${report.fonts.lede}px)`);
+  assert.ok(report.fonts.availability >= 13 && report.fonts.cue >= 13 && report.fonts.eyebrow >= 13, 'ultra-short meta copy keeps readable size');
+  for (const button of report.buttonRects) {
+    assert.ok(button.width >= 44 && button.height >= 44, `${button.text} keeps a 44px target at ultra-short height`);
+    assert.ok(button.fontSize >= 14, `${button.text} keeps readable text at ultra-short height`);
+  }
+  assert.equal(report.overlapsArt, false, 'ultra-short copy never overlaps the illustration');
+  assert.equal(report.buttonsInsideCopy, true, 'ultra-short buttons stay inside the copy bounds');
+  assert.equal(report.buttonsOverlap, false, 'ultra-short buttons never overlap');
+  assert.equal(report.heroContentInside, true, 'ultra-short hero content stays inside the hero');
+  assert.equal(report.noTextOverflow, true, 'ultra-short hero text does not clip horizontally');
+  assert.notEqual(report.heroOverflowY, 'hidden', 'ultra-short hero uses natural page scroll instead of hiding overflow');
+  assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, 'ultra-short hero grows naturally without clipping');
+  assert.equal(report.pageScrollable, true, 'ultra-short window keeps accessible natural vertical scroll');
+
+  for (const [label, locator] of [
+    ['invitation cue', page.locator('.hero-invite-cue')],
+    ['illustration', page.locator('.hero-illustration')],
+    ['secondary CTA', page.getByRole('link', { name: 'Join a family', exact: true })],
+  ] as const) {
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    assert.ok(
+      box && box.y >= -1 && box.y + box.height <= 280 + 1 && box.x >= -1 && box.x + box.width <= 568 + 1,
+      `${label} stays reachable by natural scroll at 280px height`,
+    );
+  }
+  await scrollFooterIntoView(page);
+  const footerBox = await page.locator('.site-footer').boundingBox();
+  assert.ok(footerBox && footerBox.y >= -1 && footerBox.y < 280, 'footer stays reachable by natural scroll at 280px height');
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('320x568 mobile keeps readable hero copy, primary CTA, and planned notice visible while the rest scrolls naturally', async () => {
   const context = await browser.newContext({ viewport: { width: 320, height: 568 } });
   const page = await context.newPage();
@@ -685,7 +735,7 @@ test('hero switches provider logos and keeps readable contrast in light and dark
     }
     assert.ok(colors.artBackgroundLuminance > 0.85, `${label}: hero illustration plate stays light`);
     assert.ok(colors.artBorderContrast > 1.05, `${label}: hero illustration plate keeps a visible hairline`);
-    assert.ok(colors.footerText.includes('Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
+    assert.ok(colors.footerText.includes('Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
     assert.deepEqual(errors, []);
     await context.close();
   }

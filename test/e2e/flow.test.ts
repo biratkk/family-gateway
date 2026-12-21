@@ -256,7 +256,7 @@ test('landing page leads with hero-only family CTAs, labels planned sharing, and
     'Create a family',
     'Join a family',
     'Joining a family needs an invitation link from a group owner.',
-    'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
+    'Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
   }

@@ -293,8 +293,8 @@ export function SiteFooter() {
           <div>
             <Brand to="/" label="Family Gateway home" />
             <p className="footer-note">
-              A private workspace for sharing AI usage allowances inside a group. Sharing stays off in Family Gateway until
-              a verified provider-supported member-sharing mechanism exists.
+              Private groups, provider connections, and OpenRouter usage for your family. Sharing unused AI usage is
+              planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.
             </p>
           </div>
           <div>
