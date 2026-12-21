@@ -263,7 +263,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   assert.equal((await how.locator('#how-title').innerText()).trim(), 'How does this work?');
   assert.equal((await how.locator('.flow-eyebrow').innerText()).trim(), 'Planned', 'planned flow carries one discreet label');
   const howLede = (await how.locator('.doc-lede').innerText()).trim();
-  assert.equal(howLede, 'Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.');
+  assert.equal(howLede, 'Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.');
   assert.equal(sentenceCount(howLede), 2, 'planned flow explanation stays concise');
   const howTextRemoved = await how.innerText();
   assert.equal(howTextRemoved.includes('How sharing could work'), false, 'removed flow paragraph copy is absent');
@@ -313,7 +313,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
       nextClass: lede.nextElementSibling?.className ?? '',
       linksInHead: links.parentElement === head,
       gap: linksRect.top - ledeRect.bottom,
-      linksText: Array.from(links.querySelectorAll('a')).map((link) => (link as HTMLElement).innerText.trim()),
+      linksText: Array.from(links.querySelectorAll('a')).map((link) => (link.querySelector('span:not(.sr-only)') as HTMLElement | null)?.innerText.trim() ?? ''),
     };
   });
   assert.equal(introReport.nextClass, 'provider-doc-links', 'provider docs links come directly after the intro sentence');

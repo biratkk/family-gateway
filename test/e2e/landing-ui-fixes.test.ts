@@ -290,6 +290,75 @@ test('hero is left-aligned with the illustration on the right and only small acc
   await context.close();
 });
 
+test('short landscape hero keeps the availability line and both CTAs visible without clipping or overlap', async () => {
+  const context = await browser.newContext({ viewport: { width: 812, height: 375 } });
+  const page = await context.newPage();
+  const errors = collectPageErrors(page, 'short-landscape');
+
+  await page.goto(`${server.baseUrl}/`);
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
+
+  for (const viewport of [
+    { width: 812, height: 375 },
+    { width: 700, height: 360 },
+    { width: 667, height: 375 },
+  ]) {
+    const label = `${viewport.width}x${viewport.height}`;
+    await assertNoOverflow(page, viewport.width, viewport.height, `short landscape ${label}`);
+    const report = await page.evaluate(() => {
+      const hero = document.querySelector('.hero') as HTMLElement;
+      const copy = document.querySelector('.landing-hero__copy') as HTMLElement;
+      const art = document.querySelector('.hero-illustration') as HTMLElement;
+      const availability = document.querySelector('.hero-availability') as HTMLElement;
+      const actions = document.querySelector('.hero-actions') as HTMLElement;
+      const buttons = Array.from(actions.querySelectorAll<HTMLElement>('[data-slot="button"]'));
+      const toRect = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+      };
+      const copyRect = toRect(copy);
+      const artRect = toRect(art);
+      const availabilityRect = toRect(availability);
+      const actionsRect = toRect(actions);
+      const buttonRects = buttons.map((button) => ({ text: button.innerText.trim(), ...toRect(button) }));
+      const insideViewport = (rect: { left: number; right: number; top: number; bottom: number }) =>
+        rect.left >= -1 && rect.right <= window.innerWidth + 1 && rect.top >= -1 && rect.bottom <= window.innerHeight + 1;
+      return {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        availabilityText: availability.innerText.trim(),
+        availabilityRect,
+        availabilityInside: insideViewport(availabilityRect),
+        availabilityAboveActions: availabilityRect.bottom <= actionsRect.top,
+        buttonRects,
+        buttonsInside: buttonRects.every((button) => insideViewport(button) && button.width > 0 && button.height >= 44),
+        copyBottom: copyRect.bottom,
+        overlapsArt: !(copyRect.right <= artRect.left || artRect.right <= copyRect.left || copyRect.bottom <= artRect.top || artRect.bottom <= copyRect.top),
+        artInside: insideViewport(artRect),
+        heroScrollHeight: hero.scrollHeight,
+        heroClientHeight: hero.clientHeight,
+        heroOverflowY: getComputedStyle(hero).overflowY,
+      };
+    });
+    assert.equal(report.availabilityText, 'Private groups and OpenRouter usage today; allowance sharing is planned.', `${label}: availability copy stays present`);
+    assert.equal(report.availabilityInside, true, `${label}: availability line sits inside the first viewport`);
+    assert.equal(report.availabilityAboveActions, true, `${label}: availability line stays above the CTAs`);
+    assert.deepEqual(
+      report.buttonRects.map((button) => button.text),
+      ['Sign in to start a group', 'See what we offer'],
+      `${label}: both hero CTAs stay present`,
+    );
+    assert.equal(report.buttonsInside, true, `${label}: both CTAs sit inside the first viewport with 44px targets`);
+    assert.equal(report.overlapsArt, false, `${label}: hero copy does not overlap the illustration`);
+    assert.equal(report.artInside, true, `${label}: hero illustration fits inside the first viewport`);
+    assert.notEqual(report.heroOverflowY, 'hidden', `${label}: hero does not clip its content`);
+    assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, `${label}: hero grows or fits without hidden overflow`);
+  }
+
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 test('landing hero and every section center vertically, keep text left aligned, and remain growable without overflow', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
@@ -499,8 +568,13 @@ test('request flow is an accessible planned diagram with decorative arrows and a
     labelledBy: element.getAttribute('aria-labelledby'),
   }));
   assert.equal(sectionTag.tag, 'SECTION');
-  assert.equal(sectionTag.labelledBy, 'how-title');
+  assert.equal(sectionTag.labelledBy, 'how-planned how-title');
 
+  assert.equal(
+    await page.getByRole('region', { name: /^Planned: How does this work\?/ }).count(),
+    1,
+    'planned flow section name carries the planned status with the heading',
+  );
   assert.equal(await section.locator('.stage-panel, .steps').count(), 0, 'bulky request panel screenshot is removed');
   assert.equal((await section.innerText()).includes('How a request would work'), false);
   assert.equal(await section.locator('input, textarea, select, [role="button"], .flow-step button, .flow-step a').count(), 0, 'planned flow offers no approval or request controls');
@@ -512,7 +586,7 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   assert.equal(await label.locator('[data-slot="badge"]').count(), 1);
   assert.equal(
     (await section.locator('.doc-lede').innerText()).trim(),
-    'Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.',
+    'Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.',
     'planned flow explains what visitors can set up now and what is still gated',
   );
   const removedFlowText = await section.innerText();
@@ -534,7 +608,7 @@ test('request flow is an accessible planned diagram with decorative arrows and a
     'Check sharing readiness',
     'Recipient decides',
     'Reserve once, atomically',
-    'Stop when the ground shifts',
+    'Stop when access changes',
   ]);
   const stepHeadings = await diagram.locator('li h3').count();
   assert.equal(stepHeadings, 4, 'each flow step has its own heading');
@@ -641,7 +715,8 @@ test('Read provider docs links sit directly beneath the intro sentence, stay und
       const style = getComputedStyle(element);
       const rect = element.getBoundingClientRect();
       return {
-        text: (element as HTMLElement).innerText.trim(),
+        text: (element.querySelector('span:not(.sr-only)') as HTMLElement | null)?.innerText.trim() ?? '',
+        accessibleText: (element as HTMLElement).textContent?.trim().replace(/\s+/g, ' ') ?? '',
         ariaLabel: element.getAttribute('aria-label'),
         href: element.getAttribute('href'),
         target: element.getAttribute('target'),
@@ -653,8 +728,16 @@ test('Read provider docs links sit directly beneath the intro sentence, stay und
     }),
   );
   assert.deepEqual(linkReport.map((link) => link.text), ['Read Anthropic docs', 'Read OpenAI docs', 'Read OpenRouter docs']);
-  for (const link of linkReport) {
-    assert.match(link.ariaLabel ?? '', /API documentation \(opens in a new tab\)$/);
+  for (const [index, link] of linkReport.entries()) {
+    const expectedName = `${link.text} (opens in a new tab)`;
+    assert.equal(link.ariaLabel, null, `${link.text} exposes its accessible name from visible text plus a visually hidden suffix`);
+    assert.equal(link.accessibleText, expectedName, `${link.text} accessible name keeps the exact visible text`);
+    assert.equal(
+      await page.getByRole('link', { name: expectedName, exact: true }).count(),
+      1,
+      `${link.text} has accessible name "${expectedName}"`,
+    );
+    assert.ok(await links.nth(index).isVisible(), `${link.text} is visible`);
     assert.match(link.href ?? '', /^https:\/\//);
     assert.equal(link.target, '_blank');
     assert.match(link.rel ?? '', /noreferrer/);
@@ -667,12 +750,15 @@ test('Read provider docs links sit directly beneath the intro sentence, stay und
   assert.equal(await availabilityLink.getAttribute('href'), '/docs');
   assert.equal((await availabilityLink.innerText()).trim(), 'Current availability and details in Docs');
   assert.match(await availabilityLink.evaluate((element) => getComputedStyle(element).textDecorationLine), /underline/);
-  assert.equal(await page.locator('#what-works-today .provider-doc-links [aria-label*="opens in a new tab"]').count(), 3);
+  assert.equal(await page.locator('#what-works-today .provider-doc-links [aria-label]').count(), 0);
   const contentDocLinkNames = await page.locator('#how-it-works a, #what-works-today a').evaluateAll((links) =>
     links.map((link) => (link.getAttribute('aria-label') ?? link.textContent ?? '').trim().replace(/\s+/g, ' ')),
   );
   assert.equal(contentDocLinkNames.length, 5, 'landing content exposes five docs links');
   assert.equal(new Set(contentDocLinkNames).size, contentDocLinkNames.length, 'docs links have unique accessible names');
+  assert.ok(contentDocLinkNames.includes('Read Anthropic docs (opens in a new tab)'));
+  assert.ok(contentDocLinkNames.includes('Read OpenAI docs (opens in a new tab)'));
+  assert.ok(contentDocLinkNames.includes('Read OpenRouter docs (opens in a new tab)'));
   assert.ok(contentDocLinkNames.includes('Sharing availability and details in Docs'));
   assert.ok(contentDocLinkNames.includes('Current availability and details in Docs'));
 
@@ -684,7 +770,7 @@ test('Read provider docs links sit directly beneath the intro sentence, stay und
       if (!element || !element.closest('#what-works-today .provider-doc-links')) return null;
       const style = getComputedStyle(element);
       return {
-        text: element.innerText.trim(),
+        text: (element.querySelector('span:not(.sr-only)') as HTMLElement | null)?.innerText.trim() ?? element.innerText.trim(),
         outlineStyle: style.outlineStyle,
         outlineWidth: parseFloat(style.outlineWidth),
         outlineColor: style.outlineColor,
@@ -838,7 +924,7 @@ test('former house rules stay truthful inside What we offer, the closing panel s
   assert.equal(bodyText.includes('How sharing could work'), false, 'removed how-sharing-could-work paragraph is absent');
   assert.equal(/one request, one provider, one week/i.test(bodyText), false, 'removed flow promise paragraph is absent');
   assert.ok(bodyText.includes('How does this work?'), 'planned flow heading and steps remain');
-  assert.ok(bodyText.includes('Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.'));
+  assert.ok(bodyText.includes('Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.'));
 
   const footer = page.locator('.site-footer');
   await footer.waitFor({ state: 'visible' });

@@ -370,6 +370,17 @@ test('carousel controls keep circular ghost styling, a high-contrast non-outline
       assert.ok(hovered.fillContrast < 3, `${label}: hover stays quieter than focus (${hovered.fillContrast.toFixed(2)}:1)`);
       await page.mouse.move(0, 0);
 
+      await nextButton.click();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(220);
+      const clicked = await readControlPresentation(page, 'Next feature');
+      assert.equal(clicked.active, true, `${label}: mouse click focuses the control`);
+      assert.equal(clicked.backgroundColor, unfocused.backgroundColor, `${label}: mouse click leaves the control ghost without a focus fill`);
+      assert.equal(clicked.color, unfocused.color, `${label}: mouse click keeps the default icon colour`);
+      assert.equal(clicked.outlineStyle, 'none', `${label}: mouse click adds no outline`);
+      assert.equal(clicked.boxShadow, 'none', `${label}: mouse click adds no ring`);
+      assert.equal(clicked.borderWidth, 0, `${label}: mouse click keeps no border`);
+
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await focusControlByKeyboard(page, 'Next feature');
       await page.waitForTimeout(220);
@@ -392,6 +403,16 @@ test('carousel controls keep circular ghost styling, a high-contrast non-outline
       await page.getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
       await page.locator('#what-works-today').scrollIntoViewIfNeeded();
       const forcedUnfocused = await readControlPresentation(page, 'Next feature');
+      await page.locator('.feature-carousel__control[aria-label="Next feature"]').click();
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(220);
+      const forcedClicked = await readControlPresentation(page, 'Next feature');
+      assert.equal(forcedClicked.active, true, `${label} forced-colors: mouse click focuses the control`);
+      assert.equal(forcedClicked.backgroundColor, forcedUnfocused.backgroundColor, `${label} forced-colors: mouse click keeps the base fill`);
+      assert.equal(forcedClicked.borderColor, forcedUnfocused.borderColor, `${label} forced-colors: mouse click keeps the base border`);
+      assert.equal(forcedClicked.color, forcedUnfocused.color, `${label} forced-colors: mouse click keeps the base icon colour`);
+      assert.equal(forcedClicked.outlineStyle, 'none', `${label} forced-colors: mouse click adds no outline`);
+      assert.equal(forcedClicked.boxShadow, 'none', `${label} forced-colors: mouse click adds no ring`);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await focusControlByKeyboard(page, 'Next feature');
       await page.waitForTimeout(220);

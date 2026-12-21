@@ -256,7 +256,7 @@ test('landing page leads with positive available features, labels planned sharin
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
     'How does this work?',
     'Planned',
-    'Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.',
+    'Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now, but you cannot share allowance yet.',
     'Sharing availability and details in Docs',
     'Current availability and details in Docs',
     'What we offer',

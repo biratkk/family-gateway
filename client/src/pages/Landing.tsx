@@ -91,7 +91,7 @@ const PLANNED_FLOW_STEPS: Array<{ icon: LucideIcon; title: string; body: string 
   },
   {
     icon: Unplug,
-    title: 'Stop when the ground shifts',
+    title: 'Stop when access changes',
     body: 'When calls are routed, leaving the group or disconnecting the provider stops new calls against the share.',
   },
 ];
@@ -288,7 +288,7 @@ export function LandingPage() {
         <div className="container">
           <div className="landing-hero">
             <div className="landing-hero__copy">
-              <p className="hero-eyebrow">Private AI allowance workspace</p>
+              <p className="hero-eyebrow">Private AI usage for groups</p>
               <h1 className="hero-title">Manage AI access for your family</h1>
               <p className="hero-lede">
                 Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter
@@ -321,7 +321,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="doc-section landing-section" id="how-it-works" aria-labelledby="how-title">
+      <section className="doc-section landing-section" id="how-it-works" aria-labelledby="how-planned how-title">
         <div className="container">
           <header className="landing-section__head landing-section__head--wide">
             <p className="flow-eyebrow">
@@ -329,11 +329,15 @@ export function LandingPage() {
                 Planned
               </Badge>
             </p>
+            <span id="how-planned" className="sr-only">
+              Planned:
+            </span>
             <h2 className="doc-title landing-flow-title" id="how-title">
               How does this work?
             </h2>
             <p className="doc-lede">
-              Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.
+              Sharing unused AI allowance (the AI usage available on a plan) is planned. You can set up your group now,
+              but you cannot share allowance yet.
             </p>
           </header>
           <div className="stage stage--flow">
@@ -380,13 +384,9 @@ export function LandingPage() {
             <ul className="provider-doc-links" aria-label="Provider documentation">
               {PROVIDER_DOCS.map((provider) => (
                 <li key={provider.name}>
-                  <a
-                    href={provider.docsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`${provider.name} API documentation (opens in a new tab)`}
-                  >
-                    Read {provider.name} docs
+                  <a href={provider.docsUrl} target="_blank" rel="noreferrer">
+                    <span>Read {provider.name} docs</span>
+                    <span className="sr-only"> (opens in a new tab)</span>
                   </a>
                 </li>
               ))}
