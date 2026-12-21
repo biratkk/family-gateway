@@ -8,10 +8,8 @@ let browser: Browser;
 let server: RunningServer;
 let oidc: MockOidcProvider;
 
-const AVAILABILITY_TEXT = 'Private groups and OpenRouter usage today; sharing unused AI usage is planned.';
-const INVITE_CUE = 'Joining a family needs an invitation link from a group owner.';
+const PROVIDER_LABEL = 'Supported providers:';
 const CREATE_PATH = '/app?focus=create-family';
-const JOIN_PATH = '/app?focus=join-family';
 
 before(async () => {
   oidc = await startMockOidcProvider();
@@ -104,29 +102,30 @@ async function readHeroLayout(page: Page) {
     const nav = query('.site-nav');
     const hero = query('.hero');
     const content = query('.landing-hero');
-    const copy = query('.landing-hero__copy');
-    const art = query('.hero-illustration');
-    const availability = query('.hero-availability');
-    const cue = query('.hero-invite-cue');
+    const availability = document.querySelector('.hero-availability');
+    const cue = document.querySelector('.hero-invite-cue');
+    const illustration = document.querySelector('.hero-illustration');
     const actions = query('.hero-actions');
     const eyebrow = query('.hero-eyebrow');
     const title = query('.hero-title');
     const lede = query('.hero-lede');
+    const providerRow = query('.hero-providers-row');
+    const providerLabel = query('.hero-providers-label');
+    const providerList = query('.hero-providers');
     const buttons = Array.from(actions.querySelectorAll<HTMLElement>('[data-slot="button"]'));
     const navRect = toRect(nav);
     const heroRect = toRect(hero);
     const contentRect = toRect(content);
-    const copyRect = toRect(copy);
-    const artRect = toRect(art);
-    const availabilityRect = toRect(availability);
-    const cueRect = toRect(cue);
-    const actionsRect = toRect(actions);
+    const providerRowRect = toRect(providerRow);
+    const providerLabelRect = toRect(providerLabel);
+    const providerListRect = toRect(providerList);
     const buttonRects = buttons.map((button) => {
       const style = getComputedStyle(button);
       return {
         text: button.innerText.trim(),
         href: button.getAttribute('href') ?? '',
         fontSize: parseFloat(style.fontSize),
+        radius: parseFloat(style.borderTopLeftRadius),
         ...toRect(button),
       };
     });
@@ -135,7 +134,7 @@ async function readHeroLayout(page: Page) {
       rect.right <= window.innerWidth + 1 &&
       rect.top >= -1 &&
       rect.bottom <= window.innerHeight + 1;
-    const noTextOverflow = [eyebrow, title, lede, availability, cue, actions].every(
+    const noTextOverflow = [eyebrow, title, lede, actions, providerRow].every(
       (element) => element.scrollWidth <= element.clientWidth + 1,
     );
     const buttonsOverlap = buttonRects.some((button, index) =>
@@ -149,29 +148,30 @@ async function readHeroLayout(page: Page) {
       heroRect,
       footerRect: toRect(footer),
       heroMinHeight: parseFloat(getComputedStyle(hero).minHeight),
-      availabilityText: availability.innerText.trim(),
-      availabilityRect,
-      availabilityInside: insideViewport(availabilityRect),
-      availabilityAboveActions: availabilityRect.bottom <= actionsRect.top,
-      cueText: cue.innerText.trim(),
-      cueRect,
-      cueInside: insideViewport(cueRect),
-      cueBelowActions: cueRect.top >= actionsRect.bottom,
+      heroText: hero.innerText,
+      hasRemovedHeroExtras: Boolean(availability || cue || illustration),
       buttonRects,
+      buttonCount: buttons.length,
       primaryInside: buttonRects[0] ? insideViewport(buttonRects[0]) : false,
-      secondaryInside: buttonRects[1] ? insideViewport(buttonRects[1]) : false,
-      buttonsInsideCopy: buttonRects.every((button) => button.left >= copyRect.left - 1 && button.right <= copyRect.right + 1),
+      buttonsInsideContent: buttonRects.every((button) => button.left >= contentRect.left - 1 && button.right <= contentRect.right + 1),
       buttonsOverlap,
+      providerLabelText: providerLabel.innerText.trim(),
+      providerRowRect,
+      providerRowInsideFirstViewport: insideViewport(providerRowRect),
+      providerRowInsideContent:
+        providerRowRect.left >= contentRect.left - 1 &&
+        providerRowRect.right <= contentRect.right + 1 &&
+        providerRowRect.top >= contentRect.top - 1 &&
+        providerRowRect.bottom <= contentRect.bottom + 1,
+      providerLabelBeforeLogos:
+        providerLabelRect.right <= providerListRect.left + 1 &&
+        Math.abs(providerLabelRect.top + providerLabelRect.height / 2 - (providerListRect.top + providerListRect.height / 2)) <= 2,
       fonts: {
         eyebrow: parseFloat(getComputedStyle(eyebrow).fontSize),
         title: parseFloat(getComputedStyle(title).fontSize),
         lede: parseFloat(getComputedStyle(lede).fontSize),
-        availability: parseFloat(getComputedStyle(availability).fontSize),
-        cue: parseFloat(getComputedStyle(cue).fontSize),
+        label: parseFloat(getComputedStyle(providerLabel).fontSize),
       },
-      overlapsArt: intersects(copyRect, artRect),
-      artRect,
-      artHorizontalInside: artRect.left >= -1 && artRect.right <= window.innerWidth + 1,
       heroContentInside:
         contentRect.left >= heroRect.left - 1 &&
         contentRect.right <= heroRect.right + 1 &&
@@ -201,7 +201,7 @@ async function scrollFooterIntoView(page: Page) {
   await page.waitForTimeout(40);
 }
 
-test('navbar and hero fill one desktop viewport while the footer starts below the fold', async () => {
+test('navbar and left-aligned hero fill one desktop viewport while the footer starts below the fold', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'desktop-geometry');
@@ -234,21 +234,22 @@ test('navbar and hero fill one desktop viewport while the footer starts below th
     assert.notEqual(report.heroOverflowY, 'hidden', `${label}: hero never clips content`);
     assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, `${label}: hero content does not overflow its box`);
     assert.equal(report.heroContentInside, true, `${label}: hero content stays inside the hero section`);
-    assert.equal(report.overlapsArt, false, `${label}: hero copy never overlaps the illustration`);
-    assert.equal(report.availabilityText, AVAILABILITY_TEXT, `${label}: planned-sharing notice stays present`);
-    assert.equal(report.cueText, INVITE_CUE, `${label}: invitation cue stays present`);
-    assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family', 'Join a family'], `${label}: exact CTA labels`);
+    assert.equal(report.hasRemovedHeroExtras, false, `${label}: hero has no availability line, invitation cue, or illustration`);
+    assert.equal(/\bsharing\b|\bplanned\b/i.test(report.heroText), false, `${label}: hero makes no sharing claim`);
+    assert.equal(report.buttonCount, 1, `${label}: hero renders one CTA`);
+    assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family'], `${label}: exact CTA label`);
+    assert.equal(report.buttonRects[0]?.radius, 12, `${label}: CTA keeps 12px radius`);
     assert.equal(report.buttonsOverlap, false, `${label}: CTAs never overlap`);
-    assert.equal(report.availabilityInside, true, `${label}: planned notice is visible in the first viewport`);
-    assert.equal(report.cueInside, true, `${label}: invitation cue is visible in the first viewport`);
-    assert.equal(report.primaryInside && report.secondaryInside, true, `${label}: both CTAs are visible in the first viewport`);
-    assert.equal(report.availabilityAboveActions && report.cueBelowActions, true, `${label}: notice and cue keep their column order`);
-    assert.equal(report.buttonsInsideCopy, true, `${label}: CTA buttons fit the copy column`);
+    assert.equal(report.primaryInside, true, `${label}: CTA is visible in the first viewport`);
+    assert.equal(report.buttonsInsideContent, true, `${label}: CTA fits the hero content column`);
+    assert.equal(report.providerLabelText, PROVIDER_LABEL, `${label}: provider label stays exact`);
+    assert.equal(report.providerLabelBeforeLogos, true, `${label}: provider label sits immediately before the logos`);
+    assert.equal(report.providerRowInsideContent, true, `${label}: provider row stays inside the hero content`);
+    assert.equal(report.providerRowInsideFirstViewport, true, `${label}: provider row is visible in the first viewport`);
     assert.equal(report.noTextOverflow, true, `${label}: hero text does not overflow horizontally`);
-    assert.equal(report.artHorizontalInside, true, `${label}: hero illustration fits horizontally`);
     assert.ok(report.fonts.title >= 28, `${label}: hero title stays readable (${report.fonts.title}px)`);
     assert.ok(report.fonts.lede >= 14, `${label}: hero body stays readable (${report.fonts.lede}px)`);
-    assert.ok(report.fonts.availability >= 13 && report.fonts.cue >= 13, `${label}: meta copy stays readable`);
+    assert.ok(report.fonts.label >= 13 && report.fonts.eyebrow >= 13, `${label}: meta copy stays readable`);
     for (const button of report.buttonRects) {
       assert.ok(button.height >= 44 && button.width >= 44, `${label}: ${button.text} keeps a 44px target`);
       assert.ok(button.fontSize >= 14, `${label}: ${button.text} keeps readable text`);
@@ -262,7 +263,7 @@ test('navbar and hero fill one desktop viewport while the footer starts below th
   await context.close();
 });
 
-test('short landscape hero keeps the planned notice, exact CTAs, and invitation cue visible with readable text and scrollable art', async () => {
+test('short landscape hero keeps the Create CTA and provider label visible with readable text and no overlap', async () => {
   const context = await browser.newContext({ viewport: { width: 568, height: 320 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'short-landscape');
@@ -288,24 +289,23 @@ test('short landscape hero keeps the planned notice, exact CTAs, and invitation 
     await page.waitForTimeout(60);
     const report = await readHeroLayout(page);
 
-    assert.equal(report.availabilityText, AVAILABILITY_TEXT, `${label}: planned notice stays present`);
-    assert.equal(report.cueText, INVITE_CUE, `${label}: invitation cue stays present`);
-    assert.equal(report.availabilityInside, true, `${label}: planned notice sits inside the first viewport`);
-    assert.equal(report.cueInside, true, `${label}: invitation cue sits inside the first viewport`);
-    assert.equal(report.availabilityAboveActions && report.cueBelowActions, true, `${label}: notice and cue keep their order`);
-    assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family', 'Join a family'], `${label}: exact CTA labels`);
-    assert.equal(report.primaryInside && report.secondaryInside, true, `${label}: both CTAs sit inside the first viewport`);
-    assert.equal(report.buttonsInsideCopy, true, `${label}: buttons stay inside the copy bounds`);
-    assert.equal(report.buttonsOverlap, false, `${label}: buttons never overlap`);
+    assert.equal(report.hasRemovedHeroExtras, false, `${label}: hero has no availability line, invitation cue, or illustration`);
+    assert.equal(report.buttonCount, 1, `${label}: hero renders one CTA`);
+    assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family'], `${label}: exact CTA label`);
+    assert.equal(report.buttonRects[0]?.radius, 12, `${label}: CTA keeps 12px radius`);
+    assert.equal(report.primaryInside, true, `${label}: CTA sits inside the first viewport`);
+    assert.equal(report.buttonsInsideContent, true, `${label}: CTA stays inside the hero content bounds`);
+    assert.equal(report.providerLabelText, PROVIDER_LABEL, `${label}: provider label stays exact`);
+    assert.equal(report.providerLabelBeforeLogos, true, `${label}: provider label sits immediately before the logos`);
+    assert.equal(report.providerRowInsideFirstViewport, true, `${label}: provider row stays inside the first viewport`);
+    assert.equal(report.providerRowInsideContent, true, `${label}: provider row stays inside the hero content bounds`);
     for (const button of report.buttonRects) {
       assert.ok(button.width >= 44 && button.height >= 44, `${label}: ${button.text} keeps a 44px target`);
       assert.ok(button.fontSize >= 14, `${label}: ${button.text} keeps readable text`);
     }
     assert.ok(report.fonts.title >= 28, `${label}: hero title stays readable (${report.fonts.title}px)`);
     assert.ok(report.fonts.lede >= 14, `${label}: hero body stays readable (${report.fonts.lede}px)`);
-    assert.ok(report.fonts.availability >= 13 && report.fonts.cue >= 13 && report.fonts.eyebrow >= 13, `${label}: meta copy stays readable`);
-    assert.equal(report.overlapsArt, false, `${label}: hero copy does not overlap the illustration`);
-    assert.equal(report.artHorizontalInside, true, `${label}: hero illustration fits horizontally`);
+    assert.ok(report.fonts.label >= 13 && report.fonts.eyebrow >= 13, `${label}: meta copy stays readable`);
     assert.equal(report.heroContentInside, true, `${label}: hero content stays inside hero bounds`);
     assert.equal(report.noTextOverflow, true, `${label}: hero copy does not clip horizontally`);
     assert.notEqual(report.heroOverflowY, 'hidden', `${label}: hero does not hide overflow`);
@@ -313,32 +313,19 @@ test('short landscape hero keeps the planned notice, exact CTAs, and invitation 
     assert.ok(report.heroHeight >= viewport.height - report.navRect.height - 1, `${label}: hero keeps at least the remaining viewport height`);
     assert.equal(report.pageScrollable, true, `${label}: page keeps natural vertical scroll`);
 
-    const illustration = page.locator('.hero-illustration');
-    await illustration.scrollIntoViewIfNeeded();
-    const illustrationBox = await illustration.boundingBox();
-    assert.ok(
-      illustrationBox &&
-        illustrationBox.y >= -1 &&
-        illustrationBox.y + illustrationBox.height <= viewport.height + 1 &&
-        illustrationBox.x >= -1 &&
-        illustrationBox.x + illustrationBox.width <= viewport.width + 1,
-      `${label}: illustration stays reachable by natural scroll`,
-    );
     await scrollFooterIntoView(page);
     const footerBox = await page.locator('.site-footer').boundingBox();
     assert.ok(footerBox && footerBox.y >= -1 && footerBox.y < viewport.height, `${label}: footer is reachable by natural scroll`);
   }
 
-  for (const width of [568, 639, 640, 667, 699, 700, 760, 761, 767, 768, 811, 812, 899, 900, 926, 1024, 1279, 1280]) {
+  for (const width of [480, 568, 639, 640, 667, 699, 700, 760, 761, 767, 768, 811, 812, 899, 900, 926, 1024, 1279, 1280]) {
     const label = `${width}x360 breakpoint sweep`;
     await assertNoOverflow(page, width, 360, label);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(40);
     const report = await readHeroLayout(page);
-    assert.equal(report.availabilityInside, true, `${label}: planned notice stays in the first viewport`);
-    assert.equal(report.cueInside, true, `${label}: invitation cue stays in the first viewport`);
-    assert.equal(report.primaryInside && report.secondaryInside, true, `${label}: CTAs stay in the first viewport`);
-    assert.equal(report.overlapsArt, false, `${label}: copy never overlaps the illustration across breakpoint changes`);
+    assert.equal(report.primaryInside, true, `${label}: Create CTA stays in the first viewport`);
+    assert.equal(report.providerLabelBeforeLogos, true, `${label}: provider label stays immediately before logos`);
     assert.equal(report.heroContentInside, true, `${label}: content stays inside the hero across breakpoint changes`);
     assert.equal(report.buttonsOverlap, false, `${label}: CTAs never overlap across breakpoint changes`);
     assert.equal(report.noTextOverflow, true, `${label}: text does not clip across breakpoint changes`);
@@ -358,21 +345,20 @@ test('ultra-short landscape at 280px keeps readable type and 44px controls with 
   await assertNoOverflow(page, 568, 280, 'ultra-short 568x280');
   const report = await readHeroLayout(page);
 
-  assert.equal(report.availabilityText, AVAILABILITY_TEXT);
-  assert.equal(report.cueText, INVITE_CUE);
-  assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family', 'Join a family']);
-  assert.equal(report.availabilityInside, true, 'planned notice stays visible in the ultra-short viewport');
-  assert.equal(report.primaryInside, true, 'primary CTA stays visible in the ultra-short viewport');
+  assert.equal(report.hasRemovedHeroExtras, false);
+  assert.equal(report.buttonCount, 1);
+  assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family']);
+  assert.equal(report.buttonRects[0]?.radius, 12);
+  assert.equal(report.primaryInside, true, 'Create CTA stays visible in the ultra-short viewport');
+  assert.equal(report.providerLabelText, PROVIDER_LABEL);
   assert.ok(report.fonts.title >= 28, `ultra-short title keeps readable size (${report.fonts.title}px)`);
   assert.ok(report.fonts.lede >= 14, `ultra-short body keeps readable size (${report.fonts.lede}px)`);
-  assert.ok(report.fonts.availability >= 13 && report.fonts.cue >= 13 && report.fonts.eyebrow >= 13, 'ultra-short meta copy keeps readable size');
+  assert.ok(report.fonts.label >= 13 && report.fonts.eyebrow >= 13, 'ultra-short meta copy keeps readable size');
   for (const button of report.buttonRects) {
     assert.ok(button.width >= 44 && button.height >= 44, `${button.text} keeps a 44px target at ultra-short height`);
     assert.ok(button.fontSize >= 14, `${button.text} keeps readable text at ultra-short height`);
   }
-  assert.equal(report.overlapsArt, false, 'ultra-short copy never overlaps the illustration');
-  assert.equal(report.buttonsInsideCopy, true, 'ultra-short buttons stay inside the copy bounds');
-  assert.equal(report.buttonsOverlap, false, 'ultra-short buttons never overlap');
+  assert.equal(report.buttonsInsideContent, true, 'ultra-short CTA stays inside the hero content');
   assert.equal(report.heroContentInside, true, 'ultra-short hero content stays inside the hero');
   assert.equal(report.noTextOverflow, true, 'ultra-short hero text does not clip horizontally');
   assert.notEqual(report.heroOverflowY, 'hidden', 'ultra-short hero uses natural page scroll instead of hiding overflow');
@@ -380,9 +366,8 @@ test('ultra-short landscape at 280px keeps readable type and 44px controls with 
   assert.equal(report.pageScrollable, true, 'ultra-short window keeps accessible natural vertical scroll');
 
   for (const [label, locator] of [
-    ['invitation cue', page.locator('.hero-invite-cue')],
-    ['illustration', page.locator('.hero-illustration')],
-    ['secondary CTA', page.getByRole('link', { name: 'Join a family', exact: true })],
+    ['provider row', page.locator('.hero-providers-row')],
+    ['primary CTA', page.getByRole('link', { name: 'Create a family', exact: true })],
   ] as const) {
     await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
@@ -399,7 +384,7 @@ test('ultra-short landscape at 280px keeps readable type and 44px controls with 
   await context.close();
 });
 
-test('320x568 mobile keeps readable hero copy, primary CTA, and planned notice visible while the rest scrolls naturally', async () => {
+test('320x568 mobile keeps readable hero copy, Create CTA, and provider row visible with no overflow', async () => {
   const context = await browser.newContext({ viewport: { width: 320, height: 568 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'mobile-320');
@@ -408,42 +393,32 @@ test('320x568 mobile keeps readable hero copy, primary CTA, and planned notice v
   await assertNoOverflow(page, 320, 568, 'mobile 320x568');
   const report = await readHeroLayout(page);
 
-  assert.equal(report.availabilityText, AVAILABILITY_TEXT);
-  assert.equal(report.cueText, INVITE_CUE);
-  assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family', 'Join a family']);
-  assert.equal(report.availabilityInside, true, 'planned notice is visible in the first 320x568 viewport');
+  assert.equal(report.hasRemovedHeroExtras, false);
+  assert.equal(report.buttonCount, 1);
+  assert.deepEqual(report.buttonRects.map((button) => button.text), ['Create a family']);
+  assert.equal(report.buttonRects[0]?.radius, 12);
   assert.equal(report.primaryInside, true, 'primary Create a family CTA is visible in the first 320x568 viewport');
+  assert.equal(report.providerLabelText, PROVIDER_LABEL);
+  assert.equal(report.providerLabelBeforeLogos, true, 'provider label sits immediately before logos on mobile');
+  assert.equal(report.providerRowInsideFirstViewport, true, 'provider row is visible in the first 320x568 viewport');
   assert.ok(report.fonts.title >= 36, `mobile title stays large and readable (${report.fonts.title}px)`);
   assert.ok(report.fonts.lede >= 16, `mobile lede stays readable (${report.fonts.lede}px)`);
-  assert.ok(report.fonts.availability >= 13 && report.fonts.cue >= 13, 'mobile meta copy stays readable');
-  assert.ok(report.fonts.eyebrow >= 13, 'mobile eyebrow stays readable');
+  assert.ok(report.fonts.label >= 13 && report.fonts.eyebrow >= 13, 'mobile meta copy stays readable');
   for (const button of report.buttonRects) {
     assert.ok(button.width >= 44 && button.height >= 44, `${button.text} keeps a 44px touch target`);
     assert.ok(button.fontSize >= 14, `${button.text} keeps readable text`);
   }
-  assert.equal(report.overlapsArt, false, 'mobile copy does not overlap the illustration');
   assert.equal(report.heroContentInside, true, 'mobile hero content stays inside the hero bounds');
   assert.equal(report.noTextOverflow, true, 'mobile hero text does not clip horizontally');
   assert.notEqual(report.heroOverflowY, 'hidden', 'mobile hero can grow naturally');
   assert.ok(report.heroScrollHeight <= report.heroClientHeight + 1, 'mobile hero does not clip content');
-  assert.equal(report.pageScrollable, true, 'shorter phone keeps natural vertical scroll');
+  assert.equal(report.pageScrollable, true, 'mobile page keeps natural vertical scroll');
 
-  for (const selector of ['.hero-invite-cue', '.hero-providers', '.hero-illustration']) {
-    const locator = page.locator(selector);
-    await locator.scrollIntoViewIfNeeded();
-    const box = await locator.boundingBox();
-    assert.ok(box && box.y >= -1 && box.y + box.height <= 568 + 1, `${selector} is reachable by natural scroll`);
-    assert.ok(box && box.x >= -1 && box.x + box.width <= 320 + 1, `${selector} fits horizontally`);
-  }
-  const join = page.getByRole('link', { name: 'Join a family', exact: true });
-  await join.scrollIntoViewIfNeeded();
-  const joinBox = await join.boundingBox();
-  assert.ok(joinBox && joinBox.y >= -1 && joinBox.y + joinBox.height <= 568 + 1, 'secondary CTA is reachable by natural scroll');
   await scrollFooterIntoView(page);
   const footerBox = await page.locator('.site-footer').boundingBox();
   assert.ok(footerBox && footerBox.y >= -1 && footerBox.y < 568, 'footer is reachable by natural scroll');
-
   await page.evaluate(() => window.scrollTo(0, 0));
+
   await page.keyboard.press('Tab');
   const firstFocus = await page.evaluate(() => ({
     className: document.activeElement?.className ?? '',
@@ -480,10 +455,10 @@ test('signed-out Create a family preserves safe returnTo through Google sign-in 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
+  assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, 'removed Join CTA stays absent');
   const create = page.getByRole('link', { name: 'Create a family', exact: true });
   assert.equal(await create.getAttribute('href'), `/signin?returnTo=${encodeURIComponent(CREATE_PATH)}`);
-  const join = page.getByRole('link', { name: 'Join a family', exact: true });
-  assert.equal(await join.getAttribute('href'), `/signin?returnTo=${encodeURIComponent(JOIN_PATH)}`);
+  assert.equal(await page.locator('.hero-actions a, .hero-actions button').count(), 1, 'Create is the single hero CTA');
 
   await create.click();
   await page.waitForURL((url) => `${url.pathname}${url.search}` === `/signin?returnTo=${encodeURIComponent(CREATE_PATH)}`);
@@ -513,68 +488,23 @@ test('signed-out Create a family preserves safe returnTo through Google sign-in 
   await context.close();
 });
 
-test('signed-out Join a family returns to the existing Groups section with the invitation-only cue and no fake join form', async () => {
+test('signed-in Create a family goes straight to the existing dashboard creation form', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
-  const errors = collectPageErrors(page, 'join-signed-out');
-  await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-  await page.getByRole('link', { name: 'Join a family', exact: true }).click();
-  await page.waitForURL((url) => `${url.pathname}${url.search}` === `/signin?returnTo=${encodeURIComponent(JOIN_PATH)}`);
-  await page.getByRole('heading', { name: 'Sign in to Family Gateway', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(
-    await page.getByRole('link', { name: 'Continue with Google', exact: true }).getAttribute('href'),
-    `/auth/google?returnTo=${encodeURIComponent(JOIN_PATH)}`,
-  );
-  await devSignIn(page, { email: 'landing.join.member@example.test', name: 'Joining Member' }, JOIN_PATH);
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.activeElement?.id === 'groups-title');
-  const result = await page.evaluate(() => {
-    const heading = document.activeElement as HTMLElement;
-    const rect = heading.getBoundingClientRect();
-    return {
-      id: heading.id,
-      text: heading.innerText.trim(),
-      visible: rect.width > 0 && rect.height > 0 && rect.top >= -1 && rect.bottom <= window.innerHeight + 1,
-      bodyText: document.body.innerText,
-      inputs: Array.from(document.querySelectorAll('input')).map((input) => input.id),
-      joinForms: Array.from(document.querySelectorAll('form')).filter((form) => /invitation|invite/i.test(form.textContent ?? '')).length,
-    };
-  });
-  assert.equal(result.id, 'groups-title');
-  assert.equal(result.text, 'Groups');
-  assert.equal(result.visible, true, 'Join a family focuses the visible existing Groups section');
-  assert.ok(result.bodyText.includes('open an invitation link someone sent you'), 'dashboard tells the visitor an invitation link is required');
-  assert.deepEqual(result.inputs, ['group-name'], 'no new invitation-link paste form was added');
-  assert.equal(result.joinForms, 0, 'no fake join form exists');
-
-  assert.deepEqual(errors, []);
-  await context.close();
-});
-
-test('signed-in family CTAs go straight to the existing dashboard destinations', async () => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  const page = await context.newPage();
-  const errors = collectPageErrors(page, 'signed-in-ctas');
+  const errors = collectPageErrors(page, 'signed-in-create');
   await page.goto(`${server.baseUrl}/signin`);
   await devSignIn(page, { email: 'landing.signed.in@example.test', name: 'Signed In' });
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
+  assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0);
   const create = page.getByRole('link', { name: 'Create a family', exact: true });
-  const join = page.getByRole('link', { name: 'Join a family', exact: true });
   assert.equal(await create.getAttribute('href'), CREATE_PATH);
-  assert.equal(await join.getAttribute('href'), JOIN_PATH);
+  assert.equal(await page.locator('.hero-actions a, .hero-actions button').count(), 1);
 
-  await join.click();
-  await page.waitForURL((url) => `${url.pathname}${url.search}` === JOIN_PATH);
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.activeElement?.id === 'groups-title');
-  assert.equal(await page.evaluate(() => document.activeElement?.id), 'groups-title');
-
-  await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('link', { name: 'Create a family', exact: true }).click();
+  await create.click();
   await page.waitForURL((url) => `${url.pathname}${url.search}` === CREATE_PATH);
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement?.id === 'group-name');
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'group-name');
   const inputVisible = await page.locator('#group-name').evaluate((element) => {
@@ -662,7 +592,7 @@ test('existing invitation links still join a family through the sign-in returnTo
   await ownerContext.close();
 });
 
-test('hero switches provider logos and keeps readable contrast in light and dark themes with the footer below the fold', async () => {
+test('hero stays readable with provider logos and no illustration in light and dark themes', async () => {
   for (const theme of ['light', 'dark'] as const) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
     const page = await context.newPage();
@@ -678,8 +608,8 @@ test('hero switches provider logos and keeps readable contrast in light and dark
     await assertNoOverflow(page, 1280, 900, label);
     const report = await readHeroLayout(page);
     assert.ok(Math.abs(report.footerRect.top - 900) <= 1, `${label}: footer begins below the first viewport`);
-    assert.equal(report.overlapsArt, false, `${label}: hero copy does not overlap the illustration`);
     assert.equal(report.heroScrollHeight <= report.heroClientHeight + 1, true, `${label}: hero does not clip`);
+    assert.equal(report.hasRemovedHeroExtras, false, `${label}: hero illustration, availability line, and invitation cue stay removed`);
 
     const colors = await page.evaluate(() => {
       const logos = Array.from(document.querySelectorAll('.hero-providers img')).map((image) => image.getAttribute('src'));
@@ -712,14 +642,14 @@ test('hero switches provider logos and keeps readable contrast in light and dark
           return { text: button.innerText.trim(), contrast: ratio(style.color, style.backgroundColor), radius: style.borderTopLeftRadius };
         },
       );
-      const artPlate = document.querySelector('.hero-illustration') as HTMLElement;
-      const artStyle = getComputedStyle(artPlate);
+      const providerLabel = document.querySelector('.hero-providers-label') as HTMLElement;
+      const labelStyle = getComputedStyle(providerLabel);
+      const canvasStyle = getComputedStyle(document.body);
       const footer = document.querySelector('.site-footer') as HTMLElement;
       return {
         logos,
         buttons,
-        artBackgroundLuminance: luminance(rgba(artStyle.backgroundColor)),
-        artBorderContrast: ratio(artStyle.borderTopColor, artStyle.backgroundColor),
+        labelContrast: ratio(labelStyle.color, canvasStyle.backgroundColor),
         footerText: footer.innerText,
       };
     });
@@ -729,13 +659,14 @@ test('hero switches provider logos and keeps readable contrast in light and dark
         ? ['/brand/providers/anthropic-symbol-slate.svg', '/brand/providers/openai-blossom-black.svg']
         : ['/brand/providers/anthropic-symbol-ivory.svg', '/brand/providers/openai-blossom-white.svg'],
     );
+    assert.equal(colors.buttons.length, 1, `${label}: one hero CTA`);
     for (const button of colors.buttons) {
       assert.ok(button.contrast >= 4.5, `${label}: ${button.text} contrast is ${button.contrast.toFixed(2)}:1`);
       assert.equal(button.radius, '12px');
     }
-    assert.ok(colors.artBackgroundLuminance > 0.85, `${label}: hero illustration plate stays light`);
-    assert.ok(colors.artBorderContrast > 1.05, `${label}: hero illustration plate keeps a visible hairline`);
-    assert.ok(colors.footerText.includes('Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
+    assert.ok(colors.labelContrast >= 4.5, `${label}: provider label contrast is ${colors.labelContrast.toFixed(2)}:1`);
+    assert.ok(colors.footerText.includes('Sharing unused AI usage is planned'));
+    assert.ok(colors.footerText.includes('stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists'));
     assert.deepEqual(errors, []);
     await context.close();
   }

@@ -243,7 +243,7 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
   }));
   assert.equal(anchors.removedSections, 0, 'removed landing sections are absent from marketing');
   assert.equal(anchors.hashLinks, 0, 'navbar and landing contain no broken removed-section hash links');
-  assert.deepEqual(anchors.heroCtas.map((cta) => cta.text), ['Create a family', 'Join a family']);
+  assert.deepEqual(anchors.heroCtas.map((cta) => cta.text), ['Create a family']);
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });

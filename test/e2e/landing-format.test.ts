@@ -76,7 +76,7 @@ async function assertNoOverflow(page: Page, width: number, height: number, label
   assert.deepEqual(result.offenders, [], `${label}: elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('landing is only a navbar, split hero, and footer with exact family CTAs and truthful planned-sharing copy', async () => {
+test('landing is only a navbar, left-aligned hero, and footer with one family CTA, provider label, and no hero illustration', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);
@@ -94,11 +94,15 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
     '.flow-step',
     '.flow-diagram',
     '.provider-doc-links',
-    '[data-illustration="feature-undraw"]',
-    '[data-illustration="planned-flow"]',
+    '.hero-availability',
+    '.hero-invite-cue',
+    '.hero-illustration',
+    '.landing-page figure',
+    '[data-illustration]',
     'img[src*="invite-only_373f"]',
     'img[src*="plug-in_hy0z"]',
     'img[src*="analytics_6mru"]',
+    'img[src*="family-gateway-hero.svg"]',
   ]) {
     assert.equal(await page.locator(removed).count(), 0, `removed landing content is absent: ${removed}`);
   }
@@ -108,13 +112,16 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
     const lede = document.querySelector('.hero-lede') as HTMLElement;
     const eyebrow = document.querySelector('.hero-eyebrow') as HTMLElement;
     const actions = document.querySelector('.hero-actions') as HTMLElement;
-    const primary = actions.querySelector('[data-slot="button"]') as HTMLElement;
-    const secondary = actions.querySelector('a[data-variant="secondary"]') as HTMLElement;
-    const availability = document.querySelector('.hero-availability') as HTMLElement;
-    const cue = document.querySelector('.hero-invite-cue') as HTMLElement;
+    const buttons = Array.from(actions.querySelectorAll<HTMLElement>('[data-slot="button"]'));
+    const primary = buttons[0] as HTMLElement;
+    const providerRow = document.querySelector('.hero-providers-row') as HTMLElement;
+    const providerLabel = document.querySelector('.hero-providers-label') as HTMLElement;
+    const providerList = document.querySelector('.hero-providers') as HTMLElement;
     const titleStyle = getComputedStyle(title);
     const primaryStyle = getComputedStyle(primary);
-    const secondaryStyle = getComputedStyle(secondary);
+    const labelRect = providerLabel.getBoundingClientRect();
+    const listRect = providerList.getBoundingClientRect();
+    const rowRect = providerRow.getBoundingClientRect();
     return {
       titleAlign: titleStyle.textAlign,
       titleWeight: Number(titleStyle.fontWeight),
@@ -125,10 +132,8 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
       ledeText: lede.innerText.trim(),
       eyebrowBackground: getComputedStyle(eyebrow).backgroundColor,
       eyebrowText: eyebrow.innerText.trim(),
-      availabilityText: availability.innerText.trim(),
-      cueText: cue.innerText.trim(),
-      cuePlacement: cue.getBoundingClientRect().top >= actions.getBoundingClientRect().bottom,
-      availabilityPlacement: availability.getBoundingClientRect().bottom <= actions.getBoundingClientRect().top,
+      buttonCount: buttons.length,
+      buttonTexts: buttons.map((button) => button.innerText.trim()),
       primaryText: primary.innerText.trim(),
       primaryBackground: primaryStyle.backgroundColor,
       primaryColor: primaryStyle.color,
@@ -136,14 +141,15 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
       primaryHeight: primary.getBoundingClientRect().height,
       primaryShadow: primaryStyle.boxShadow,
       primaryHref: primary.getAttribute('href'),
-      secondaryText: secondary.innerText.trim(),
-      secondaryBackground: secondaryStyle.backgroundColor,
-      secondaryColor: secondaryStyle.color,
-      secondaryRadius: parseFloat(secondaryStyle.borderTopLeftRadius),
-      secondaryHeight: secondary.getBoundingClientRect().height,
-      secondaryHref: secondary.getAttribute('href'),
-      secondaryDescribedBy: secondary.getAttribute('aria-describedby'),
-      secondaryHasIcon: Boolean(secondary.querySelector('svg')),
+      primaryHasIcon: Boolean(primary.querySelector('svg')),
+      providerLabelText: providerLabel.innerText.trim(),
+      providerLabelColor: getComputedStyle(providerLabel).color,
+      providerLabelBeforeLogos:
+        labelRect.right <= listRect.left + 1 &&
+        Math.abs(labelRect.top + labelRect.height / 2 - (listRect.top + listRect.height / 2)) <= 2 &&
+        labelRect.left >= rowRect.left - 1,
+      providerListLabel: providerList.getAttribute('aria-label'),
+      heroText: (document.querySelector('.hero') as HTMLElement).innerText,
     };
   });
 
@@ -158,23 +164,19 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
   assert.match(hero.ledeText, /OpenRouter spend and limits/i);
   assert.equal(hero.eyebrowText, 'Private AI usage for groups');
   assert.equal(hero.eyebrowBackground, 'rgba(0, 0, 0, 0)', 'eyebrow is quiet text, not a pill');
-  assert.equal(hero.availabilityText, 'Private groups and OpenRouter usage today; sharing unused AI usage is planned.');
-  assert.equal(hero.availabilityPlacement, true, 'planned-sharing notice sits directly above the actions');
-  assert.equal(hero.cueText, 'Joining a family needs an invitation link from a group owner.');
-  assert.equal(hero.cuePlacement, true, 'the invitation-only cue sits below the CTAs');
+  assert.equal(hero.buttonCount, 1, 'hero renders exactly one CTA');
+  assert.deepEqual(hero.buttonTexts, ['Create a family']);
   assert.equal(hero.primaryText, 'Create a family');
-  assert.equal(hero.secondaryText, 'Join a family');
   assert.equal(hero.primaryRadius, 12);
-  assert.equal(hero.secondaryRadius, 12);
-  assert.ok(hero.primaryHeight >= 44 && hero.secondaryHeight >= 44);
+  assert.ok(hero.primaryHeight >= 44);
   assert.equal(hero.primaryShadow.includes('inset'), false);
-  assert.notEqual(hero.primaryBackground, hero.secondaryBackground, 'CTA hierarchy uses distinct primary and secondary surfaces');
   assert.notEqual(hero.primaryColor, hero.primaryBackground);
-  assert.notEqual(hero.secondaryColor, hero.secondaryBackground);
-  assert.equal(hero.secondaryHasIcon, false, 'CTA labels remain plain text without extra icon text');
-  assert.equal(hero.secondaryDescribedBy, 'join-family-cue', 'Join a family is described by the invitation cue');
+  assert.equal(hero.primaryHasIcon, false, 'CTA label remains plain text without extra icon text');
   assert.equal(hero.primaryHref, '/signin?returnTo=%2Fapp%3Ffocus%3Dcreate-family');
-  assert.equal(hero.secondaryHref, '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family');
+  assert.equal(hero.providerLabelText, 'Supported providers:');
+  assert.equal(hero.providerLabelBeforeLogos, true, 'muted provider label sits immediately before the provider logos');
+  assert.equal(hero.providerListLabel, 'Providers shown', 'logo list label stays non-exhaustive');
+  assert.equal(/sharing|planned/i.test(hero.heroText), false, 'hero makes no current-sharing or planned-sharing claim');
 
   const logos = await page.locator('.hero-providers .hero-provider').evaluateAll((wrappers) =>
     wrappers.map((wrapper) => {
@@ -198,15 +200,9 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
     assert.ok(logo.width <= 32 && logo.height <= 32);
     assert.equal(logo.radius, '50%');
   }
+  const retainedHeroAsset = await page.request.get(`${server.baseUrl}/illustrations/family-gateway-hero.svg`);
+  assert.equal(retainedHeroAsset.status(), 200, 'the hero illustration file stays retained but unreferenced by the UI');
 
-  const illustration = page.locator('.hero-illustration img');
-  assert.equal(await illustration.count(), 1, 'hero keeps the single local hero illustration');
-  assert.equal(await illustration.getAttribute('src'), '/illustrations/family-gateway-hero.svg');
-  assert.equal(await illustration.getAttribute('alt'), 'Three people gather around a closed emerald gate with a small chip emblem.');
-  await page.waitForFunction(() => {
-    const image = document.querySelector<HTMLImageElement>('.hero-illustration img');
-    return Boolean(image && image.complete && image.naturalWidth > 0);
-  });
   const imageRequests: string[] = [];
   page.on('request', (request) => {
     if (request.resourceType() === 'image') imageRequests.push(request.url());
@@ -214,21 +210,19 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
   await page.reload();
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => {
-    const image = document.querySelector<HTMLImageElement>('.hero-illustration img');
-    return Boolean(image && image.complete && image.naturalWidth > 0);
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>('.hero-providers img'));
+    return images.length === 2 && images.every((image) => image.complete && image.naturalWidth > 0);
   });
-  assert.equal(imageRequests.some((url) => /undraw/i.test(url)), false, 'landing requests no unDraw illustrations');
-  assert.equal(imageRequests.some((url) => url.includes('family-gateway-hero.svg')), true, 'landing requests the local hero SVG');
+  assert.equal(imageRequests.some((url) => /undraw|family-gateway-hero\.svg/i.test(url)), false, 'landing requests no illustrations');
+  assert.equal(imageRequests.filter((url) => /\/brand\/providers\//.test(url)).length, 2, 'landing requests only the two provider logos');
 
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
     'Manage AI access for your family',
     'Private AI usage for groups',
     'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
-    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'Create a family',
-    'Join a family',
-    'Joining a family needs an invitation link from a group owner.',
+    'Supported providers:',
     'Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(bodyText.includes(expected), `landing keeps truthful copy: ${expected}`);
@@ -241,6 +235,10 @@ test('landing is only a navbar, split hero, and footer with exact family CTAs an
     'See what we offer',
     'Sign in to start a group',
     'Open dashboard',
+    'Join a family',
+    'Joining a family needs an invitation link from a group owner.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
+    'Three people gather around a closed emerald gate with a small chip emblem.',
     'How sharing could work',
     'Sharing is gated',
     'Sharing is not switched on.',
@@ -321,19 +319,20 @@ test('landing format fits narrow and desktop widths without overflow, clipping, 
     const box = await cta.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `Create a family fits at ${width}px`);
     assert.ok(box && box.height >= 44, `Create a family keeps a 44px target at ${width}px`);
-    const join = page.getByRole('link', { name: 'Join a family', exact: true });
-    const joinBox = await join.boundingBox();
-    assert.ok(joinBox && joinBox.x >= 0 && joinBox.x + joinBox.width <= width + 1, `Join a family fits at ${width}px`);
-    assert.ok(joinBox && joinBox.height >= 44, `Join a family keeps a 44px target at ${width}px`);
+    assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, `removed Join CTA stays absent at ${width}px`);
     const titleSize = await page.locator('.hero-title').evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
     assert.ok(titleSize >= 36, `hero title stays legible at ${width}px`);
     assert.equal(await page.locator('.landing-page section').count(), 1, `only the hero section exists at ${width}px`);
-    assert.equal(await page.locator('.feature-carousel, .today-feature, .flow-step, .provider-doc-links').count(), 0, `removed sections stay absent at ${width}px`);
-    const illustrationBox = await page.locator('.hero-illustration img').boundingBox();
-    assert.ok(illustrationBox && illustrationBox.width >= 200 && illustrationBox.height >= 100, `hero illustration stays meaningful at ${width}px`);
-    assert.ok(illustrationBox.x >= -1 && illustrationBox.x + illustrationBox.width <= width + 1, `hero illustration fits at ${width}px`);
+    assert.equal(await page.locator('.feature-carousel, .today-feature, .flow-step, .provider-doc-links, .hero-illustration, .hero-availability, .hero-invite-cue').count(), 0, `removed sections and hero extras stay absent at ${width}px`);
+    const providerLabel = page.locator('.hero-providers-label');
+    assert.equal(await providerLabel.innerText(), 'Supported providers:', `provider label stays exact at ${width}px`);
+    const providerLabelBox = await providerLabel.boundingBox();
+    const providerLogosBox = await page.locator('.hero-providers').boundingBox();
+    assert.ok(providerLabelBox && providerLabelBox.x >= 0 && providerLabelBox.x + providerLabelBox.width <= width + 1, `provider label fits at ${width}px`);
+    assert.ok(providerLogosBox && providerLogosBox.x >= 0 && providerLogosBox.x + providerLogosBox.width <= width + 1, `provider logos fit at ${width}px`);
+    assert.ok(providerLabelBox.x + providerLabelBox.width <= providerLogosBox.x + 1, `provider label sits immediately before logos at ${width}px`);
     const copyOverflow = await page.evaluate(() => {
-      const elements = Array.from(document.querySelectorAll<HTMLElement>('.hero-eyebrow, .hero-title, .hero-lede, .hero-availability, .hero-invite-cue, .hero-actions'));
+      const elements = Array.from(document.querySelectorAll<HTMLElement>('.hero-eyebrow, .hero-title, .hero-lede, .hero-actions, .hero-providers-row'));
       return elements.filter((element) => element.scrollWidth > element.clientWidth + 1).length;
     });
     assert.equal(copyOverflow, 0, `hero copy fits its box at ${width}px`);

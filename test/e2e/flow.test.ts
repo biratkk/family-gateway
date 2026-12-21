@@ -244,7 +244,7 @@ test('serves the built client with strict headers, deep links, and no leaked fil
   assert.equal(health.status, 200);
 });
 
-test('landing page leads with hero-only family CTAs, labels planned sharing, and fits 320, 375, 414, and 768px viewports', async () => {
+test('landing page leads with a single Create CTA, provider label, and truthful footer while fitting mobile viewports', async () => {
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
@@ -252,16 +252,17 @@ test('landing page leads with hero-only family CTAs, labels planned sharing, and
   const text = await page.locator('body').innerText();
   for (const expected of [
     'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
-    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'Create a family',
-    'Join a family',
-    'Joining a family needs an invitation link from a group owner.',
+    'Supported providers:',
     'Sharing unused AI usage is planned but stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
   }
   for (const removed of [
     'See what we offer',
+    'Join a family',
+    'Joining a family needs an invitation link from a group owner.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'How does this work?',
     'What we offer',
     'Start a private group',
@@ -288,7 +289,7 @@ test('landing page leads with hero-only family CTAs, labels planned sharing, and
     assert.equal(text.includes(removed), false, `negative or retired landing copy is removed: ${removed}`);
   }
   assert.equal(await page.locator('.landing-page section').count(), 1, 'landing renders only its hero section');
-  for (const removed of ['#how-it-works', '#what-works-today', '.doc-section', '.feature-carousel', '.today-feature', '.flow-step', '.provider-doc-links']) {
+  for (const removed of ['#how-it-works', '#what-works-today', '.doc-section', '.feature-carousel', '.today-feature', '.flow-step', '.provider-doc-links', '.hero-illustration', '.hero-availability', '.hero-invite-cue']) {
     assert.equal(await page.locator(removed).count(), 0, `removed landing section is absent: ${removed}`);
   }
 
@@ -307,20 +308,17 @@ test('landing page leads with hero-only family CTAs, labels planned sharing, and
     await page.getByRole('link', { name: 'Create a family', exact: true }).getAttribute('href'),
     '/signin?returnTo=%2Fapp%3Ffocus%3Dcreate-family',
   );
-  assert.equal(
-    await page.getByRole('link', { name: 'Join a family', exact: true }).getAttribute('href'),
-    '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family',
-  );
+  assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, 'invitation-only Join CTA stays removed');
+  assert.equal(await page.locator('.hero-actions a, .hero-actions button').count(), 1, 'Create is the only hero CTA');
+  assert.equal((await page.locator('.hero-providers-label').innerText()).trim(), 'Supported providers:');
 
   for (const width of [320, 375, 414, 768]) {
     await assertFitsViewport(page, width, 'landing');
-    for (const label of ['Create a family', 'Join a family']) {
-      const cta = page.getByRole('link', { name: label, exact: true });
-      assert.equal(await cta.isVisible(), true, `${label} is visible at ${width}px`);
-      const box = await cta.boundingBox();
-      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${label} fits at ${width}px`);
-      assert.ok(box && box.height >= 44, `${label} has a 44px tap target at ${width}px`);
-    }
+    const cta = page.getByRole('link', { name: 'Create a family', exact: true });
+    assert.equal(await cta.isVisible(), true, `Create a family is visible at ${width}px`);
+    const box = await cta.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `Create a family fits at ${width}px`);
+    assert.ok(box && box.height >= 44, `Create a family has a 44px tap target at ${width}px`);
     assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
   }
 

@@ -6,8 +6,9 @@
 created for Family Gateway by GPT-6.2 Sol (OpenAI) on 2026-12-21 and supplied
 by the user. It is not an unDraw asset. Its embedded title is "A private
 gateway" and its alt text is "Three people gather around a closed emerald gate
-with a small chip emblem." It is served locally with no external host, script,
-font, or tracker reference.
+with a small chip emblem." It remains a retained local asset and is not
+currently rendered by the landing page. It has no external host, script, font,
+or tracker reference.
 
 ## unDraw illustration assets
 

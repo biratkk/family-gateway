@@ -362,14 +362,6 @@ export function DashboardPage() {
         input.scrollIntoView({ block: 'center', behavior: 'instant' });
         input.focus({ preventScroll: true });
       }
-    } else if (focusIntent === 'join-family') {
-      handledFocusIntent.current = focusIntent;
-      const heading = document.getElementById('groups-title');
-      if (heading) {
-        if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-        heading.scrollIntoView({ block: 'start', behavior: 'instant' });
-        heading.focus({ preventScroll: true });
-      }
     }
   }, [data, focusIntent]);
 

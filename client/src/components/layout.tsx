@@ -80,6 +80,8 @@ export function HashScroller() {
     const isInitialRender = initialRender.current;
     initialRender.current = false;
     const targetId = location.hash ? location.hash.slice(1) : '';
+    const focusIntent = new URLSearchParams(location.search).get('focus');
+    if (!targetId && focusIntent === 'create-family') return;
     if (!isInitialRender) {
       return runAfterLayout(() => {
         if (targetId) {
@@ -117,7 +119,7 @@ export function RouteFocus() {
     }
     if (location.hash) return;
     const focusIntent = new URLSearchParams(location.search).get('focus');
-    if (focusIntent === 'create-family' || focusIntent === 'join-family') return;
+    if (focusIntent === 'create-family') return;
     return runAfterLayout(() => {
       scrollToTop();
       if (isNormalControlFocused()) return;

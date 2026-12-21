@@ -174,8 +174,8 @@ async function assertElementRadii(
   }
 }
 
-async function assertHeroSecondaryAction(page: Page): Promise<void> {
-  const link = page.getByRole('link', { name: 'Join a family', exact: true });
+async function assertHeroPrimaryAction(page: Page): Promise<void> {
+  const link = page.getByRole('link', { name: 'Create a family', exact: true });
   await link.waitFor({ state: 'visible' });
   const details = await link.evaluate((element) => {
     const style = getComputedStyle(element);
@@ -202,27 +202,6 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
     const ownBackground = toRgb(style.backgroundColor);
-    const border = toRgb(style.borderTopColor);
-    let surroundingBackground = toRgb(style.backgroundColor);
-    let surrounding: Element | null = element.parentElement;
-    while (surrounding) {
-      const surroundingValue = getComputedStyle(surrounding).backgroundColor;
-      const rgba = (() => {
-        context.clearRect(0, 0, 1, 1);
-        context.fillStyle = '#000000';
-        context.fillStyle = surroundingValue;
-        context.fillRect(0, 0, 1, 1);
-        return Array.from(context.getImageData(0, 0, 1, 1).data);
-      })();
-      if ((rgba[3] ?? 0) > 0) {
-        surroundingBackground = toRgb(surroundingValue);
-        break;
-      }
-      surrounding = surrounding.parentElement;
-    }
-    const contrastRatio = contrastRatioBetween(toRgb(style.color), ownBackground);
-    const borderContrastOwn = contrastRatioBetween(border, ownBackground);
-    const borderContrastSurrounding = contrastRatioBetween(border, surroundingBackground);
     return {
       tag: element.tagName,
       slot: element.getAttribute('data-slot'),
@@ -233,42 +212,23 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
       radius: parseFloat(style.borderTopLeftRadius),
       height: rect.height,
       width: rect.width,
-      borderWidth: parseFloat(style.borderTopWidth),
-      borderStyle: style.borderTopStyle,
-      borderColor: style.borderTopColor,
       background: style.backgroundColor,
-      contrastRatio,
-      borderContrastOwn,
-      borderContrastSurrounding,
+      contrastRatio: contrastRatioBetween(toRgb(style.color), ownBackground),
     };
   });
   assert.equal(details.tag, 'A');
-  assert.equal(details.slot, 'button', 'hero secondary action is a shadcn Button');
-  assert.equal(details.variant, 'secondary', 'hero secondary action uses the dark-slate filled secondary variant');
-  assert.equal(details.href, '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family');
-  assert.equal(details.text, 'Join a family');
-  assert.equal(details.hasArrow, false, 'hero secondary action keeps its plain exact label');
-  assert.equal(details.radius, 12, 'hero secondary action uses the 12px radius');
-  assert.ok(details.height >= 44, `hero secondary action is at least 44px tall (${details.height}px)`);
-  assert.ok(details.width >= 44, `hero secondary action is at least 44px wide (${details.width}px)`);
+  assert.equal(details.slot, 'button', 'hero primary action is a shadcn Button');
+  assert.equal(details.variant, 'default', 'hero primary action uses the emerald primary variant');
+  assert.equal(details.href, '/signin?returnTo=%2Fapp%3Ffocus%3Dcreate-family');
+  assert.equal(details.text, 'Create a family');
+  assert.equal(details.hasArrow, false, 'hero primary action keeps its plain exact label');
+  assert.equal(details.radius, 12, 'hero primary action uses the 12px radius');
+  assert.ok(details.height >= 44, `hero primary action is at least 44px tall (${details.height}px)`);
+  assert.ok(details.width >= 44, `hero primary action is at least 44px wide (${details.width}px)`);
   assert.notEqual(details.background, 'rgba(0, 0, 0, 0)');
-  assert.ok(details.contrastRatio >= 4.5, `hero secondary action text contrast is ${details.contrastRatio.toFixed(2)}:1`);
-
-  const secondaryButtonBackgrounds = await page
-    .locator('[data-slot="button"][data-variant="secondary"]')
-    .evaluateAll((buttons) =>
-      buttons
-        .filter((button) => {
-          const style = getComputedStyle(button);
-          const rect = button.getBoundingClientRect();
-          return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-        })
-        .map((button) => getComputedStyle(button).backgroundColor),
-    );
-  assert.ok(secondaryButtonBackgrounds.length >= 1, 'landing renders the shared dark-slate secondary hero action');
-  for (const color of secondaryButtonBackgrounds) {
-    assert.equal(color, details.background, 'all shared secondary buttons use the same dark-slate fill');
-  }
+  assert.ok(details.contrastRatio >= 4.5, `hero primary action text contrast is ${details.contrastRatio.toFixed(2)}:1`);
+  assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, 'invitation-only Join CTA is absent');
+  assert.equal(await page.locator('.hero-actions [data-variant="secondary"]').count(), 0, 'landing has no secondary hero action');
 
   let focused = false;
   for (let attempt = 0; attempt < 24 && !focused; attempt += 1) {
@@ -278,12 +238,12 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
       return Boolean(
         active &&
           active.getAttribute('data-slot') === 'button' &&
-          active.getAttribute('data-variant') === 'secondary' &&
-          active.getAttribute('href') === '/signin?returnTo=%2Fapp%3Ffocus%3Djoin-family',
+          active.getAttribute('data-variant') === 'default' &&
+          active.getAttribute('href') === '/signin?returnTo=%2Fapp%3Ffocus%3Dcreate-family',
       );
     });
   }
-  assert.ok(focused, 'hero secondary action is reachable by keyboard');
+  assert.ok(focused, 'hero primary action is reachable by keyboard');
   const focus = await page.evaluate(() => {
     const active = document.activeElement as HTMLElement;
     const style = getComputedStyle(active);
@@ -293,38 +253,43 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
       outlineColor: style.outlineColor,
     };
   });
-  assert.notEqual(focus.outlineStyle, 'none', 'hero secondary action shows a keyboard focus outline');
-  assert.ok(focus.outlineWidth >= 2, `hero secondary action focus outline is visible (${focus.outlineWidth}px)`);
+  assert.notEqual(focus.outlineStyle, 'none', 'hero primary action shows a keyboard focus outline');
+  assert.ok(focus.outlineWidth >= 2, `hero primary action focus outline is visible (${focus.outlineWidth}px)`);
   assert.notEqual(focus.outlineColor, 'rgba(0, 0, 0, 0)');
 }
 
-test('landing hero keeps 4px surfaces, 12px buttons, and a dark-slate Join a family secondary action', async () => {
+test('landing hero keeps 4px surfaces, 12px buttons, one primary Create action, and the provider label', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-ux');
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { name: 'Manage AI access for your family', exact: true }).waitFor({ state: 'visible' });
 
-  await assertHeroSecondaryAction(page);
+  await assertHeroPrimaryAction(page);
+  assert.equal((await page.locator('.hero-providers-label').innerText()).trim(), 'Supported providers:');
+  assert.equal(await page.locator('.hero-illustration, .hero-availability, .hero-invite-cue').count(), 0, 'removed hero extras stay absent');
   await assertCircularStatusDots(page, 'landing desktop');
   await auditRadii(page, 'landing desktop');
   await assertElementRadii(
     page,
     [
       { selector: '.hero-actions [data-slot="button"]', radius: 12 },
-      { selector: '.hero-actions a[data-variant="secondary"]', radius: 12 },
-      { selector: '.hero-illustration', radius: 4 },
       { selector: '.site-nav .nav-cta', radius: 12 },
     ],
     'landing desktop',
   );
+  const providerCircles = await page.locator('.hero-provider').evaluateAll((providers) =>
+    providers.map((provider) => getComputedStyle(provider).borderTopLeftRadius),
+  );
+  assert.deepEqual(providerCircles, ['50%', '50%'], 'provider logo badges keep circular surfaces');
 
   for (const width of [320, 375, 768, 900, 1024, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(60);
     const label = `landing ${width}px`;
     assert.equal(await page.locator('.landing-page section').count(), 1, `${label}: only the hero section remains`);
-    assert.equal(await page.locator('#how-it-works, #what-works-today, .flow-step, .today-feature, .feature-carousel').count(), 0, `${label}: removed sections and cards stay absent`);
+    assert.equal(await page.locator('#how-it-works, #what-works-today, .flow-step, .today-feature, .feature-carousel, .hero-illustration, .hero-availability, .hero-invite-cue').count(), 0, `${label}: removed sections, hero extras, and cards stay absent`);
+    assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, `${label}: Join CTA stays absent`);
     await auditRadii(page, label);
   }
 

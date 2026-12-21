@@ -161,7 +161,7 @@ test('landing keeps the honest hero, real logo, and responsive navigation withou
   assert.equal(design.logoSource, '/brand/family-gateway-mark.png');
   assert.equal(design.logoLoaded, true, 'the supplied Family Gateway mark loads');
 
-  assert.equal(await page.locator('.specimen-grid, .preview-panel, .doc-section, .feature-carousel, .today-feature, .flow-step').count(), 0, 'removed landing sections and hero mosaic stay absent');
+  assert.equal(await page.locator('.specimen-grid, .preview-panel, .doc-section, .feature-carousel, .today-feature, .flow-step, .hero-illustration, .hero-availability, .hero-invite-cue').count(), 0, 'removed landing sections, hero extras, and hero mosaic stay absent');
   const heroLogos = page.locator('.hero-providers img');
   assert.equal(await heroLogos.count(), 2, 'hero shows only Anthropic and OpenAI logos');
   const heroLogoLabels = await heroLogos.evaluateAll((images) =>
@@ -175,14 +175,15 @@ test('landing keeps the honest hero, real logo, and responsive navigation withou
   const landingText = await page.locator('body').innerText();
   for (const text of [
     'Manage AI access for your family',
-    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'Create a family',
-    'Join a family',
-    'Joining a family needs an invitation link from a group owner.',
+    'Supported providers:',
   ]) {
     assert.ok(landingText.includes(text), `marketing landing keeps positive truthful content: ${text}`);
   }
   for (const removed of [
+    'Join a family',
+    'Joining a family needs an invitation link from a group owner.',
+    'Private groups and OpenRouter usage today; sharing unused AI usage is planned.',
     'How sharing could work',
     'one request, one provider, one week',
     'Sharing is gated',
@@ -212,13 +213,12 @@ test('landing keeps the honest hero, real logo, and responsive navigation withou
   for (const width of ALL_WIDTHS) {
     await assertNoOverflow(page, width, 'landing');
     await assertTouchTargets(page, `landing ${width}`);
-    for (const label of ['Create a family', 'Join a family']) {
-      const cta = page.getByRole('link', { name: label, exact: true });
-      assert.equal(await cta.isVisible(), true, `${label} is visible at ${width}px`);
-      const box = await cta.boundingBox();
-      assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `${label} fits at ${width}px`);
-      assert.ok(box && box.height >= 44, `${label} is at least 44px tall at ${width}px`);
-    }
+    assert.equal(await page.getByRole('link', { name: 'Join a family', exact: true }).count(), 0, `Join CTA stays absent at ${width}px`);
+    const cta = page.getByRole('link', { name: 'Create a family', exact: true });
+    assert.equal(await cta.isVisible(), true, `Create a family is visible at ${width}px`);
+    const box = await cta.boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `Create a family fits at ${width}px`);
+    assert.ok(box && box.height >= 44, `Create a family is at least 44px tall at ${width}px`);
     assert.equal(await page.getByRole('link', { name: 'Sign in', exact: true }).first().isVisible(), true);
     if (width < 900) {
       const signInBox = await page.locator('.site-nav .nav-cta').boundingBox();

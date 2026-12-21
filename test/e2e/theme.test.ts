@@ -697,15 +697,15 @@ test('light and dark themes follow the verified Exploremiam direction while keep
         secondaryInk: token('--color-secondary-ink'),
         warnSoft: token('--color-warn-soft'),
         dangerSoft: token('--color-danger-soft'),
-        secondaryButton: styleOf('.hero-actions [data-slot="button"][data-variant="secondary"]'),
+        primaryButton: styleOf('.hero-actions [data-slot="button"]'),
       };
       probe.remove();
       return result;
     });
     assert.match(report.titleFont, /Inter/, `${theme}: landing hero uses Inter`);
     assert.equal(report.titleWeight, 600, `${theme}: landing hero uses weight 600`);
-    assert.deepEqual(report.secondaryButton.background, report.secondaryFill, `${theme}: secondary buttons use dark-slate fill`);
-    assert.deepEqual(report.secondaryButton.color, report.secondaryInk, `${theme}: secondary buttons use near-white text`);
+    assert.deepEqual(report.primaryButton.background, report.accent, `${theme}: primary button uses emerald fill`);
+    assert.deepEqual(report.primaryButton.color, report.accentInk, `${theme}: primary button uses accent ink`);
 
     await page.goto(`${server.baseUrl}/docs`);
     await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });

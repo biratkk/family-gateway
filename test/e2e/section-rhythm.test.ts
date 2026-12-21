@@ -209,9 +209,6 @@ test('landing hero fills the viewport beside the navbar and the footer follows n
     assert.equal(report.footerAfterHero, true, `${label}: footer follows the hero without overlap`);
     assert.ok(['0px', 'auto', 'none'].includes(report.footerMinHeight), `${label}: footer has no artificial min-height`);
     assert.ok(report.footerHeight < report.viewportHeight, `${label}: footer stays shorter than one viewport`);
-    if (width <= 414) {
-      assert.ok(report.heroHeight > report.heroMinHeight + 20, `${label}: long mobile hero grows beyond min-height instead of clipping`);
-    }
   }
 
   await page.setViewportSize({ width: 375, height: 900 });
