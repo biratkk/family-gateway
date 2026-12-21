@@ -6,7 +6,7 @@
 
 ## Bottom line
 
-Family Gateway does **not** enable allowance sharing for any launch provider. Request attempts still return `409 sharing_unsupported`, and no balance, share, or request is created. The OpenCode pilot remains an opt-in, SQLite-only, disabled-by-default proxy for the owner's own OpenRouter connection; it is not an allowance-sharing path.
+Family Gateway does **not** enable allowance sharing for any launch provider. Request attempts still return `409 sharing_unsupported`, and no balance, share, or request is created.
 
 This review separates two things that are easy to confuse:
 
@@ -118,7 +118,6 @@ This review separates two things that are easy to confuse:
 - Family Gateway has no provider organization login, organization membership/role verification, linked-billing connection, Admin API usage/cost reader, or provider-approved app registration.
 - Anthropic and OpenAI usage tracking is not implemented. OpenRouter tracking is key-scoped and does not read organization pools, budgets, or account credit balance.
 - The UI reason strings for Anthropic and OpenAI now scope the claim to Family Gateway (no support for allowance sharing and no verified or implemented provider-delegated usage mechanism for member sharing) rather than asserting the providers offer no such mechanisms. Sharing stays off; any future sharing work still needs review and provider confirmation.
-- The OpenCode pilot remains separate: it uses only the owner's own active OpenRouter connection, is disabled by default, fails closed on PostgreSQL, and is not approved allowance sharing.
 
 ### Before enabling sharing in a future change
 

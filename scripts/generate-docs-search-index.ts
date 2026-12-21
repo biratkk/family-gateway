@@ -2,9 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
-import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
-import { createServer as createViteServer, type Plugin } from 'vite';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DOC_PAGES } from '../client/src/lib/docs.ts';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -36,45 +35,29 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-function sessionPlugin(): Plugin {
-  return {
-    name: 'docs-search-index-session',
-    configureServer(server) {
-      server.middlewares.use('/api/session', (_request, response) => {
-        response.setHeader('Content-Type', 'application/json; charset=utf-8');
-        response.end(
-          JSON.stringify({
-            authenticated: false,
-            user: null,
-            csrfToken: null,
-            auth: { google: true, devMode: false },
-          }),
-        );
-      });
-    },
-  };
-}
-
 const port = await freePort();
-const vite = await createViteServer({
-  configFile: false,
-  root: CLIENT_ROOT,
-  plugins: [react(), tailwindcss(), sessionPlugin()],
-  resolve: { alias: { '@': resolve(CLIENT_ROOT, 'src') } },
-  server: {
-    host: '127.0.0.1',
-    port,
-    strictPort: true,
-    fs: { allow: [ROOT] },
-  },
-  logLevel: 'error',
+const server = spawn(process.execPath, [resolve(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-H', '127.0.0.1', '-p', String(port)], {
+  cwd: ROOT,
+  stdio: 'ignore',
 });
 
 let browser: Browser | null = null;
 try {
-  await vite.listen();
+  let ready = false;
+  for (let attempt = 0; attempt < 120; attempt++) {
+    if (server.exitCode !== null) throw new Error('Next.js exited before starting.');
+    try {
+      await fetch(`http://127.0.0.1:${port}/docs`);
+      ready = true;
+      break;
+    } catch {
+      await delay(500);
+    }
+  }
+  if (!ready) throw new Error('Timed out waiting for Next.js.');
   browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  await page.route('**/api/session', (route) => route.fulfill({ json: { authenticated: false, user: null, csrfToken: null, auth: { google: true, devMode: false } } }));
   const entries: Array<{ path: string; lines: string[] }> = [];
 
   for (const docPage of DOC_PAGES) {
@@ -109,9 +92,9 @@ ${body}
     }
   } else {
     writeFileSync(OUTPUT_PATH, output, 'utf8');
-    console.log(`Wrote ${entries.length} docs pages to ${OUTPUT_PATH}. Run npm run build to refresh dist/client.`);
+    console.log(`Wrote ${entries.length} docs pages to ${OUTPUT_PATH}. Run npm run build to verify.`);
   }
 } finally {
   await browser?.close();
-  await vite.close();
+  server.kill('SIGTERM');
 }
