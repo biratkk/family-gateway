@@ -38,7 +38,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function assertFullBleedCanvas(page: Page, label: string, theme: 'light' | 'dark'): Promise<void> {
@@ -215,13 +215,13 @@ test('landing and signed-in app use a full-bleed light canvas with visible focus
   await devSignIn(page, { email: 'page.background@example.test', name: 'Canvas Tester' });
   await assertFullBleedCanvas(page, 'app desktop', 'light');
   await assertNoOverflow(page, 1280, 900, 'app desktop');
-  await assertKeyboardFocusVisible(page, 'app desktop', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'app desktop', 'Overview');
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(80);
   await assertFullBleedCanvas(page, 'app mobile', 'light');
   await assertNoOverflow(page, 375, 812, 'app mobile');
-  await assertKeyboardFocusVisible(page, 'app mobile', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'app mobile', 'Overview');
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -250,13 +250,13 @@ test('landing and signed-in app use a naturally dark full-bleed canvas in dark t
   await devSignIn(page, { email: 'page.background.dark@example.test', name: 'Dark Canvas Tester' });
   await assertFullBleedCanvas(page, 'dark app desktop', 'dark');
   await assertNoOverflow(page, 1280, 900, 'dark app desktop');
-  await assertKeyboardFocusVisible(page, 'dark app desktop', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'dark app desktop', 'Overview');
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.waitForTimeout(80);
   await assertFullBleedCanvas(page, 'dark app mobile', 'dark');
   await assertNoOverflow(page, 375, 812, 'dark app mobile');
-  await assertKeyboardFocusVisible(page, 'dark app mobile', 'Your ledger');
+  await assertKeyboardFocusVisible(page, 'dark app mobile', 'Overview');
 
   assert.deepEqual(errors, []);
   await context.close();

@@ -154,7 +154,7 @@ export function GroupPage() {
         </Alert>
         <div className="btn-row mt-6">
           <Button asChild variant="outline">
-            <Link to="/app">Back to your ledger</Link>
+            <Link to="/app">Back to overview</Link>
           </Button>
         </div>
       </div>
@@ -263,7 +263,7 @@ export function GroupPage() {
     <>
       <header className="page-head">
         <p className="back-link">
-          <Link to="/app">← Your ledger</Link>
+          <Link to="/app">← Overview</Link>
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="page-title">{group.name}</h1>

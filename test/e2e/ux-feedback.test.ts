@@ -38,7 +38,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 interface RadiusOffender {
@@ -48,7 +48,7 @@ interface RadiusOffender {
   radius: string;
 }
 
-async function auditFourPxRadii(page: Page, label: string): Promise<number> {
+async function auditRadii(page: Page, label: string): Promise<number> {
   const result = await page.evaluate(() => {
     const corners = [
       'borderTopLeftRadius',
@@ -63,6 +63,12 @@ async function auditFourPxRadii(page: Page, label: string): Promise<number> {
       return false;
     };
 
+    const isButtonLike = (element: Element, pseudo: string): boolean =>
+      pseudo === '' &&
+      element.matches(
+        'button, [role="button"], [data-slot="button"], .nav-cta, .nav-link, .theme-option, .menu-toggle, .docs-menu-toggle, .docs-nav__link, .skip-link',
+      );
+
     const describe = (element: Element): string => {
       const className = element.getAttribute('class') ?? '';
       return `${element.tagName.toLowerCase()}.${className.replace(/\s+/g, '.').slice(0, 48)}`;
@@ -71,6 +77,7 @@ async function auditFourPxRadii(page: Page, label: string): Promise<number> {
     const offenders: RadiusOffender[] = [];
     const inspect = (element: Element, style: CSSStyleDeclaration, pseudo: string): void => {
       const circularAllowed = allowsCircular(element, pseudo);
+      const expected = isButtonLike(element, pseudo) ? 12 : 4;
       for (const corner of corners) {
         const raw = style[corner];
         if (raw.endsWith('%')) {
@@ -81,7 +88,7 @@ async function auditFourPxRadii(page: Page, label: string): Promise<number> {
         }
         const px = Number.parseFloat(raw);
         if (!Number.isFinite(px) || Math.abs(px) <= 0.05) continue;
-        if (Math.abs(px - 4) <= 0.05) continue;
+        if (Math.abs(px - expected) <= 0.05) continue;
         offenders.push({ element: describe(element), pseudo, corner, radius: raw });
       }
     };
@@ -110,7 +117,7 @@ async function auditFourPxRadii(page: Page, label: string): Promise<number> {
   assert.deepEqual(
     result.offenders,
     [],
-    `${label} uses the 4px radius everywhere except circular status dots and provider logo badges: ${JSON.stringify(result.offenders)}`,
+    `${label} uses 12px on buttons and button-styled controls, 4px on other surfaces, and circles only for status dots and provider logo badges: ${JSON.stringify(result.offenders)}`,
   );
   return result.checked;
 }
@@ -140,11 +147,12 @@ async function assertCircularStatusDots(page: Page, label: string): Promise<void
 
 async function assertElementRadii(
   page: Page,
-  selectors: Array<{ selector: string; corner?: string }>,
+  selectors: Array<{ selector: string; corner?: string; radius?: number }>,
   label: string,
 ): Promise<void> {
   for (const entry of selectors) {
     const corner = entry.corner ?? 'borderTopLeftRadius';
+    const expected = `${entry.radius ?? 4}px`;
     const values = await page.evaluate(
       ({ selector, property }) => {
         return Array.from(document.querySelectorAll(selector))
@@ -159,7 +167,7 @@ async function assertElementRadii(
     );
     assert.ok(values.length > 0, `${label}: expected at least one visible ${entry.selector}`);
     for (const value of values) {
-      assert.equal(value, '4px', `${label}: ${entry.selector} ${corner} is ${value}, expected 4px`);
+      assert.equal(value, expected, `${label}: ${entry.selector} ${corner} is ${value}, expected ${expected}`);
     }
   }
 }
@@ -297,7 +305,7 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
   assert.equal(details.href, '#what-works-today');
   assert.equal(details.text, 'See what works today');
   assert.equal(details.hasArrow, true, 'hero secondary action keeps its down arrow');
-  assert.equal(details.radius, 4, 'hero secondary action uses the 4px radius');
+  assert.equal(details.radius, 12, 'hero secondary action uses the 12px radius');
   assert.ok(details.height >= 44, `hero secondary action is at least 44px tall (${details.height}px)`);
   assert.ok(details.width >= 44, `hero secondary action is at least 44px wide (${details.width}px)`);
   assert.notEqual(details.background, 'rgba(0, 0, 0, 0)');
@@ -347,7 +355,7 @@ async function assertHeroSecondaryAction(page: Page): Promise<void> {
   assert.notEqual(focus.outlineColor, 'rgba(0, 0, 0, 0)');
 }
 
-test('landing marketing sections keep quiet wrappers, 4px radii, and a dark-slate secondary hero action', async () => {
+test('landing marketing sections keep quiet wrappers, 4px surfaces, 12px buttons, and a dark-slate secondary hero action', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'landing-ux');
@@ -356,17 +364,17 @@ test('landing marketing sections keep quiet wrappers, 4px radii, and a dark-slat
 
   await assertHeroSecondaryAction(page);
   await assertCircularStatusDots(page, 'landing desktop');
-  await auditFourPxRadii(page, 'landing desktop');
+  await auditRadii(page, 'landing desktop');
   await assertElementRadii(
     page,
     [
-      { selector: '.hero-actions [data-slot="button"]' },
-      { selector: '.hero-actions a[data-variant="secondary"]' },
+      { selector: '.hero-actions [data-slot="button"]', radius: 12 },
+      { selector: '.hero-actions a[data-variant="secondary"]', radius: 12 },
       { selector: '.flow-step' },
       { selector: '.flow-eyebrow [data-slot="badge"]' },
       { selector: '.today-feature' },
       { selector: '.landing-rule' },
-      { selector: '.site-nav .nav-cta' },
+      { selector: '.site-nav .nav-cta', radius: 12 },
     ],
     'landing desktop',
   );
@@ -378,7 +386,7 @@ test('landing marketing sections keep quiet wrappers, 4px radii, and a dark-slat
     assert.equal(await page.locator('.landing-provider').count(), 0, `${label}: negative provider cards stay removed`);
     assert.equal(await page.locator('.today-feature .lucide-check').count(), 4, `${label}: all four available features are checked`);
     await assertLandingWrapperStyles(page, label);
-    await auditFourPxRadii(page, label);
+    await auditRadii(page, label);
   }
 
   await page.setViewportSize({ width: 375, height: 900 });
@@ -387,18 +395,18 @@ test('landing marketing sections keep quiet wrappers, 4px radii, and a dark-slat
   await assertElementRadii(
     page,
     [
-      { selector: '.site-nav .menu-toggle' },
-      { selector: '#site-menu .nav-link' },
+      { selector: '.site-nav .menu-toggle', radius: 12 },
+      { selector: '#site-menu .nav-link', radius: 12 },
     ],
     'landing mobile menu',
   );
-  await auditFourPxRadii(page, 'landing mobile menu');
+  await auditRadii(page, 'landing mobile menu');
 
   assert.deepEqual(errors, []);
   await context.close();
 });
 
-test('representative controls, cards, navigation and menus use a 4px radius across pages and mobile', async () => {
+test('representative controls, cards, navigation and menus use 4px surfaces with 12px buttons across pages and mobile', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'radius-ux');
@@ -408,16 +416,16 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
   await assertElementRadii(
     page,
     [
-      { selector: '.site-nav .nav-cta' },
+      { selector: '.site-nav .nav-cta', radius: 12 },
       { selector: '.auth-panel .form-panel' },
       { selector: '#dev-email' },
       { selector: '#dev-name' },
-      { selector: '.form-actions [data-slot="button"]' },
+      { selector: '.form-actions [data-slot="button"]', radius: 12 },
       { selector: '.alert' },
     ],
     'signin desktop',
   );
-  await auditFourPxRadii(page, 'signin desktop');
+  await auditRadii(page, 'signin desktop');
 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.waitForTimeout(60);
@@ -426,14 +434,14 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
   await assertElementRadii(
     page,
     [
-      { selector: '.site-nav .menu-toggle' },
-      { selector: '#site-menu .nav-link' },
+      { selector: '.site-nav .menu-toggle', radius: 12 },
+      { selector: '#site-menu .nav-link', radius: 12 },
       { selector: '#dev-email' },
       { selector: '.form-panel' },
     ],
     'signin mobile',
   );
-  await auditFourPxRadii(page, 'signin mobile');
+  await auditRadii(page, 'signin mobile');
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await devSignIn(page, { email: 'ux.feedback.radius@example.test', name: 'Radius Tester' });
@@ -441,21 +449,21 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
     page,
     [
       { selector: '.site-nav' },
-      { selector: '.site-nav .nav-link' },
-      { selector: '.site-nav .nav-link[aria-current="page"]' },
-      { selector: '.site-nav .nav-actions [data-slot="button"]' },
+      { selector: '.site-nav .nav-link', radius: 12 },
+      { selector: '.site-nav .nav-link[aria-current="page"]', radius: 12 },
+      { selector: '.site-nav .nav-actions [data-slot="button"]', radius: 12 },
       { selector: '.overview-panel' },
       { selector: '.stat-card' },
       { selector: '.dash-section' },
       { selector: '.form-panel' },
       { selector: '#group-name' },
-      { selector: '.form-actions [data-slot="button"]' },
+      { selector: '.form-actions [data-slot="button"]', radius: 12 },
       { selector: '.alert' },
       { selector: '.empty-note' },
     ],
     'dashboard desktop',
   );
-  await auditFourPxRadii(page, 'dashboard desktop');
+  await auditRadii(page, 'dashboard desktop');
 
   await page.locator('#group-name').fill('Radius House');
   await page.getByRole('button', { name: 'Create private group' }).click();
@@ -474,11 +482,11 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
       { selector: '.form-panel' },
       { selector: '[data-slot="badge"]' },
       { selector: '#invite-email' },
-      { selector: '.form-panel [data-slot="button"]' },
+      { selector: '.form-panel [data-slot="button"]', radius: 12 },
     ],
     'group desktop',
   );
-  await auditFourPxRadii(page, 'group desktop');
+  await auditRadii(page, 'group desktop');
 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.waitForTimeout(60);
@@ -487,15 +495,15 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
   await assertElementRadii(
     page,
     [
-      { selector: '.site-nav .menu-toggle' },
-      { selector: '#app-menu .nav-link' },
+      { selector: '.site-nav .menu-toggle', radius: 12 },
+      { selector: '#app-menu .nav-link', radius: 12 },
       { selector: '.form-panel' },
       { selector: '#invite-email' },
       { selector: '[data-slot="badge"]' },
     ],
     'group mobile menu',
   );
-  await auditFourPxRadii(page, 'group mobile menu');
+  await auditRadii(page, 'group mobile menu');
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.goto(`${server.baseUrl}/app/providers`);
@@ -506,11 +514,11 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
       { selector: '.provider-entry' },
       { selector: '.provider-disclosure' },
       { selector: '.provider-entry [data-slot="badge"]' },
-      { selector: '.provider-entry .provider-doc-link' },
-      { selector: '#connect-provider' },
+      { selector: '.provider-entry .provider-doc-link', radius: 12 },
+      { selector: '#connect-provider', radius: 12 },
       { selector: '#connect-label' },
       { selector: '#connect-key' },
-      { selector: '.form-actions [data-slot="button"]' },
+      { selector: '.form-actions [data-slot="button"]', radius: 12 },
     ],
     'providers desktop',
   );
@@ -522,14 +530,14 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
     [
       { selector: '[data-slot="select-content"]' },
       { selector: '[data-slot="select-item"]' },
-      { selector: '[data-slot="select-trigger"]' },
+      { selector: '[data-slot="select-trigger"]', radius: 12 },
     ],
     'providers select menu',
   );
-  await auditFourPxRadii(page, 'providers select menu');
+  await auditRadii(page, 'providers select menu');
   await page.keyboard.press('Escape');
   await selectContent.waitFor({ state: 'detached' });
-  await auditFourPxRadii(page, 'providers desktop');
+  await auditRadii(page, 'providers desktop');
 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.waitForTimeout(60);
@@ -538,13 +546,13 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
     [
       { selector: '.provider-entry' },
       { selector: '.provider-disclosure' },
-      { selector: '#connect-provider' },
+      { selector: '#connect-provider', radius: 12 },
       { selector: '#connect-key' },
-      { selector: '.form-actions [data-slot="button"]' },
+      { selector: '.form-actions [data-slot="button"]', radius: 12 },
     ],
     'providers mobile',
   );
-  await auditFourPxRadii(page, 'providers mobile');
+  await auditRadii(page, 'providers mobile');
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.goto(`${server.baseUrl}/app/tools`);
@@ -556,11 +564,11 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
       { selector: '.ledger' },
       { selector: '.disclosure-panel' },
       { selector: '.ledger [data-slot="badge"]' },
-      { selector: '.btn-row [data-slot="button"]' },
+      { selector: '.btn-row [data-slot="button"]', radius: 12 },
     ],
     'tools desktop',
   );
-  await auditFourPxRadii(page, 'tools desktop');
+  await auditRadii(page, 'tools desktop');
   await page.setViewportSize({ width: 375, height: 900 });
   await page.waitForTimeout(60);
   await assertElementRadii(
@@ -569,14 +577,14 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
       { selector: '.dash-section' },
       { selector: '.disclosure-panel' },
       { selector: '.ledger [data-slot="badge"]' },
-      { selector: '.btn-row [data-slot="button"]' },
+      { selector: '.btn-row [data-slot="button"]', radius: 12 },
     ],
     'tools mobile',
   );
-  await auditFourPxRadii(page, 'tools mobile');
+  await auditRadii(page, 'tools mobile');
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await assertElementRadii(
     page,
     [
@@ -584,11 +592,11 @@ test('representative controls, cards, navigation and menus use a 4px radius acro
       { selector: '.overview-panel' },
       { selector: '.ledger' },
       { selector: '#group-name' },
-      { selector: '.form-actions [data-slot="button"]' },
+      { selector: '.form-actions [data-slot="button"]', radius: 12 },
     ],
     'dashboard mobile',
   );
-  await auditFourPxRadii(page, 'dashboard mobile');
+  await auditRadii(page, 'dashboard mobile');
 
   assert.deepEqual(errors, []);
   await context.close();

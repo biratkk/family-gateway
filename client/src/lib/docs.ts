@@ -131,7 +131,7 @@ export const DOC_PAGES: DocPageMeta[] = [
       'sharing', 'allowance', 'gated', 'unavailable', 'unsupported', 'sharing_unsupported', '409',
       'request', 'approve', 'approval', 'decline', 'cancel', 'reserve', 'reservation', 'balance',
       'transfer', 'subscription', 'family', 'household', 'pooled login', 'pooled logins', 'fallback',
-      'request form', 'notification', 'audit entry', 'read-only', 'sharing readiness', 'share ledger',
+      'request form', 'notification', 'audit entry', 'read-only', 'sharing readiness', 'share record',
       'gateway limit', 'provider-reported', 'previously stored', 'expire', 'window', 'launch provider',
       'Anthropic', 'OpenAI', 'OpenRouter', 'no request form',
     ],

@@ -275,7 +275,7 @@ test('docs deep links serve the SPA and every guide keeps the current limits hon
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
 
   await page.goto(`${server.baseUrl}/not-a-real-route`);
-  await page.getByRole('heading', { name: 'That page is not in the ledger', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'That page was not found', exact: true }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -596,7 +596,7 @@ test('product pages keep their disclosures and link to docs, and signed-in nav f
   await page.locator('#dev-name').fill('Alexandria Cassandra Montgomery-Wellington the Third');
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 
   const headerLayout = await page.evaluate(() => {
     const brand = document.querySelector('.site-nav .brand')!.getBoundingClientRect();

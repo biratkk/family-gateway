@@ -98,7 +98,7 @@ export function DocsHomePage() {
     >
       <DocsSection id="start-here" title="Start here">
         <p>
-          Family Gateway is a private allowance ledger for a group. Today members can sign in, manage private groups,
+          Family Gateway is a private allowance workspace for a group. Today members can sign in, manage private groups,
           verify provider API keys, and view OpenRouter usage when the provider reports it. Allowance sharing stays
           switched off.
         </p>
@@ -108,7 +108,7 @@ export function DocsHomePage() {
           </Button>
           {authenticated ? (
             <Button asChild variant="secondary">
-              <Link to="/app">Open your ledger</Link>
+              <Link to="/app">Open overview</Link>
             </Button>
           ) : (
             <Button asChild variant="secondary">

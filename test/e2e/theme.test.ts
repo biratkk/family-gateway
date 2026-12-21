@@ -102,7 +102,7 @@ async function devSignIn(page: Page, email: string, name: string): Promise<void>
   await page.locator('#dev-name').fill(name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function assertNoOverflow(page: Page, width: number, label: string): Promise<void> {
@@ -427,7 +427,7 @@ test('desktop theme menu switches light, dark, and system with keyboard access a
   assert.equal(await trigger.isVisible(), true);
   const triggerBox = await trigger.boundingBox();
   assert.ok(triggerBox && triggerBox.width >= 44 && triggerBox.height >= 44, 'theme trigger meets the 44px target');
-  assert.equal(await trigger.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '4px');
+  assert.equal(await trigger.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '12px');
   assert.match((await trigger.getAttribute('aria-label')) ?? '', /Theme: System \(light\)\. Change theme/);
 
   await trigger.focus();
@@ -594,7 +594,7 @@ test('mobile theme options are keyboard accessible, fit 320px and 375px, and per
     for (const option of await options.all()) {
       const box = await option.boundingBox();
       assert.ok(box && box.width >= 44 && box.height >= 44, `${width}px theme option meets 44px target`);
-      assert.equal(await option.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '4px');
+      assert.equal(await option.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '12px');
       const icon = option.locator('svg').first();
       const iconBox = await icon.boundingBox();
       assert.ok(
@@ -867,7 +867,7 @@ test('light and dark theme tokens and representative surfaces meet contrast requ
     await auditContrast(page, `${theme} group`);
 
     await page.goto(`${server.baseUrl}/app`);
-    await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
     await auditContrast(page, `${theme} dashboard`);
 
     assert.deepEqual(errors, []);

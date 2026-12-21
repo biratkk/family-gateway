@@ -26,7 +26,7 @@ export function DocsSharingPage() {
       <DocsSection id="what-stays-blocked" title="What stays blocked">
         <ul className="docs-list">
           <li>
-            <strong>No shared allowance.</strong> There is no approval path, share ledger, reservation, or way to spend
+            <strong>No shared allowance.</strong> There is no approval path, share record, reservation, or way to spend
             another member’s key or allowance.
           </li>
           <li>

@@ -119,13 +119,13 @@ test('landing follows the centered editorial format with positive, truthful mark
   assert.match(hero.ledeText, /private groups/i, 'hero lede highlights private groups');
   assert.match(hero.ledeText, /OpenRouter usage/i, 'hero lede highlights OpenRouter usage');
   assert.equal(hero.eyebrowBackground, 'rgba(0, 0, 0, 0)', 'eyebrow is quiet text, not a pill');
-  assert.equal(hero.ctaRadius, 4, 'primary hero action uses the 4px UI radius');
+  assert.equal(hero.ctaRadius, 12, 'primary hero action uses the 12px rounded-xl button radius');
   assert.ok(hero.ctaHeight >= 44, 'primary hero action is at least 44px tall');
   assert.equal(hero.ctaShadow.includes('inset'), false, 'hero CTA has no decorative inset shadow');
   assert.equal(hero.secondaryTag, 'A');
   assert.equal(hero.secondarySlot, 'button');
   assert.equal(hero.secondaryVariant, 'secondary', 'secondary hero action uses the dark-slate filled secondary variant');
-  assert.equal(hero.secondaryRadius, 4, 'secondary hero action uses the 4px UI radius');
+  assert.equal(hero.secondaryRadius, 12, 'secondary hero action uses the 12px rounded-xl button radius');
   assert.equal(hero.secondaryHref, '#what-works-today');
   assert.ok(hero.secondaryHeight >= 44, 'secondary hero action keeps a 44px target');
   assert.notEqual(hero.secondaryBackground, 'rgba(0, 0, 0, 0)');
@@ -297,7 +297,7 @@ test('landing follows the centered editorial format with positive, truthful mark
       body: (rule.querySelector('p') as HTMLElement).innerText.trim(),
     })),
   );
-  const expectedRuleTitles = ['Credentials stay private', 'Prompts and responses stay out of the ledger', 'Decisions are recorded'];
+  const expectedRuleTitles = ['Credentials stay private', 'Prompts and responses stay private', 'Decisions are recorded'];
   assert.deepEqual(ruleData.map((rule) => rule.title), expectedRuleTitles, 'house rule titles drop trailing punctuation');
   for (const rule of ruleData) {
     assert.ok(sentenceCount(rule.body) <= 1, `${rule.title} body is one concise sentence`);
@@ -306,7 +306,7 @@ test('landing follows the centered editorial format with positive, truthful mark
 
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
-    'A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.',
+    'A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.',
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
     'How sharing could work',
     'Planned',
@@ -466,7 +466,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 test('security and pilot disclosures live on product pages with accurate, media-neutral wording', async () => {

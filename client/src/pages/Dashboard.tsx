@@ -297,7 +297,7 @@ function AllowanceOverview({ activeConnections }: { activeConnections: Connectio
 }
 
 export function DashboardPage() {
-  useDocumentTitle('Your ledger');
+  useDocumentTitle('Overview');
   const { session } = useOutletContext<AppOutletContext>();
   const navigate = useNavigate();
   const [data, setData] = React.useState<DashboardData | null>(null);
@@ -447,7 +447,7 @@ export function DashboardPage() {
   if (loading) {
     return (
       <p className="loading-line" role="status">
-        Opening your ledger…
+        Opening your overview…
       </p>
     );
   }
@@ -456,7 +456,7 @@ export function DashboardPage() {
     return (
       <div className="pt-10">
         <Alert variant="destructive" role="alert">
-          {loadError ?? 'Could not load your ledger.'}
+          {loadError ?? 'Could not load your overview.'}
         </Alert>
         <div className="btn-row mt-6">
           <Button type="button" variant="outline" onClick={() => void load()}>
@@ -506,7 +506,7 @@ export function DashboardPage() {
   return (
     <>
       <header className="page-head">
-        <h1 className="page-title">Your ledger</h1>
+        <h1 className="page-title">Overview</h1>
         <p className="page-lede">Your groups, provider connections, requests, and notifications in one place.</p>
         <div className="dashboard-windows" role="group" aria-label="Usage windows">
           <Badge variant="outline" className={windowStatus.dailyExpired ? WARN_BADGE_CLASS : undefined}>
@@ -547,7 +547,7 @@ export function DashboardPage() {
         </Alert>
       ) : null}
 
-      <section className="overview-grid" aria-label="Ledger overview">
+      <section className="overview-grid" aria-label="Usage overview">
         <AllowanceOverview activeConnections={activeConnections} />
         <section className="stat-stack" aria-label="At a glance">
           {stats.map((stat) => (

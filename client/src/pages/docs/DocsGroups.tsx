@@ -23,9 +23,9 @@ export function DocsGroupsPage() {
         <ol className="docs-steps">
           <li>
             <div>
-              <h3>Open your ledger</h3>
+              <h3>Open overview</h3>
               <p>
-                Sign in and open <Link to="/app">your ledger</Link>.
+                Sign in and open <Link to="/app">your overview</Link>.
               </p>
             </div>
           </li>
@@ -73,7 +73,7 @@ export function DocsGroupsPage() {
           </li>
           <li>
             If you already belong to the group and open a still-pending invitation for your email, the page offers to
-            open your ledger instead of joining twice.
+            open your overview instead of joining twice.
           </li>
           <li>
             Accepting adds you to the group, so current members can see your name and group activity. Requests you send

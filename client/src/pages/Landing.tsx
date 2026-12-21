@@ -1,6 +1,4 @@
-import { Fragment } from 'react';
 import {
-  Activity,
   ArrowDown,
   ArrowRight,
   Check,
@@ -11,7 +9,6 @@ import {
   ShieldCheck,
   Unplug,
   UserCheck,
-  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -38,24 +35,6 @@ const HERO_PROVIDERS = [
   },
 ];
 
-const HERO_LEDGER_NODES = [
-  {
-    icon: Users,
-    title: 'Groups & invites',
-    meta: 'Invite · revoke · remove',
-  },
-  {
-    icon: KeyRound,
-    title: 'Provider keys',
-    meta: 'Anthropic · OpenAI · OpenRouter',
-  },
-  {
-    icon: Activity,
-    title: 'OpenRouter usage',
-    meta: 'Spend & limits when reported',
-  },
-];
-
 const PROVIDER_DOCS = [
   {
     name: 'Anthropic',
@@ -71,28 +50,32 @@ const PROVIDER_DOCS = [
   },
 ];
 
-type FeatureGlyphKind = 'group' | 'visibility' | 'keys' | 'usage';
+interface FeatureIllustration {
+  src: string;
+  width: number;
+  height: number;
+}
 
-const AVAILABLE_FEATURES: Array<{ title: string; body: string; glyph: FeatureGlyphKind }> = [
+const AVAILABLE_FEATURES: Array<{ title: string; body: string; illustration: FeatureIllustration }> = [
   {
     title: 'Private groups and invitations',
     body: 'Create a private group, invite by email, revoke unused links, and remove members at once.',
-    glyph: 'group',
+    illustration: { src: '/illustrations/undraw/invite-only_373f.svg', width: 799, height: 775 },
   },
   {
     title: 'Visibility stays private',
     body: 'Group content is visible to current members; only owners manage invitations and members.',
-    glyph: 'visibility',
+    illustration: { src: '/illustrations/undraw/private-files_m2bw.svg', width: 801, height: 745 },
   },
   {
     title: 'Provider connections',
     body: 'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    glyph: 'keys',
+    illustration: { src: '/illustrations/undraw/plug-in_hy0z.svg', width: 960, height: 644 },
   },
   {
     title: 'OpenRouter usage',
     body: 'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
-    glyph: 'usage',
+    illustration: { src: '/illustrations/undraw/analytics_6mru.svg', width: 762, height: 690 },
   },
 ];
 
@@ -127,7 +110,7 @@ const HOUSE_RULES: Array<{ icon: LucideIcon; title: string; body: string }> = [
   },
   {
     icon: MessageSquareOff,
-    title: 'Prompts and responses stay out of the ledger',
+    title: 'Prompts and responses stay private',
     body: 'Family Gateway records usage amounts, not the content of your work.',
   },
   {
@@ -160,139 +143,39 @@ function HeroProviderLogos() {
   );
 }
 
-function HeroLedgerIllustration() {
+function HeroIllustration() {
   return (
-    <figure
-      className="hero-ledger"
-      data-illustration="hero-ledger"
-      aria-label="Ledger preview: private groups and invitations, provider keys, and OpenRouter usage"
-    >
-      <div className="hero-ledger__sheet" aria-hidden="true">
-        <div className="hero-ledger__head">
-          <span className="hero-ledger__title">Ledger preview</span>
-          <span className="hero-ledger__chip">
-            <LockKeyhole size={12} strokeWidth={1.75} aria-hidden="true" />
-            Private group
-          </span>
-        </div>
-        <div className="hero-ledger__flow">
-          {HERO_LEDGER_NODES.map((node, index) => {
-            const NodeIcon = node.icon;
-            return (
-              <Fragment key={node.title}>
-                <div className="hero-ledger__node">
-                  <div className="hero-ledger__node-head">
-                    <span className="hero-ledger__node-icon" aria-hidden="true">
-                      <NodeIcon size={16} strokeWidth={1.75} />
-                    </span>
-                    <span className="hero-ledger__node-title">{node.title}</span>
-                  </div>
-                  <span className="hero-ledger__node-meta">{node.meta}</span>
-                </div>
-                {index < HERO_LEDGER_NODES.length - 1 ? <span className="hero-ledger__connector" /> : null}
-              </Fragment>
-            );
-          })}
-        </div>
-      </div>
+    <figure className="hero-illustration">
+      <img
+        data-illustration="hero-undraw"
+        src="/illustrations/undraw/online-community_3o0l.svg"
+        alt="Illustration of three private community members connected through messages"
+        width={799}
+        height={592}
+        decoding="async"
+        fetchPriority="high"
+      />
     </figure>
-  );
-}
-
-function FeatureGlyph({ kind }: { kind: FeatureGlyphKind }) {
-  return (
-    <svg
-      className="feature-glyph"
-      data-illustration="feature-glyph"
-      aria-hidden="true"
-      focusable="false"
-      viewBox="0 0 96 64"
-      fill="none"
-    >
-      <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        {kind === 'group' ? (
-          <>
-            <circle cx="16" cy="16" r="6" />
-            <circle cx="16" cy="48" r="6" />
-            <circle cx="38" cy="32" r="6" />
-            <path d="M22 18 L32 28" />
-            <path d="M22 46 L32 36" />
-            <path d="M44 32 H56" />
-            <rect x="56" y="14" width="34" height="36" rx="4" />
-            <rect x="67" y="31" width="12" height="10" rx="2" className="illustration-accent" />
-            <path d="M70 31 V27 A3 3 0 0 1 76 27 V31" className="illustration-accent" />
-            <circle cx="73" cy="36" r="1.2" fill="var(--color-accent-strong)" stroke="none" />
-          </>
-        ) : null}
-        {kind === 'visibility' ? (
-          <>
-            <path d="M48 6 L76 16 V32 C76 46 63 55 48 59 C33 55 20 46 20 32 V16 Z" />
-            <circle cx="38" cy="27" r="4" />
-            <circle cx="58" cy="27" r="4" />
-            <circle cx="48" cy="42" r="4" className="illustration-accent" />
-            <path d="M42 27 H54" />
-            <path d="M40 30 L46 39" />
-            <path d="M56 30 L50 39" />
-          </>
-        ) : null}
-        {kind === 'keys' ? (
-          <>
-            <circle cx="18" cy="32" r="8" className="illustration-accent" />
-            <path d="M26 32 H44" className="illustration-accent" />
-            <path d="M36 32 V38 M42 32 V36" className="illustration-accent" />
-            <path d="M44 32 H54" />
-            <rect x="54" y="12" width="32" height="40" rx="4" />
-            <circle cx="65" cy="22" r="2.5" />
-            <circle cx="65" cy="32" r="2.5" />
-            <circle cx="65" cy="42" r="2.5" />
-            <path d="M72 22 H78 M72 32 H78 M72 42 H78" />
-          </>
-        ) : null}
-        {kind === 'usage' ? (
-          <>
-            <rect x="18" y="8" width="60" height="48" rx="4" />
-            <path d="M18 20 H78" />
-            <path d="M28 30 H68 M28 48 H56" />
-            <polyline points="28,40 38,40 44,31 52,45 60,37 68,37" className="illustration-accent" />
-          </>
-        ) : null}
-      </g>
-    </svg>
   );
 }
 
 function RulesIllustration() {
   return (
-    <figure
-      className="rules-illustration"
-      data-illustration="rules-ledger"
-      role="img"
-      aria-label="Ledger illustration: private keys, private content, and recorded decisions"
-    >
-      <svg viewBox="0 0 280 128" fill="none" aria-hidden="true" focusable="false">
-        <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="24" y="12" width="232" height="104" rx="4" />
-          <path d="M24 32 H256" />
-          <path d="M44 22 H92" />
-          <path d="M204 32 V116" />
-          <path d="M62 46 H184 M62 73 H184 M62 100 H184" />
-          <circle cx="44" cy="46" r="4" className="illustration-accent" />
-          <path d="M48 46 H56 M52 46 V50" className="illustration-accent" />
-          <rect x="39" y="67" width="12" height="10" rx="2" />
-          <path d="M39 77 L51 67" />
-          <path d="M39 98 L44 103 L53 93" />
-          <circle cx="226" cy="74" r="16" className="illustration-accent" />
-          <rect x="219" y="72" width="14" height="12" rx="2" className="illustration-accent" />
-          <path d="M222 72 V68 A4 4 0 0 1 230 68 V72" className="illustration-accent" />
-          <circle cx="226" cy="78" r="1.4" fill="var(--color-accent-strong)" stroke="none" />
-        </g>
-      </svg>
+    <figure className="rules-illustration">
+      <img
+        data-illustration="rules-undraw"
+        src="/illustrations/undraw/security-on_3ykb.svg"
+        alt="Illustration of a shield with a check mark representing privacy and recorded decisions"
+        width={799}
+        height={552}
+        decoding="async"
+      />
     </figure>
   );
 }
 
 export function LandingPage() {
-  useDocumentTitle('Private AI allowance ledger');
+  useDocumentTitle('Private AI allowance workspace');
   const { session } = useSession();
   const authenticated = Boolean(session?.authenticated);
 
@@ -301,10 +184,10 @@ export function LandingPage() {
       <section className="hero">
         <div className="container">
           <div className="landing-hero">
-            <p className="hero-eyebrow">Private AI allowance ledger</p>
+            <p className="hero-eyebrow">Private AI allowance workspace</p>
             <h1 className="hero-title">Share the AI usage you don’t need</h1>
             <p className="hero-lede">
-              A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.
+              A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.
             </p>
             <p className="hero-availability">
               Private groups and OpenRouter usage today; allowance sharing is planned.
@@ -312,7 +195,7 @@ export function LandingPage() {
             <div className="hero-actions">
               {authenticated ? (
                 <Button asChild size="lg">
-                  <Link to="/app">Open your ledger</Link>
+                  <Link to="/app">Open dashboard</Link>
                 </Button>
               ) : (
                 <Button asChild size="lg">
@@ -327,7 +210,7 @@ export function LandingPage() {
               </Button>
             </div>
             <HeroProviderLogos />
-            <HeroLedgerIllustration />
+            <HeroIllustration />
           </div>
         </div>
       </section>
@@ -402,7 +285,17 @@ export function LandingPage() {
                   </div>
                   <div className="today-feature__main">
                     <p className="today-feature__body">{feature.body}</p>
-                    <FeatureGlyph kind={feature.glyph} />
+                    <figure className="today-feature__art">
+                      <img
+                        data-illustration="feature-undraw"
+                        src={feature.illustration.src}
+                        alt=""
+                        aria-hidden="true"
+                        width={feature.illustration.width}
+                        height={feature.illustration.height}
+                        decoding="async"
+                      />
+                    </figure>
                   </div>
                 </li>
               ))}

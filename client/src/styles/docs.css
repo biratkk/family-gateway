@@ -34,7 +34,7 @@
   min-height: var(--tap);
   padding-inline: var(--space-4);
   border: var(--rule-hair) solid var(--color-control-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-button);
   background: var(--color-card);
   color: var(--color-ink);
   font-size: var(--text-sm);
@@ -66,7 +66,7 @@
   display: flex;
   padding: var(--space-4);
   border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-base);
   background: var(--color-card);
 }
 
@@ -228,7 +228,7 @@
   align-items: center;
   min-height: var(--tap);
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-button);
   color: var(--color-ink-2);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -455,7 +455,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Cards and status ledger */
+/* Cards and status overview */
 
 .docs-link-grid {
   display: grid;
@@ -478,7 +478,7 @@
   min-height: var(--tap);
   padding: var(--space-5);
   border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-base);
   background: var(--color-card);
   color: var(--color-ink);
   text-decoration: none;

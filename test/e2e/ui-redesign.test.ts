@@ -113,7 +113,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 test('landing redesign keeps the honest gating, real logo, and responsive navigation', async () => {
@@ -280,8 +280,8 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   }
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
-  const overview = page.getByRole('region', { name: 'Ledger overview' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
+  const overview = page.getByRole('region', { name: 'Usage overview' });
   await overview.waitFor({ state: 'visible' });
   const atAGlance = page.getByRole('region', { name: 'At a glance' });
   await atAGlance.waitFor({ state: 'visible' });
@@ -361,7 +361,7 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
   assert.equal((await page.content()).includes('NaN'), false, 'zero limit never produces NaN');
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await overview.waitFor({ state: 'visible' });
   assert.equal(await statValue('Active connections'), '2');
   assert.match(await overview.innerText(), /150% of reported limit used/);
@@ -417,7 +417,7 @@ test('dashboard shows real allowance analytics, updates on refresh, and pages fi
     await assertNoOverflow(page, width, 'tools');
 
     await page.goto(`${server.baseUrl}/app`);
-    await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
     await assertNoOverflow(page, width, 'dashboard');
     await assertTouchTargets(page, `dashboard ${width}`);
     if (width < 900) {
@@ -462,8 +462,8 @@ test('invitation and auth screens keep the system on mobile and complete the joi
   await assertNoOverflow(page, 320, 'joined group');
 
   await page.goto(`${server.baseUrl}/not-a-real-route`);
-  await page.getByRole('heading', { name: 'That page is not in the ledger', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(await page.getByText('That page is not in the ledger.', { exact: true }).count(), 0, 'not-found headline has no trailing period');
+  await page.getByRole('heading', { name: 'That page was not found', exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await page.getByText('That page was not found.', { exact: true }).count(), 0, 'not-found headline has no trailing period');
   await assertNoOverflow(page, 375, 'not found');
 
   assert.deepEqual(errors, []);

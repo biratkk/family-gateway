@@ -13,7 +13,7 @@ async function devSignIn(page: Page, server: RunningServer): Promise<void> {
   await page.locator('#dev-name').fill('Tools E2E');
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 test('OpenCode pilot UI issues a one-time credential, hides it after reload, and lets the owner revoke it', async () => {

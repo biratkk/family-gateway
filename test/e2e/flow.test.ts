@@ -144,7 +144,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
   await page.getByTestId('nav-user').waitFor({ state: 'visible' });
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function createGroup(page: Page, name: string): Promise<string> {
@@ -241,7 +241,7 @@ test('landing page leads with positive available features, labels planned sharin
   await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
   const text = await page.locator('body').innerText();
   for (const expected of [
-    'A quiet ledger for private groups to connect provider keys and follow OpenRouter usage in one place.',
+    'A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.',
     'See what works today',
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
     'A request is a promise, not a transfer',
@@ -361,7 +361,7 @@ test('Google sign-in creates an account, repeat sign-in returns to it, and sign-
   ]);
   await page.getByTestId('nav-user').waitFor({ state: 'visible' });
   assert.match(await page.getByTestId('nav-user').innerText(), /Ada Lovelace/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 
   const first = await evaluateJson<{
     body: { authenticated: boolean; user: { id: string; email: string; name: string } };
@@ -548,14 +548,14 @@ test('private group invites work once, revoked and mismatched invites fail, and 
   const graceRequests = await evaluateJson<{ status: number }>(grace, `/api/groups/${groupId}/requests`);
   assert.equal(graceRequests.status, 404);
   await grace.goto(`${server.baseUrl}/app`);
-  await grace.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await grace.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await grace.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
   assert.equal(await grace.locator(`a[href="/app/groups/${groupId}"]`).count(), 0);
   assert.match(await grace.locator('body').innerText(), /You were removed from Lovelace House/);
 
   await owner.page.getByRole('button', { name: 'Delete group' }).click();
   await owner.page.waitForURL(/\/app$/);
-  await owner.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await owner.page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await owner.page.getByText('You are not in a group yet.').waitFor({ state: 'visible' });
 
   assert.deepEqual(ownerErrors, []);
@@ -836,7 +836,7 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const dashboardText = await page.locator('section[aria-labelledby="allowances-title"]').innerText();
   assert.ok(dashboardText.includes('OpenRouter · Household key'));
   assert.ok(dashboardText.includes('Provider-reported limit'));
@@ -911,7 +911,7 @@ test('legacy OpenRouter snapshots stay unverified until refreshed', async () => 
   assert.equal(stillUnverifiedText.includes('Remaining: $15.00'), false);
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
   const dashboardLegacy = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Legacy key' });
   await dashboardLegacy.waitFor({ state: 'visible' });
@@ -995,7 +995,7 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
   });
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
   const dashCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Dash key' });
   const missingCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Dash missing' });
@@ -1212,7 +1212,7 @@ test('stale list loads do not replace newer refreshed figures on dashboard or pr
   });
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const allowances = page.locator('section[aria-labelledby="allowances-title"]');
   const dashboardCard = allowances.locator('article.ledger-row').filter({ hasText: 'OpenRouter · Stale key' });
   await dashboardCard.waitFor({ state: 'visible' });
@@ -1449,7 +1449,7 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   await sam.getByRole('heading', { level: 1, name: 'Sharing Lab' }).waitFor({ state: 'visible' });
   await sam.getByText('No requests involving you in this group yet.').waitFor({ state: 'visible' });
   await sam.goto(`${server.baseUrl}/app`);
-  await sam.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await sam.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   assert.match(await sam.locator('body').innerText(), /No requests involving you yet\./);
   const samSession = await evaluateJson<{ body: { authenticated: boolean } }>(sam, '/api/session');
   assert.equal(samSession.body.authenticated, true);
@@ -1505,12 +1505,12 @@ test('allowance requests are refused with an honest reason, change nothing, and 
 test('request history is visible only to current group members who are parties', async () => {
   upstream.openRouter = () => ({
     status: 200,
-    body: { data: { label: 'Quiet ledger key', limit: 20, limit_remaining: 16, usage: 4, limit_reset: 'weekly' } },
+    body: { data: { label: 'Quiet usage key', limit: 20, limit_remaining: 16, usage: 4, limit_reset: 'weekly' } },
   });
   const ownerPage = await newPage();
   const ownerErrors = collectPageErrors(ownerPage.page, 'ivy');
   await devSignIn(ownerPage.page, { email: 'ivy.owner@example.test', name: 'Ivy Owner' });
-  const groupName = 'Quiet Ledger';
+  const groupName = 'Quiet Usage';
   const groupId = await createGroup(ownerPage.page, groupName);
   const mayaInvite = await createInvite(ownerPage.page, 'maya.member@example.test');
   const theoInvite = await createInvite(ownerPage.page, 'theo.third@example.test');
@@ -1534,8 +1534,8 @@ test('request history is visible only to current group members who are parties',
   await ownerPage.page.goto(`${server.baseUrl}/app/providers`);
   await ownerPage.page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   await chooseOption(ownerPage.page, '#connect-provider', 'OpenRouter');
-  await ownerPage.page.locator('#connect-label').fill('Quiet ledger key');
-  await ownerPage.page.locator('#connect-key').fill('sk-or-v1-quiet-ledger-key-1234');
+  await ownerPage.page.locator('#connect-label').fill('Quiet usage key');
+  await ownerPage.page.locator('#connect-key').fill('sk-or-v1-quiet-usage-key-1234');
   await ownerPage.page.getByRole('button', { name: 'Verify and connect' }).click();
   await ownerPage.page.getByRole('status').filter({ hasText: /OpenRouter key verified/ }).waitFor({ state: 'visible' });
 
@@ -1594,7 +1594,7 @@ test('request history is visible only to current group members who are parties',
   const theoActivity = theoPage.page.locator('section[aria-labelledby="activity-title"]');
   assert.equal((await theoActivity.innerText()).toLowerCase().includes('sent an allowance request'), false);
   await theoPage.page.goto(`${server.baseUrl}/app`);
-  await theoPage.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await theoPage.page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await theoPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
   assert.equal((await theoPage.page.locator('body').innerText()).includes(message), false);
   const theoRequests = await evaluateJson<{ body: { requests: unknown[] } }>(theoPage.page, '/api/requests');
@@ -1620,7 +1620,7 @@ test('request history is visible only to current group members who are parties',
 
   await mayaPage.page.getByRole('button', { name: 'Leave group' }).click();
   await mayaPage.page.waitForURL(/\/app$/);
-  await mayaPage.page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await mayaPage.page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await mayaPage.page.getByText('No requests involving you yet.').waitFor({ state: 'visible' });
   assert.equal((await mayaPage.page.locator('body').innerText()).includes(message), false);
   const mayaAfterLeave = await evaluateJson<{ body: { requests: unknown[] } }>(mayaPage.page, '/api/requests');
@@ -1656,7 +1656,7 @@ test('request history is visible only to current group members who are parties',
   await theoPage.context.close();
 });
 
-test('members can leave a shared group and lose access to its ledger', async () => {
+test('members can leave a shared group and lose access to its group data', async () => {
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'leave');
   await devSignIn(page, { email: 'lena.owner@example.test', name: 'Lena Owner' });

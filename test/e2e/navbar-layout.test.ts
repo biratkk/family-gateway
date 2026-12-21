@@ -80,7 +80,7 @@ async function devSignIn(page: Page, email: string, name: string): Promise<void>
   await page.locator('#dev-name').fill(name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function activeDescriptor(page: Page): Promise<FocusDescriptor> {
@@ -220,7 +220,7 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
   assert.ok(layout.triggerLeft >= layout.signInRight - 1, 'theme toggle sits after Sign in inside the right container');
   assert.ok(layout.triggerRight <= layout.contentRight + 1, 'theme toggle fits inside the header');
   assert.ok(layout.triggerWidth >= 44 && layout.triggerHeight >= 44, 'theme toggle keeps a 44px target');
-  assert.equal(layout.triggerRadius, 4, 'theme toggle keeps 4px corners');
+  assert.equal(layout.triggerRadius, 12, 'theme toggle uses 12px button corners');
   assert.equal(layout.menuToggleDisplay, 'none', 'mobile menu control is hidden on desktop');
 
   const anchors = await page.evaluate(() => {
@@ -295,12 +295,12 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'navbar-desktop-app');
   await devSignIn(page, 'navbar.app@example.test', 'Alexandria Cassandra Montgomery-Wellington');
-  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  assert.equal(await page.title(), 'Overview · Family Gateway');
 
   const layout = await readHeaderLayout(page);
   assert.deepEqual(layout.directChildren, ['brand', 'nav-right']);
   assert.deepEqual(layout.navRightChildren, ['nav-links', 'nav-actions']);
-  assert.deepEqual(layout.navLinkLabels, ['Ledger', 'Providers', 'Coding tools', 'Docs']);
+  assert.deepEqual(layout.navLinkLabels, ['Overview', 'Providers', 'Coding tools', 'Docs']);
   assert.equal(layout.containsProviderStatusLink, false);
   assert.equal(layout.signOutVisible, true, 'Sign out remains available');
   assert.equal(layout.navUserVisible, true, 'signed-in user label remains available on desktop');
@@ -319,7 +319,7 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
   assert.equal(await docsLink.getAttribute('href'), '/docs');
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const focusOrder: FocusDescriptor[] = [];
   for (let index = 0; index < 8; index += 1) {
@@ -330,7 +330,7 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
   assert.match(focusOrder[1]?.className ?? '', /\bbrand\b/);
   assert.deepEqual(
     focusOrder.slice(2, 6).map((item) => item.text),
-    ['Ledger', 'Providers', 'Coding tools', 'Docs'],
+    ['Overview', 'Providers', 'Coding tools', 'Docs'],
   );
   assert.equal(focusOrder[6]?.text, 'Sign out');
   assert.equal(focusOrder[7]?.testId, 'theme-menu-trigger');
@@ -339,7 +339,7 @@ test('signed-in desktop header keeps Docs and account controls in the right cont
     await assertNoOverflow(page, width, 'signed-in header');
     if (width >= 900) {
       const sized = await readHeaderLayout(page);
-      assert.deepEqual(sized.navLinkLabels, ['Ledger', 'Providers', 'Coding tools', 'Docs']);
+      assert.deepEqual(sized.navLinkLabels, ['Overview', 'Providers', 'Coding tools', 'Docs']);
       assert.equal(sized.signOutVisible, true);
       assert.ok(sized.linksLeft >= sized.brandRight - 1, `links do not overlap brand at ${width}px`);
       assert.ok(sized.actionsLeft >= sized.linksRight - 1, `actions do not overlap links at ${width}px`);
@@ -424,7 +424,7 @@ test('mobile menus keep auth and Docs navigation, theme options, 44px targets, k
   for (const target of await sheet.locator('.nav-link, .theme-option').all()) {
     const box = await target.boundingBox();
     assert.ok(box && box.width >= 44 && box.height >= 44, 'mobile menu targets stay at least 44x44');
-    assert.equal(await target.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '4px');
+    assert.equal(await target.evaluate((element) => getComputedStyle(element).borderTopLeftRadius), '12px');
   }
   await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'hidden' });
@@ -448,7 +448,7 @@ test('mobile menus keep auth and Docs navigation, theme options, 44px targets, k
   await page.locator('#dev-name').fill('Mobile Nav Tester');
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 
   for (const width of [320, 375, 414]) {
     await assertNoOverflow(page, width, 'mobile signed-in header');
@@ -464,7 +464,7 @@ test('mobile menus keep auth and Docs navigation, theme options, 44px targets, k
   await appSheet.waitFor({ state: 'visible' });
   assert.deepEqual(
     await appSheet.locator('.nav-link').allInnerTexts(),
-    ['Ledger', 'Providers', 'Coding tools', 'Docs'],
+    ['Overview', 'Providers', 'Coding tools', 'Docs'],
     'signed-in mobile menu preserves all account navigation and Docs',
   );
   assert.equal(await appSheet.getByRole('link', { name: 'Provider status', exact: true }).count(), 0);

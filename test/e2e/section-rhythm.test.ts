@@ -70,7 +70,7 @@ async function devSignIn(page: Page, email: string, name: string): Promise<void>
   await page.locator('#dev-name').fill(name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function readLandingReport(page: Page): Promise<LandingReport> {

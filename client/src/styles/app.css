@@ -1,4 +1,4 @@
-/* Hallmark · macrostructure: Workbench (app) + Marquee Hero (landing) · genre: modern-minimal · theme: Ledger Console (custom) · nav: N1b Canonical top bar with active pill · footer: Ft2 Compact footer */
+/* Hallmark · macrostructure: Workbench (app) + Marquee Hero (landing) · genre: modern-minimal · theme: Gateway Console (custom) · nav: N1b Canonical top bar with active pill · footer: Ft2 Compact footer */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R4 V5 */
 
 @import 'tailwindcss';
@@ -102,6 +102,12 @@
     color: inherit;
   }
 
+  button,
+  [role='button'],
+  [data-slot='button'] {
+    border-radius: var(--radius-button);
+  }
+
   code,
   kbd,
   pre {
@@ -198,7 +204,7 @@
     background: var(--color-ink);
     color: var(--color-paper);
     padding: var(--space-2) var(--space-4);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-button);
     font-size: var(--text-sm);
     font-weight: 500;
     text-decoration: none;
@@ -274,7 +280,7 @@
     height: var(--tap);
     min-width: var(--tap);
     padding-inline: 14px;
-    border-radius: var(--radius-base);
+    border-radius: var(--radius-button);
     font-size: var(--text-sm);
     font-weight: 500;
     color: var(--color-ink-2);
@@ -318,7 +324,7 @@
     height: var(--tap);
     min-width: var(--tap);
     padding-inline: 18px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-button);
     background: var(--color-accent);
     color: var(--color-accent-ink);
     font-size: 0.8125rem;
@@ -344,7 +350,7 @@
     height: var(--tap);
     flex: none;
     border: var(--rule-hair) solid var(--color-control-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-button);
     background: var(--color-card);
     color: var(--color-ink);
     cursor: pointer;
@@ -371,7 +377,7 @@
 
   .nav-sheet .nav-link {
     height: var(--tap);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-button);
     padding-inline: 14px;
   }
 
@@ -441,7 +447,7 @@
     min-height: var(--tap);
     padding: var(--space-2) var(--space-3);
     border: var(--rule-hair) solid var(--color-control-border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-button);
     background: var(--color-card);
     color: var(--color-ink-2);
     font-size: var(--text-sm);
@@ -815,7 +821,7 @@
     gap: var(--space-4);
     padding: var(--space-5);
     border: var(--rule-hair) solid var(--color-rule);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
     min-width: 0;
   }
@@ -875,7 +881,7 @@
 
   .ledger {
     border: var(--rule-hair) solid var(--color-rule);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-card);
     min-width: 0;
   }
@@ -1558,7 +1564,7 @@
     margin: 0;
     padding: var(--space-2) var(--space-5);
     border: var(--rule-hair) solid var(--color-rule);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
     min-width: 0;
   }
@@ -1626,7 +1632,7 @@
     gap: var(--space-2);
     padding: var(--space-5);
     border: var(--rule-hair) solid var(--color-rule);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
     min-width: 0;
   }
@@ -1682,7 +1688,7 @@
     gap: var(--space-2);
     padding: var(--space-5);
     border: var(--rule-hair) solid var(--color-rule);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
     min-width: 0;
   }
@@ -1714,7 +1720,7 @@
     gap: var(--space-4);
     padding: var(--space-5);
     border: var(--rule-hair) solid var(--color-rule);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
     min-width: 0;
   }
@@ -1940,7 +1946,7 @@
     gap: var(--space-3);
     padding: var(--space-5);
     border: 1px dashed var(--color-rule-2);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
   }
 
@@ -1965,7 +1971,7 @@
     padding: var(--space-4);
     background: var(--color-paper-2);
     border: var(--rule-hair) solid transparent;
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     min-width: 0;
   }
 
@@ -2009,7 +2015,7 @@
   .empty-note {
     padding: var(--space-4) var(--space-5);
     border: 1px dashed var(--color-rule-2);
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-base);
     background: var(--color-paper-2);
     color: var(--color-ink-2);
     font-size: var(--text-sm);
@@ -2180,7 +2186,7 @@
   margin-top: var(--space-4);
   padding: var(--space-5);
   border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-base);
   background: var(--color-paper-2);
   min-width: 0;
 }

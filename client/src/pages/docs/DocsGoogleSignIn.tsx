@@ -17,7 +17,7 @@ export function DocsGoogleSignInPage() {
           <li>Your first successful Google sign-in creates your Family Gateway account.</li>
           <li>Later sign-ins with the same Google account return to the same Family Gateway account.</li>
           <li>
-            After sign-in you return to the page you started from, such as an invitation link, or to your ledger.
+            After sign-in you return to the page you started from, such as an invitation link, or to your overview.
           </li>
           <li>
             Sign-in uses state, nonce, and PKCE checks, an opaque HttpOnly session cookie backed by a server-side session,
@@ -36,7 +36,7 @@ export function DocsGoogleSignInPage() {
           disconnect provider keys stored on your Family Gateway account.
         </p>
         <p>
-          To use a different Google account, sign out from your ledger, then sign in again. On an invitation page with
+          To use a different Google account, sign out from your overview, then sign in again. On an invitation page with
           the wrong account, use <strong>Sign out and switch account</strong>.
         </p>
       </DocsSection>

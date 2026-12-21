@@ -7,7 +7,7 @@ import { useSession } from '../lib/session.tsx';
 import type { SessionResponse } from '../lib/types.ts';
 
 const APP_LINKS = [
-  { to: '/app', label: 'Ledger', end: true },
+  { to: '/app', label: 'Overview', end: true },
   { to: '/app/providers', label: 'Providers', end: false },
   { to: '/app/tools', label: 'Coding tools', end: false },
   { to: '/docs', label: 'Docs', end: false },
@@ -280,7 +280,7 @@ export function SiteFooter() {
           <div>
             <Brand to="/" label="Family Gateway home" />
             <p className="footer-note">
-              A private ledger for sharing AI usage allowances inside a group. Sharing stays off in Family Gateway until
+              A private workspace for sharing AI usage allowances inside a group. Sharing stays off in Family Gateway until
               a verified provider-supported member-sharing mechanism exists.
             </p>
           </div>

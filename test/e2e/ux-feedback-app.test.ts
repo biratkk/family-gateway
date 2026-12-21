@@ -63,7 +63,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 async function createGroup(page: Page, name: string): Promise<string> {
@@ -448,7 +448,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
 
   await connectOpenRouter(page, 'Daily window key', dailyKey);
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const dailyData = await readProviderData();
   const dailyConnection = dailyData.connections.find((connection) => connection.label === 'Daily window key');
   assert.ok(dailyConnection?.usage.resetsAt);
@@ -464,7 +464,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
 
   await connectOpenRouter(page, 'Weekly window key', weeklyKey);
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const bothData = await readProviderData();
   const weeklyConnection = bothData.connections.find((connection) => connection.label === 'Weekly window key');
   assert.ok(weeklyConnection?.verifiedAt);
@@ -497,7 +497,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     );
   });
   await page.reload();
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const staleDailyText = await badgeText();
   assert.ok(
     staleDailyText.includes('Daily usage window: Estimate expired · refresh to update · last verified Jan 1, 2020, 12:00 AM UTC'),
@@ -549,7 +549,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
     );
   });
   await page.reload();
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const staleWeeklyText = await badgeText();
   assert.ok(
     staleWeeklyText.includes(
@@ -616,7 +616,7 @@ test('dashboard usage window badges show real provider data, freshness, and unav
   await devSignIn(noLimitPage, { email: 'windows.nolimit@example.test', name: 'No Limit Owner' });
   await connectOpenRouter(noLimitPage, 'No limit window key', 'sk-or-v1-no-limit-window-key-9012');
   await noLimitPage.goto(`${server.baseUrl}/app`);
-  await noLimitPage.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await noLimitPage.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const noLimitBadgeText = (await noLimitPage.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
   assert.equal(noLimitBadgeText, 'Daily usage window: Not available Weekly window limit: Unknown');
   assert.equal(noLimitBadgeText.includes('$'), false, 'unknown provider limit never shows an invented amount');
@@ -663,7 +663,7 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
     );
   });
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const freshMultiText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
   assert.ok(freshMultiText.includes('Daily usage window: Estimated reset'), 'fresh multiple daily connections keep estimated reset');
   assert.ok(
@@ -694,7 +694,7 @@ test('dashboard usage badges wrap long fresh, stale, and multiple-connection val
     );
   });
   await page.reload();
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const staleMultiText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
   assert.ok(
     staleMultiText.includes('Daily usage window: Estimate expired · refresh to update · last verified varies by connection'),
@@ -760,7 +760,7 @@ test('expired snapshots warn on every usage surface, retain last verified figure
   });
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const headerText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
   assert.match(
     headerText,
@@ -900,7 +900,7 @@ test('expired snapshots warn on every usage surface, retain last verified figure
     assert.deepEqual(expiredBadgeFits, { inside: true, unclipped: true });
   }
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   for (const width of [320, 375, 414, 768, 1280]) {
     await assertNoOverflow(page, width, `stale dashboard ${width}px`);
     const expiredWarningFits = await page.locator('.overview-panel .usage-warning-badge').evaluate((element) => {
@@ -946,7 +946,7 @@ test('expired snapshots warn on every usage surface, retain last verified figure
   assert.equal(await refreshedCard.locator('.allowance-meter__fill--stale').count(), 0);
 
   await page.goto(`${server.baseUrl}/app`);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   const refreshedHeaderText = (await page.locator('.dashboard-windows').innerText()).replace(/\s+/g, ' ');
   assert.equal(refreshedHeaderText.includes('Estimate expired'), false, 'refresh clears the expired window warning');
   assert.match(refreshedHeaderText, /Daily usage window: Reset time unknown/, 'remaining unknown-reset connection is still surfaced');

@@ -341,7 +341,7 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
-  assert.equal(await page.title(), 'Private AI allowance ledger · Family Gateway');
+  assert.equal(await page.title(), 'Private AI allowance workspace · Family Gateway');
   await assertNamedControls(page, 'landing');
 
   await page.keyboard.press('Tab');
@@ -378,10 +378,10 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   const googleLink = page.getByRole('link', { name: 'Continue with Google', exact: true });
   await assertFocusIndicator(page, 'Continue with Google link');
   await Promise.all([page.waitForURL(/\/app$/), page.keyboard.press('Enter')]);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await page.getByTestId('nav-user').waitFor({ state: 'visible' });
   assert.match(await page.getByTestId('nav-user').innerText(), /Ada Keyboard/);
-  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  assert.equal(await page.title(), 'Overview · Family Gateway');
   assert.equal(oidc.authorizeRequests.length, 1);
   await assertNamedControls(page, 'dashboard');
   await assertFitsWidths(page, 'dashboard', [320, 375, 414, 1280]);
@@ -494,23 +494,23 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   await page.keyboard.press('Enter');
   await page.getByRole('status').filter({ hasText: /Refreshed Keyboard key\./ }).waitFor({ state: 'visible' });
 
-  const ledgerLink = page.getByRole('link', { name: 'Ledger', exact: true }).first();
+  const ledgerLink = page.getByRole('link', { name: 'Overview', exact: true }).first();
   await ledgerLink.focus();
   await Promise.all([page.waitForURL(/\/app$/), page.keyboard.press('Enter')]);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await page.waitForTimeout(120);
   assert.equal(
     await ledgerLink.evaluate((element) => element === document.activeElement),
     true,
     'route navigation keeps focus on the activated navigation control',
   );
-  await assertRouteLayout(page, 'ledger route');
+  await assertRouteLayout(page, 'overview route');
   await assertFocusInViewport(page, 'header navigation control');
-  const overview = page.getByRole('region', { name: 'Ledger overview' });
+  const overview = page.getByRole('region', { name: 'Usage overview' });
   await overview.waitFor({ state: 'visible' });
   assert.match(await overview.innerText(), /OpenRouter · Keyboard key/);
   assert.match(await overview.innerText(), /\$15\.00/);
-  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  assert.equal(await page.title(), 'Overview · Family Gateway');
 
   assert.deepEqual(errors, []);
   await context.close();
@@ -598,10 +598,10 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
     page.waitForURL(/\/app$/),
     page.getByRole('link', { name: 'Continue with Google', exact: true }).tap(),
   ]);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await page.getByTestId('nav-user').waitFor({ state: 'attached' });
   assert.match((await page.getByTestId('nav-user').textContent()) ?? '', /Grace Mobile/);
-  assert.equal(await page.title(), 'Your ledger · Family Gateway');
+  assert.equal(await page.title(), 'Overview · Family Gateway');
   await assertRouteLayout(page, 'dashboard initial load');
   await assertFitsWidths(page, 'dashboard', [320, 375, 414]);
   await assertTouchTargets(
@@ -683,9 +683,9 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
 
   await page.getByRole('button', { name: 'Open menu' }).tap();
   await page.locator('#app-menu').waitFor({ state: 'visible' });
-  await page.locator('#app-menu').getByRole('link', { name: 'Ledger' }).tap();
+  await page.locator('#app-menu').getByRole('link', { name: 'Overview' }).tap();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   await assertRouteLayout(page, 'dashboard route');
   await page.locator('.overview-panel').waitFor({ state: 'visible' });
@@ -695,7 +695,7 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
 
   await page.getByRole('button', { name: 'Open menu' }).tap();
   await page.locator('#app-menu').waitFor({ state: 'visible' });
-  await page.locator('#app-menu').getByRole('link', { name: 'Ledger' }).tap();
+  await page.locator('#app-menu').getByRole('link', { name: 'Overview' }).tap();
   await page.locator('#app-menu').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.activeElement?.id === 'main');
   await assertRouteLayout(page, 'mobile same-route navigation');

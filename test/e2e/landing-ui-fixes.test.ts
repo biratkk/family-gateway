@@ -70,7 +70,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.locator('#dev-name').fill(user.name);
   await page.getByRole('button', { name: 'Sign in for development' }).click();
   await page.waitForURL(/\/app$/);
-  await page.getByRole('heading', { name: 'Your ledger' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
 test('hero is centered and replaces the status mosaic with only small accessible Anthropic and OpenAI logos', async () => {
@@ -743,7 +743,7 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
   );
   assert.deepEqual(
     rules.map((rule) => rule.title),
-    ['Credentials stay private', 'Prompts and responses stay out of the ledger', 'Decisions are recorded'],
+    ['Credentials stay private', 'Prompts and responses stay private', 'Decisions are recorded'],
   );
   for (const rule of rules) {
     assert.equal(rule.icons, 1, `${rule.title} uses one existing lucide icon`);
@@ -793,7 +793,7 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
   assert.ok(footerReport.linkHeights.length >= 6);
   for (const height of footerReport.linkHeights) assert.ok(height >= 44, 'footer links keep 44px targets');
   assert.ok(footerReport.text.includes('Provider docs'), 'footer provider docs column remains');
-  assert.ok(footerReport.text.includes('A private ledger for sharing AI usage allowances inside a group.'));
+  assert.ok(footerReport.text.includes('A private workspace for sharing AI usage allowances inside a group.'));
   assert.ok(footerReport.text.includes('Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.'));
 
   assert.deepEqual(errors, []);
@@ -934,15 +934,50 @@ test('landing links and the signed-in provider, tools, and docs pages still work
   await context.close();
 });
 
-test('every landing section shows a meaningful accessible illustration at all breakpoints with contrast and reduced-motion support', async () => {
+test('every landing section shows local unDraw illustrations with meaningful alt text, loaded assets, and light or dark art plates', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'illustrations');
+  const imageRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.resourceType() === 'image') imageRequests.push(request.url());
+  });
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
+  const expectedAssets = {
+    hero: '/illustrations/undraw/online-community_3o0l.svg',
+    features: [
+      '/illustrations/undraw/invite-only_373f.svg',
+      '/illustrations/undraw/private-files_m2bw.svg',
+      '/illustrations/undraw/plug-in_hy0z.svg',
+      '/illustrations/undraw/analytics_6mru.svg',
+    ],
+    rules: '/illustrations/undraw/security-on_3ykb.svg',
+  };
+  for (const asset of [expectedAssets.hero, ...expectedAssets.features, expectedAssets.rules]) {
+    const response = await page.request.get(`${server.baseUrl}${asset}`);
+    assert.equal(response.status(), 200, `${asset} is served locally`);
+    assert.match(response.headers()['content-type'] ?? '', /image\/svg\+xml/);
+    const body = await response.text();
+    assert.match(body, /<svg[\s>]/, `${asset} is an SVG`);
+    assert.match(body, /#008256/i, `${asset} uses the local recoloured unDraw accent`);
+    assert.equal(/#6c63ff/i.test(body), false, `${asset} replaces the original unDraw accent`);
+    assert.equal(/<script|<foreignObject|onload=|href="https?:|url\(https?:/i.test(body), false, `${asset} contains no script or remote reference`);
+  }
+
+  const waitForIllustrations = async () => {
+    await page.waitForFunction(() => {
+      const images = Array.from(document.querySelectorAll<HTMLImageElement>('[data-illustration]')).filter(
+        (element) => element.tagName === 'IMG',
+      );
+      return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0);
+    });
+  };
+
   for (const width of [320, 375, 414, 768, 1024, 1280, 1440]) {
     await assertNoOverflow(page, width, 900, `illustrations ${width}px`);
+    await waitForIllustrations();
     const report = await page.evaluate(() => {
       const sections = [
         { id: 'hero', selector: '.hero' },
@@ -960,10 +995,10 @@ test('every landing section shows a meaningful accessible illustration at all br
           items: illustrations.map((element) => {
             const style = getComputedStyle(element);
             const rect = element.getBoundingClientRect();
-            const parts = element.matches('svg')
-              ? element.querySelectorAll('path, circle, rect, polyline, line').length
-              : element.querySelectorAll('[data-illustration] svg path, svg path, svg circle, svg rect, svg polyline, svg line').length;
+            const image = element.tagName === 'IMG' ? (element as HTMLImageElement) : null;
+            const figure = element.closest('figure') as HTMLElement | null;
             return {
+              tag: element.tagName,
               kind: element.getAttribute('data-illustration'),
               visible:
                 style.display !== 'none' &&
@@ -979,9 +1014,14 @@ test('every landing section shows a meaningful accessible illustration at all br
               bottom: rect.bottom + window.scrollY,
               sectionTop: sectionRect.top + window.scrollY,
               sectionBottom: sectionRect.bottom + window.scrollY,
-              svgParts: parts,
-              ariaLabel: element.getAttribute('aria-label'),
-              role: element.getAttribute('role'),
+              src: element.getAttribute('src'),
+              currentSrc: image?.currentSrc ?? null,
+              loaded: Boolean(image && image.complete && image.naturalWidth > 0),
+              alt: element.getAttribute('alt'),
+              ariaHidden: element.getAttribute('aria-hidden'),
+              figureDisplay: figure ? getComputedStyle(figure).display : null,
+              figureBackground: figure ? getComputedStyle(figure).backgroundColor : null,
+              svgParts: element.querySelectorAll('svg path, svg circle, svg rect, svg polyline, svg line').length,
             };
           }),
         };
@@ -989,111 +1029,95 @@ test('every landing section shows a meaningful accessible illustration at all br
     });
 
     const byId = Object.fromEntries(report.map((section) => [section.id, section]));
-    const hero = byId.hero?.items.find((item) => item.kind === 'hero-ledger');
-    assert.ok(hero, `${width}px: hero ledger illustration exists`);
-    assert.equal(hero.visible, true, `${width}px: hero ledger illustration is visible`);
-    assert.ok(hero.width >= 240 && hero.height >= 120, `${width}px: hero ledger has meaningful size (${hero.width}x${hero.height})`);
-    assert.ok(hero.left >= -1 && hero.right <= width + 1, `${width}px: hero ledger fits horizontally`);
-    assert.ok(hero.top >= hero.sectionTop - 1 && hero.bottom <= hero.sectionBottom + 1, `${width}px: hero ledger stays inside hero`);
-    assert.match(hero.ariaLabel ?? '', /Ledger preview/i, `${width}px: hero ledger is labelled`);
+    const hero = byId.hero?.items.find((item) => item.kind === 'hero-undraw');
+    assert.ok(hero, `${width}px: hero unDraw illustration exists`);
+    assert.equal(hero.tag, 'IMG');
+    assert.equal(hero.visible, true, `${width}px: hero illustration is visible`);
+    assert.equal(hero.loaded, true, `${width}px: hero illustration loads`);
+    assert.equal(hero.src, expectedAssets.hero);
+    assert.ok(hero.currentSrc?.startsWith(server.baseUrl), `${width}px: hero illustration loads from the app origin`);
+    assert.ok(hero.width >= 240 && hero.height >= 120, `${width}px: hero illustration has meaningful size (${hero.width}x${hero.height})`);
+    assert.ok(hero.left >= -1 && hero.right <= width + 1, `${width}px: hero illustration fits horizontally`);
+    assert.ok(hero.top >= hero.sectionTop - 1 && hero.bottom <= hero.sectionBottom + 1, `${width}px: hero illustration stays inside the hero`);
+    assert.match(hero.alt ?? '', /private community/i, `${width}px: hero illustration has meaningful alt text`);
+    assert.equal(hero.ariaHidden, null, `${width}px: hero illustration is exposed to assistive technology`);
+    assert.equal(hero.figureDisplay, 'block', `${width}px: hero illustration has a rendered figure plate`);
 
     const flow = byId['how-it-works']?.items.find((item) => item.kind === 'planned-flow');
-    assert.ok(flow, `${width}px: planned flow illustration exists`);
-    assert.equal(flow.visible, true, `${width}px: planned flow illustration is visible`);
+    assert.ok(flow, `${width}px: planned flow diagram exists`);
+    assert.equal(flow.visible, true, `${width}px: planned flow is visible`);
     assert.equal(byId['how-it-works']?.illustrationCount, 1);
     assert.ok(flow.width >= 240 && flow.height >= 140, `${width}px: planned flow has meaningful size (${flow.width}x${flow.height})`);
     assert.ok(flow.left >= -1 && flow.right <= width + 1, `${width}px: planned flow fits horizontally`);
     assert.ok(flow.top >= flow.sectionTop - 1 && flow.bottom <= flow.sectionBottom + 1, `${width}px: planned flow stays inside its section`);
-    assert.ok(flow.svgParts >= 4, `${width}px: planned flow draws meaningful SVG icons and arrows`);
+    assert.ok(flow.svgParts >= 4, `${width}px: planned flow keeps its functional SVG icons and arrows`);
 
-    const glyphs = byId['what-works-today']?.items ?? [];
-    assert.equal(glyphs.length, 4, `${width}px: every available feature has an illustration`);
-    for (const glyph of glyphs) {
-      assert.equal(glyph.kind, 'feature-glyph');
-      assert.equal(glyph.visible, true, `${width}px: feature glyph is visible`);
-      assert.ok(glyph.width >= 60 && glyph.height >= 40, `${width}px: feature glyph has meaningful size (${glyph.width}x${glyph.height})`);
-      assert.ok(glyph.left >= -1 && glyph.right <= width + 1, `${width}px: feature glyph fits horizontally`);
-      assert.ok(glyph.top >= glyph.sectionTop - 1 && glyph.bottom <= glyph.sectionBottom + 1, `${width}px: feature glyph stays inside its section`);
-      assert.ok(glyph.svgParts >= 4, `${width}px: feature glyph is a real SVG illustration`);
+    const features = byId['what-works-today']?.items ?? [];
+    assert.equal(features.length, 4, `${width}px: every available feature has an unDraw illustration`);
+    assert.deepEqual(
+      features.map((feature) => feature.src),
+      expectedAssets.features,
+      `${width}px: each feature uses its relevant local unDraw asset`,
+    );
+    for (const feature of features) {
+      assert.equal(feature.kind, 'feature-undraw');
+      assert.equal(feature.tag, 'IMG');
+      assert.equal(feature.visible, true, `${width}px: feature illustration is visible`);
+      assert.equal(feature.loaded, true, `${width}px: feature illustration loads`);
+      assert.ok(feature.currentSrc?.startsWith(server.baseUrl), `${width}px: feature illustration loads locally`);
+      assert.ok(feature.width >= 80 && feature.height >= 60, `${width}px: feature illustration has meaningful size (${feature.width}x${feature.height})`);
+      assert.ok(feature.left >= -1 && feature.right <= width + 1, `${width}px: feature illustration fits horizontally`);
+      assert.ok(feature.top >= feature.sectionTop - 1 && feature.bottom <= feature.sectionBottom + 1, `${width}px: feature illustration stays inside its section`);
+      assert.equal(feature.alt, '', `${width}px: feature illustration is decorative beside its text`);
+      assert.equal(feature.ariaHidden, 'true', `${width}px: feature illustration is hidden from assistive technology`);
     }
 
-    const rules = byId['house-rules']?.items.find((item) => item.kind === 'rules-ledger');
-    assert.ok(rules, `${width}px: house rules illustration exists`);
+    const rules = byId['house-rules']?.items.find((item) => item.kind === 'rules-undraw');
+    assert.ok(rules, `${width}px: house rules unDraw illustration exists`);
+    assert.equal(rules.tag, 'IMG');
     assert.equal(rules.visible, true, `${width}px: house rules illustration is visible`);
+    assert.equal(rules.loaded, true, `${width}px: house rules illustration loads`);
+    assert.equal(rules.src, expectedAssets.rules);
+    assert.ok(rules.currentSrc?.startsWith(server.baseUrl), `${width}px: house rules illustration loads locally`);
     assert.ok(rules.width >= 200 && rules.height >= 80, `${width}px: house rules illustration has meaningful size (${rules.width}x${rules.height})`);
     assert.ok(rules.left >= -1 && rules.right <= width + 1, `${width}px: house rules illustration fits horizontally`);
     assert.ok(rules.top >= rules.sectionTop - 1 && rules.bottom <= rules.sectionBottom + 1, `${width}px: house rules illustration stays inside its section`);
-    assert.equal(rules.role, 'img');
-    assert.equal(rules.ariaLabel, 'Ledger illustration: private keys, private content, and recorded decisions');
-    assert.ok(rules.svgParts >= 8, `${width}px: house rules illustration draws meaningful SVG shapes`);
+    assert.match(rules.alt ?? '', /shield with a check mark/i, `${width}px: house rules illustration has meaningful alt text`);
+    assert.equal(rules.ariaHidden, null, `${width}px: house rules illustration is exposed to assistive technology`);
   }
+
+  assert.equal(imageRequests.length > 0, true, 'landing requests its local illustration images');
+  assert.deepEqual(
+    imageRequests.filter((url) => !url.startsWith(server.baseUrl)),
+    [],
+    'landing illustrations never load from an external host or tracker',
+  );
+  assert.equal(imageRequests.some((url) => /undraw\.co/i.test(url)), false, 'undraw.co is not hotlinked at runtime');
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForTimeout(80);
-  const heroLedger = page.locator('.hero-ledger');
-  assert.equal(
-    await heroLedger.getAttribute('aria-label'),
-    'Ledger preview: private groups and invitations, provider keys, and OpenRouter usage',
-  );
-  const ledgerText = await heroLedger.innerText();
-  for (const label of ['Ledger preview', 'Groups & invites', 'Provider keys', 'OpenRouter usage']) {
-    assert.ok(ledgerText.includes(label), `hero ledger shows ${label}`);
-  }
-  assert.equal(/\d/.test(ledgerText), false, 'hero ledger contains no invented usage figures or metrics');
-  assert.equal(await heroLedger.locator('.hero-ledger__sheet').getAttribute('aria-hidden'), 'true');
-  assert.equal(await heroLedger.locator('.hero-ledger__node').count(), 3);
-  assert.equal(await heroLedger.locator('.status-dot').count(), 0, 'hero ledger has no decorative status dot');
-  assert.equal(await page.locator('.rules-illustration svg').getAttribute('aria-hidden'), 'true');
-  assert.equal(await page.locator('.feature-glyph[aria-hidden="true"]').count(), 4);
-
-  const staticConnector = await page.evaluate(() => {
-    const connectors = Array.from(document.querySelectorAll<HTMLElement>('.hero-ledger__connector'));
-    const first = connectors[0];
-    const style = first ? getComputedStyle(first) : null;
-    const pseudo = first ? getComputedStyle(first, '::after') : null;
+  const desktopAudit = await page.evaluate(() => {
+    const plates = Array.from(
+      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+    ).map((plate) => ({ className: plate.className, background: getComputedStyle(plate).backgroundColor }));
     const gradientOffenders = Array.from(document.querySelectorAll<HTMLElement>('.landing-page *')).filter((element) => {
       const elementStyle = getComputedStyle(element);
       const before = getComputedStyle(element, '::before');
       const after = getComputedStyle(element, '::after');
       return [elementStyle, before, after].some((candidate) => candidate.backgroundImage.includes('gradient'));
     }).length;
-    return {
-      count: connectors.length,
-      backgroundImage: style?.backgroundImage ?? null,
-      animationName: style?.animationName ?? null,
-      pseudoContent: pseudo?.content ?? null,
-      pseudoAnimationName: pseudo?.animationName ?? null,
-      width: first?.getBoundingClientRect().width ?? 0,
-      height: first?.getBoundingClientRect().height ?? 0,
-      gradientOffenders,
-    };
+    const animatedIllustrations = Array.from(
+      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+    ).filter((element) => {
+      const style = getComputedStyle(element);
+      return style.animationName !== 'none' || style.backgroundImage.includes('gradient');
+    }).length;
+    return { plates: plates.length, plateBackgrounds: plates.map((plate) => plate.background), gradientOffenders, animatedIllustrations };
   });
-  assert.equal(staticConnector.count, 2, 'hero ledger uses two static connectors');
-  assert.equal(staticConnector.backgroundImage, 'none', 'connector is a flat line, not a gradient');
-  assert.equal(staticConnector.animationName, 'none', 'connector never loops or animates');
-  assert.equal(staticConnector.pseudoContent, 'none', 'connector has no animated overlay');
-  assert.equal(staticConnector.pseudoAnimationName, 'none');
-  assert.ok(staticConnector.width > 0 && staticConnector.width > staticConnector.height, 'desktop connector is a horizontal static line');
-  assert.equal(staticConnector.gradientOffenders, 0, 'landing uses no gradient backgrounds');
-
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.waitForTimeout(80);
-  const stackedConnector = await page.evaluate(() => {
-    const connector = document.querySelector('.hero-ledger__connector') as HTMLElement;
-    const style = getComputedStyle(connector);
-    const rect = connector.getBoundingClientRect();
-    return {
-      backgroundImage: style.backgroundImage,
-      animationName: style.animationName,
-      display: style.display,
-      width: rect.width,
-      height: rect.height,
-    };
-  });
-  assert.equal(stackedConnector.backgroundImage, 'none', 'stacked connector is flat, not a gradient');
-  assert.equal(stackedConnector.animationName, 'none', 'stacked connector does not loop');
-  assert.notEqual(stackedConnector.display, 'none');
-  assert.ok(stackedConnector.height > stackedConnector.width, 'stacked mobile connector is vertical');
+  assert.equal(desktopAudit.plates, 6, 'landing shows six local unDraw illustration plates: hero, four features, and house rules');
+  assert.equal(new Set(desktopAudit.plateBackgrounds).size, 1, 'illustration plates share one fixed art surface');
+  assert.equal(desktopAudit.gradientOffenders, 0, 'landing uses no gradient backgrounds');
+  assert.equal(desktopAudit.animatedIllustrations, 0, 'illustration plates have no motion or gradient');
 
   for (const theme of ['light', 'dark'] as const) {
     const themeContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: theme });
@@ -1102,6 +1126,10 @@ test('every landing section shows a meaningful accessible illustration at all br
     await themePage.goto(`${server.baseUrl}/`);
     await themePage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
     assert.equal(await themePage.evaluate(() => document.documentElement.dataset.theme), theme);
+    await themePage.waitForFunction(() => {
+      const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
+      return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0);
+    });
     const contrastReport = await themePage.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = 1;
@@ -1122,65 +1150,35 @@ test('every landing section shows a meaningful accessible illustration at all br
       const luminance = ([r, g, b]: [number, number, number, number]): number =>
         0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
       const ratio = (foreground: string, background: string): number => {
-        const fg = rgba(foreground);
-        const bg = rgba(background);
-        const fgLum = luminance(fg);
-        const bgLum = luminance(bg);
+        const fgLum = luminance(rgba(foreground));
+        const bgLum = luminance(rgba(background));
         return (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
       };
-      const effectiveBackground = (element: Element): string => {
-        let current: Element | null = element;
-        while (current) {
-          const value = getComputedStyle(current).backgroundColor;
-          if (rgba(value)[3] > 0) return value;
-          current = current.parentElement;
-        }
-        return 'rgb(255, 255, 255)';
-      };
-      const textElements = Array.from(
-        document.querySelectorAll(
-          '.hero-ledger__title, .hero-ledger__chip, .hero-ledger__node-title, .hero-ledger__node-meta',
-        ),
-      );
-      const text = textElements.map((element) => {
-        const style = getComputedStyle(element);
-        const background = effectiveBackground(element);
+      const plates = Array.from(
+        document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+      ).map((plate) => {
+        const style = getComputedStyle(plate);
         return {
-          text: (element.textContent ?? '').trim().slice(0, 32),
-          ratio: ratio(style.color, background),
+          backgroundLuminance: luminance(rgba(style.backgroundColor)),
+          borderContrast: ratio(style.borderTopColor, style.backgroundColor),
         };
       });
-      const shapes = Array.from(
-        document.querySelectorAll(
-          '[data-illustration] path, [data-illustration] circle, [data-illustration] rect, [data-illustration] polyline, [data-illustration] line',
-        ),
-      );
-      const shapePairs: Array<{ kind: string; value: string; ratio: number }> = [];
-      for (const shape of shapes) {
-        const style = getComputedStyle(shape);
-        const background = effectiveBackground(shape);
-        const candidates: Array<[string, string, string]> = [
-          ['stroke', style.stroke, style.strokeOpacity],
-          ['fill', style.fill, style.fillOpacity],
-        ];
-        for (const [kind, value, opacity] of candidates) {
-          if (!value || value === 'none' || value === 'transparent' || value === 'rgba(0, 0, 0, 0)') continue;
-          if (value === 'currentcolor') continue;
-          if (parseFloat(opacity) <= 0.5) continue;
-          shapePairs.push({ kind, value, ratio: ratio(value, background) });
-        }
-      }
-      return {
-        text,
-        shapeCount: shapePairs.length,
-        lowText: text.filter((item) => item.ratio < 4.5),
-        lowShapes: shapePairs.filter((item) => item.ratio < 3).slice(0, 6),
-      };
+      const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]')).map((image) => ({
+        loaded: image.complete && image.naturalWidth > 0,
+        alt: image.getAttribute('alt') ?? '',
+        hidden: image.getAttribute('aria-hidden') === 'true',
+      }));
+      return { plates, images };
     });
-    assert.ok(contrastReport.text.length >= 8, `${theme}: illustration text is measured`);
-    assert.deepEqual(contrastReport.lowText, [], `${theme}: illustration text meets 4.5:1 contrast`);
-    assert.ok(contrastReport.shapeCount >= 20, `${theme}: illustration strokes/fills are measured`);
-    assert.deepEqual(contrastReport.lowShapes, [], `${theme}: illustration strokes and fills meet 3:1 contrast`);
+    assert.equal(contrastReport.plates.length, 6, `${theme}: all six art plates are measured`);
+    for (const plate of contrastReport.plates) {
+      assert.ok(plate.backgroundLuminance > 0.85, `${theme}: art plate stays light so unDraw art remains legible`);
+      assert.ok(plate.borderContrast > 1.05, `${theme}: art plate keeps a visible hairline boundary`);
+    }
+    assert.equal(contrastReport.images.length, 6, `${theme}: six unDraw image elements are present`);
+    assert.equal(contrastReport.images.every((image) => image.loaded), true, `${theme}: every unDraw image loads`);
+    assert.equal(contrastReport.images.filter((image) => !image.hidden && image.alt.length > 0).length, 2, `${theme}: hero and house rules keep meaningful alt text`);
+    assert.equal(contrastReport.images.filter((image) => image.hidden && image.alt === '').length, 4, `${theme}: feature illustrations stay decorative`);
     assert.deepEqual(themeErrors, []);
     await themeContext.close();
   }
@@ -1190,48 +1188,28 @@ test('every landing section shows a meaningful accessible illustration at all br
   const reducedErrors = collectPageErrors(reducedPage, 'illustration-reduced');
   await reducedPage.goto(`${server.baseUrl}/`);
   await reducedPage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
+  await reducedPage.waitForFunction(() => {
+    const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
+    return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0);
+  });
   const reduced = await reducedPage.evaluate(() => {
-    const connector = document.querySelector('.hero-ledger__connector') as HTMLElement;
-    const style = getComputedStyle(connector);
-    const rect = connector.getBoundingClientRect();
     const illustrations = Array.from(document.querySelectorAll<HTMLElement>('[data-illustration]')).filter((element) => {
       const elementRect = element.getBoundingClientRect();
       const elementStyle = getComputedStyle(element);
       return elementRect.width > 0 && elementRect.height > 0 && elementStyle.display !== 'none' && elementStyle.visibility !== 'hidden';
     });
-    return {
-      backgroundImage: style.backgroundImage,
-      animationName: style.animationName,
-      display: style.display,
-      width: rect.width,
-      height: rect.height,
-      illustrations: illustrations.length,
-    };
+    const animated = Array.from(
+      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+    ).filter((element) => getComputedStyle(element).animationName !== 'none');
+    const gradients = Array.from(document.querySelectorAll<HTMLElement>('.landing-page *')).filter((element) =>
+      getComputedStyle(element).backgroundImage.includes('gradient'),
+    );
+    return { illustrations: illustrations.length, animated: animated.length, gradients: gradients.length };
   });
-  assert.equal(reduced.backgroundImage, 'none', 'static connector remains flat under reduced motion');
-  assert.equal(reduced.animationName, 'none', 'connector has no motion to stop under reduced motion');
-  assert.notEqual(reduced.display, 'none', 'static connector stays visible under reduced motion');
-  assert.ok(reduced.width > 0 && reduced.height > 0, 'static connector keeps its layout size under reduced motion');
-  assert.ok(reduced.illustrations >= 7, 'illustrations remain visible without motion');
+  assert.ok(reduced.illustrations >= 7, 'all illustrations remain visible without motion');
+  assert.equal(reduced.animated, 0, 'illustrations introduce no animation under reduced motion');
+  assert.equal(reduced.gradients, 0, 'landing keeps no gradients under reduced motion');
   await assertNoOverflow(reducedPage, 320, 812, 'reduced motion illustrations');
-  await reducedPage.setViewportSize({ width: 1280, height: 900 });
-  await reducedPage.waitForTimeout(80);
-  const reducedDesktop = await reducedPage.evaluate(() => {
-    const connector = document.querySelector('.hero-ledger__connector') as HTMLElement;
-    const style = getComputedStyle(connector);
-    const rect = connector.getBoundingClientRect();
-    return {
-      animationName: style.animationName,
-      backgroundImage: style.backgroundImage,
-      display: style.display,
-      width: rect.width,
-      height: rect.height,
-    };
-  });
-  assert.equal(reducedDesktop.animationName, 'none');
-  assert.equal(reducedDesktop.backgroundImage, 'none');
-  assert.notEqual(reducedDesktop.display, 'none');
-  assert.ok(reducedDesktop.width > reducedDesktop.height, 'desktop connector stays horizontal under reduced motion');
   assert.deepEqual(reducedErrors, []);
   await reducedContext.close();
 

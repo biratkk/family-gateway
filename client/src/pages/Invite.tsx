@@ -160,7 +160,7 @@ export function InvitePage() {
                   {busy ? 'Signing out…' : 'Sign out and switch account'}
                 </Button>
                 <Button asChild variant="ghost">
-                  <Link to="/app">Go to your ledger</Link>
+                  <Link to="/app">Go to overview</Link>
                 </Button>
               </div>
             </>
@@ -181,7 +181,7 @@ export function InvitePage() {
               <Alert className={ACCENT_ALERT_CLASS}>You are already a member of {invitation.groupName}.</Alert>
               <div className="btn-row">
                 <Button asChild>
-                  <Link to="/app">Open your ledger</Link>
+                  <Link to="/app">Open overview</Link>
                 </Button>
               </div>
             </>
