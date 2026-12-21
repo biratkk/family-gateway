@@ -73,25 +73,37 @@ async function auditButtonRadii(page: Page, label: string): Promise<number> {
     };
     const offenders: Array<{ element: string; corner: string; radius: string }> = [];
     let checked = 0;
+    let carouselControls = 0;
     for (const element of Array.from(document.querySelectorAll(selector))) {
       const style = getComputedStyle(element);
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
       checked += 1;
+      const isCarouselControl = element.matches('.feature-carousel__control');
+      if (isCarouselControl) {
+        carouselControls += 1;
+        if (Math.abs(rect.width - rect.height) > 1 || rect.width < 44 || rect.height < 44) {
+          offenders.push({ element: describe(element), corner: 'size', radius: `${rect.width}x${rect.height}` });
+        }
+      }
+      const expected = isCarouselControl ? '50%' : '12px';
       for (const corner of corners) {
         const value = style[corner];
-        if (value === '12px') continue;
+        if (value === expected) continue;
         offenders.push({ element: describe(element), corner, radius: value });
       }
     }
-    return { checked, offenders: offenders.slice(0, 20) };
+    return { checked, carouselControls, offenders: offenders.slice(0, 20) };
   }, BUTTON_LIKE_SELECTOR);
   assert.ok(result.checked > 0, `${label}: at least one visible button-like control is measured`);
+  if (await page.locator('.feature-carousel__control').count()) {
+    assert.ok(result.carouselControls >= 2, `${label}: carousel controls are measured as circular exceptions`);
+  }
   assert.deepEqual(
     result.offenders,
     [],
-    `${label}: every button-like control uses the 12px rounded-xl radius: ${JSON.stringify(result.offenders)}`,
+    `${label}: button-like controls use the 12px rounded-xl radius, except 44x44 circular carousel controls: ${JSON.stringify(result.offenders)}`,
   );
   return result.checked;
 }
@@ -146,6 +158,7 @@ async function assertNonButtonExceptions(page: Page, label: string): Promise<voi
       avatar: read('.avatar-tile'),
       iconButton: read('.theme-menu__trigger'),
       skipLink: read('.skip-link'),
+      carouselControl: read('.feature-carousel__control'),
     };
   });
   if (exceptions.logoBadge) {
@@ -169,6 +182,9 @@ async function assertNonButtonExceptions(page: Page, label: string): Promise<voi
   }
   if (exceptions.skipLink) {
     assert.equal(exceptions.skipLink, '12px', `${label}: skip link styled as a button uses the 12px button radius`);
+  }
+  if (exceptions.carouselControl) {
+    assert.equal(exceptions.carouselControl, '50%', `${label}: the landing carousel control uses the circular ghost exception`);
   }
 }
 

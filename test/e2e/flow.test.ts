@@ -248,33 +248,28 @@ test('landing page leads with positive available features, labels planned sharin
   const { context, page } = await newPage();
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
   const text = await page.locator('body').innerText();
   for (const expected of [
-    'A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.',
-    'See what works today',
+    'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
+    'See what we offer',
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
-    'A request is a promise, not a transfer',
+    'How does this work?',
     'Planned',
+    'Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.',
     'Sharing availability and details in Docs',
     'Current availability and details in Docs',
-    'What works today',
+    'What we offer',
     'Private groups, connected provider keys, and OpenRouter usage are ready to use.',
-    'Private groups and invitations',
-    'Create a private group, invite by email, revoke unused links, and remove members at once.',
-    'Visibility stays private',
-    'Group content is visible to current members; only owners manage invitations and members.',
-    'Provider connections',
-    'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    'OpenRouter usage',
-    'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
+    'Start a private group',
+    'Create a private group and invite people by email. Only current members can see group content. Owners manage invitations, revoke unused links, and remove members.',
+    'Connect your AI providers',
+    'Add Anthropic, OpenAI, or OpenRouter API keys. Keys are encrypted at rest, and you can disconnect a key at any time. The full key is never returned to the browser, logged, or shown to other members. Only a short hint and label are visible.',
+    'See your OpenRouter usage',
+    'See the spend and limits that OpenRouter reports. Missing spend stays unknown, and usage records store amounts, not prompts or replies.',
     'Read Anthropic docs',
     'Read OpenAI docs',
     'Read OpenRouter docs',
-    'Credentials stay private',
-    'Provider keys are encrypted at rest; the full key is never returned to the browser, logged, or shown to other members — only a short hint and label are visible.',
-    'Every request you decline or cancel records who decided and when.',
-    'House rules',
     'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(text.includes(expected), `landing page should include: ${expected}`);
@@ -292,6 +287,9 @@ test('landing page leads with positive available features, labels planned sharin
     'Coding tool connections',
     'Opt-in pilot',
     'What works today, plainly',
+    'What works today',
+    'House rules',
+    'A request is a promise, not a transfer',
     'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
     'Start where the ground is solid.',
     'Compare providers',
@@ -328,7 +326,7 @@ test('landing page leads with positive available features, labels planned sharin
   assert.equal(focused?.text, 'Skip to content');
   assert.notEqual(focused?.outlineStyle, 'none');
 
-  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.getByRole('link', { name: 'See what we offer' }).click();
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
   await page.waitForFunction(() => {
     const target = document.getElementById('what-works-today');

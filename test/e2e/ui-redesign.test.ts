@@ -132,7 +132,7 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   const errors = collectPageErrors(page, 'landing');
   await page.goto(`${server.baseUrl}/`);
 
-  const heading = page.getByRole('heading', { name: 'Share the AI usage you don’t need' });
+  const heading = page.getByRole('heading', { name: 'Manage AI access for your family' });
   await heading.waitFor({ state: 'visible' });
   const design = await page.evaluate(() => {
     const frame = document.querySelector('.app-frame') as HTMLElement;
@@ -175,14 +175,15 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.deepEqual(heroLogoLabels.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
   for (const logo of heroLogoLabels) assert.equal(logo.loaded, true, `${logo.alt} hero logo is accessible and loaded`);
   const landingText = await page.locator('body').innerText();
-  for (const text of ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage', 'Planned']) {
+  for (const text of ['Start a private group', 'Connect your AI providers', 'See your OpenRouter usage', 'Planned', 'What we offer', 'How does this work?']) {
     assert.ok(landingText.includes(text), `marketing landing keeps positive truthful content: ${text}`);
   }
   for (const negative of ['How sharing could work', 'one request, one provider, one week', 'Sharing is gated', 'Sharing is not switched on.', 'What each provider supports in Family Gateway', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
     assert.equal(landingText.includes(negative), false, `marketing landing removes repeated negative notice: ${negative}`);
   }
-  assert.equal(await page.getByRole('heading', { name: 'House rules', exact: true }).isVisible(), true);
-  assert.equal(await page.getByRole('heading', { name: 'House rules.', exact: true }).count(), 0, 'short section heading has no trailing period');
+  assert.equal(await page.getByRole('heading', { name: 'What we offer', exact: true }).isVisible(), true);
+  assert.equal(await page.getByRole('heading', { name: 'What we offer.', exact: true }).count(), 0, 'short section heading has no trailing period');
+  assert.equal(await page.locator('#house-rules, .landing-rule').count(), 0, 'house rules are merged into the offer carousel');
 
   await page.keyboard.press('Tab');
   const focused = await page.evaluate(() => {
@@ -223,9 +224,9 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.getByRole('link', { name: 'See what we offer' }).click();
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
-  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();

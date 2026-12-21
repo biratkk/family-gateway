@@ -350,8 +350,8 @@ test('keyboard-only flow signs in with Google, creates a group, invites a member
   const errors = collectPageErrors(page, 'keyboard');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
-  assert.equal(await page.title(), 'Private AI allowance workspace · Family Gateway');
+  await page.getByRole('heading', { name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
+  assert.equal(await page.title(), 'Manage AI access for your family · Family Gateway');
   await assertNamedControls(page, 'landing');
 
   await page.keyboard.press('Tab');
@@ -548,7 +548,7 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   const errors = collectPageErrors(page, 'mobile');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
   await assertFitsWidths(page, 'landing', [320, 375, 414]);
   await assertTouchTargets(
     page,
@@ -587,7 +587,7 @@ test('mobile touch flow signs in, creates a group, invites a member, connects a 
   await page.waitForURL(/\/docs$/);
   await page.getByRole('heading', { level: 1, name: 'Family Gateway docs', exact: true }).waitFor({ state: 'visible' });
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'Open menu' }).tap();
   await page.locator('#site-menu').waitFor({ state: 'visible' });
   await page.locator('#site-menu').getByRole('link', { name: 'How it works' }).tap();

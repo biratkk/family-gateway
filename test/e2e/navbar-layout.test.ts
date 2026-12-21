@@ -248,13 +248,13 @@ test('desktop marketing header is two left-logo/right-nav containers without Pro
       compareHref: compare?.getAttribute('href') ?? '',
     };
   });
-  assert.equal(anchors.sectionExists, true, 'the What works today section stays on the page');
+  assert.equal(anchors.sectionExists, true, 'the What we offer section stays on the page');
   assert.equal(anchors.oldProviderSectionExists, false, 'negative Provider status section is removed from marketing');
-  assert.equal(anchors.sectionHeading, 'What works today');
+  assert.equal(anchors.sectionHeading, 'What we offer');
   assert.equal(anchors.heroHref, '#what-works-today');
   assert.equal(anchors.compareHref, '', 'the removed closing panel no longer links to Compare providers');
 
-  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.getByRole('link', { name: 'See what we offer' }).click();
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
   await page.locator('#what-works-today').waitFor({ state: 'visible' });
 

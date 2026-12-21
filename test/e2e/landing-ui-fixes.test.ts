@@ -89,7 +89,7 @@ test('hero is left-aligned with the illustration on the right and only small acc
   const errors = collectPageErrors(page, 'hero');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
 
   assert.equal(await page.locator('.specimen-grid, .preview-panel, .landing-hero-layout').count(), 0, 'old hero status mosaic is removed');
 
@@ -134,15 +134,15 @@ test('hero is left-aligned with the illustration on the right and only small acc
   assert.equal(/google/i.test(heroMarkup), false, 'hero logos do not use Google-themed assets or hosts');
   const heroText = await page.locator('.hero').innerText();
   assert.equal((await page.locator('.hero-providers').innerText()).includes('OpenRouter'), false, 'hero logo strip shows only Anthropic and OpenAI for now');
-  assert.match(heroText, /private groups/i, 'hero lede highlights features that work today');
-  assert.match(heroText, /OpenRouter usage/i, 'hero lede highlights OpenRouter usage');
+  assert.match(heroText, /private group/i, 'hero lede highlights features that work today');
+  assert.match(heroText, /OpenRouter spend and limits/i, 'hero lede highlights OpenRouter usage');
   assert.equal(heroText.includes('Sharing is gated'), false, 'hero does not lead with sharing caveats');
   assert.equal(heroText.includes('no verified provider-supported'), false, 'hero removes repeated negative notices');
   const logoHiddenStates = await page.locator('.hero-providers img').evaluateAll((images) =>
     images.map((image) => image.getAttribute('aria-hidden')),
   );
   assert.deepEqual(logoHiddenStates, [null, null], 'hero logos are accessible');
-  assert.equal(await page.getByRole('link', { name: 'See what works today' }).getAttribute('href'), '#what-works-today');
+  assert.equal(await page.getByRole('link', { name: 'See what we offer' }).getAttribute('href'), '#what-works-today');
   const availability = page.locator('.hero-availability');
   assert.equal(
     (await availability.innerText()).trim(),
@@ -339,7 +339,7 @@ test('landing hero and every section center vertically, keep text left aligned, 
         };
       });
     });
-    assert.equal(report.length, 4, 'one hero and three sections are measured');
+    assert.equal(report.length, 3, 'one hero and two sections are measured');
     for (const section of report) {
       assert.equal(section.minHeight, section.viewportHeight, `${width}px ${section.id} keeps full-viewport min-height`);
       assert.ok(section.height >= section.viewportHeight - 1, `${width}px ${section.id} fills at least the viewport`);
@@ -411,7 +411,7 @@ test('landing hero and every section center vertically, keep text left aligned, 
   await context.close();
 });
 
-test('request promise heading fits one line on desktop and wraps safely without clipping on mobile', async () => {
+test('How does this work heading fits desktop and mobile without clipping', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'flow-heading');
@@ -419,7 +419,7 @@ test('request promise heading fits one line on desktop and wraps safely without 
   await page.goto(`${server.baseUrl}/`);
   const heading = page.locator('#how-title');
   await heading.waitFor({ state: 'visible' });
-  assert.equal((await heading.innerText()).trim(), 'A request is a promise, not a transfer');
+  assert.equal((await heading.innerText()).trim(), 'How does this work?');
 
   for (const width of DESKTOP_WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
@@ -476,12 +476,10 @@ test('request promise heading fits one line on desktop and wraps safely without 
         sectionOverflowY: sectionStyle.overflowY,
       };
     });
-    assert.notEqual(measure.whiteSpace, 'nowrap', `${width}px allows the heading to wrap safely`);
     assert.ok(measure.scrollWidth <= measure.clientWidth + 1, `${width}px heading does not overflow its box`);
     assert.ok(measure.left >= -1 && measure.right <= measure.viewportWidth + 1, `${width}px heading stays inside the viewport`);
-    assert.notEqual(measure.sectionOverflowY, 'hidden', `${width}px section does not clip wrapped heading`);
-    assert.ok(measure.sectionScrollHeight <= measure.sectionClientHeight + 1, `${width}px wrapped heading is fully visible`);
-    if (width <= 375) assert.ok(measure.height > measure.lineHeight * 1.2, `${width}px heading wraps instead of clipping`);
+    assert.notEqual(measure.sectionOverflowY, 'hidden', `${width}px section does not clip its heading`);
+    assert.ok(measure.sectionScrollHeight <= measure.sectionClientHeight + 1, `${width}px heading is fully visible`);
   }
 
   assert.deepEqual(errors, []);
@@ -507,14 +505,20 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   assert.equal((await section.innerText()).includes('How a request would work'), false);
   assert.equal(await section.locator('input, textarea, select, [role="button"], .flow-step button, .flow-step a').count(), 0, 'planned flow offers no approval or request controls');
   assert.equal((await section.innerText()).includes('Read-only'), false, 'old panel chrome is removed');
+  assert.equal((await section.locator('#how-title').innerText()).trim(), 'How does this work?');
 
   const label = section.locator('.flow-eyebrow');
   assert.equal((await label.innerText()).trim(), 'Planned', 'flow is discreetly labelled Planned');
   assert.equal(await label.locator('[data-slot="badge"]').count(), 1);
-  assert.equal(await section.locator('.doc-lede').count(), 0, 'the removed how-sharing-could-work paragraph is absent');
+  assert.equal(
+    (await section.locator('.doc-lede').innerText()).trim(),
+    'Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.',
+    'planned flow explains what visitors can set up now and what is still gated',
+  );
   const removedFlowText = await section.innerText();
   assert.equal(removedFlowText.includes('How sharing could work'), false, 'removed flow paragraph copy is absent');
   assert.equal(/one request, one provider, one week/i.test(removedFlowText), false, 'removed flow promise copy is absent');
+  assert.equal(removedFlowText.includes('A request is a promise, not a transfer'), false, 'old flow heading is absent');
   assert.equal(await section.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
   assert.equal(await section.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
   const sectionText = await section.innerText();
@@ -607,13 +611,29 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   await context.close();
 });
 
-test('Read provider docs links are underlined by default and expose keyboard focus', async () => {
+test('Read provider docs links sit directly beneath the intro sentence, stay underlined, and expose keyboard focus', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'docs-links');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
+  const introLinks = await page.locator('#what-works-today .landing-section__head').evaluate((head) => {
+    const lede = head.querySelector('.doc-lede') as HTMLElement;
+    const list = head.querySelector('.provider-doc-links') as HTMLElement;
+    const ledeRect = lede.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    return {
+      sentence: lede.innerText.trim(),
+      nextClass: lede.nextElementSibling?.className ?? '',
+      gap: listRect.top - ledeRect.bottom,
+      sameLeft: Math.abs(listRect.left - ledeRect.left) <= 2,
+    };
+  });
+  assert.equal(introLinks.sentence, 'Private groups, connected provider keys, and OpenRouter usage are ready to use.');
+  assert.equal(introLinks.nextClass, 'provider-doc-links', 'provider docs links are the direct next element after the sentence');
+  assert.ok(introLinks.gap >= 0 && introLinks.gap <= 32, `provider docs links sit directly beneath the sentence (gap ${introLinks.gap}px)`);
+  assert.equal(introLinks.sameLeft, true, 'provider docs links align with the sentence left edge');
   const links = page.locator('#what-works-today .provider-doc-links a');
   assert.equal(await links.count(), 3);
   const linkReport = await links.evaluateAll((elements) =>
@@ -689,26 +709,29 @@ test('Read provider docs links are underlined by default and expose keyboard foc
   await context.close();
 });
 
-test('What works today is a positive feature list that ticks only available features', async () => {
+test('What we offer is a truthful merged feature list that ticks only available capabilities', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
-  const errors = collectPageErrors(page, 'today');
+  const errors = collectPageErrors(page, 'offer');
 
   await page.goto(`${server.baseUrl}/`);
   const section = page.locator('#what-works-today');
   await section.waitFor({ state: 'visible' });
-  assert.equal((await section.locator('h2').innerText()).trim(), 'What works today');
-  const sectionLede = (await section.locator('.doc-lede').innerText()).trim();
-  assert.ok(sectionLede.includes('ready to use'), 'section leads with a positive message');
+  assert.equal((await section.locator('h2').innerText()).trim(), 'What we offer');
+  assert.equal(
+    (await section.locator('.doc-lede').innerText()).trim(),
+    'Private groups, connected provider keys, and OpenRouter usage are ready to use.',
+  );
   const bodyText = await page.locator('body').innerText();
   assert.equal(bodyText.includes('What works today, plainly'), false);
   assert.equal(bodyText.includes(', plainly'), false);
   assert.equal(bodyText.includes('Here is what runs today, and what stays off until Family Gateway verifies member sharing.'), false);
-  assert.equal(await section.locator('.today-grid, .today-card').count(), 0, 'old card grid is replaced by the feature list');
+  assert.equal(await section.locator('.today-grid, .today-card, .landing-rule').count(), 0, 'old card grid and separate house-rule cards are replaced');
+  assert.equal(await page.locator('#house-rules').count(), 0, 'separate house rules section is removed');
 
   const list = section.getByRole('list', { name: 'Available features' });
   await list.waitFor({ state: 'visible' });
-  assert.equal(await list.locator(':scope > li').count(), 4, 'only features that work today are listed');
+  assert.equal(await list.locator(':scope > li').count(), 3, 'three merged offer features are listed');
   const features = await list.locator('.today-feature').evaluateAll((items) =>
     items.map((item) => ({
       title: (item.querySelector('h3') as HTMLElement).innerText.trim(),
@@ -721,7 +744,7 @@ test('What works today is a positive feature list that ticks only available feat
   );
   assert.deepEqual(
     features.map((feature) => feature.title),
-    ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage'],
+    ['Start a private group', 'Connect your AI providers', 'See your OpenRouter usage'],
   );
   for (const feature of features) {
     assert.equal(feature.checkIcons, 1, `${feature.title} shows a check icon`);
@@ -731,10 +754,16 @@ test('What works today is a positive feature list that ticks only available feat
     assert.ok(feature.body.length > 0);
   }
   const featuresText = features.map((feature) => `${feature.title} ${feature.body}`).join(' ');
-  assert.match(featuresText, /Create a private group, invite by email, revoke unused links, and remove members at once\./);
-  assert.match(featuresText, /Group content is visible to current members; only owners manage invitations and members\./);
-  assert.match(featuresText, /Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose\./);
-  assert.match(featuresText, /Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero\./);
+  assert.match(featuresText, /Create a private group and invite people by email\./);
+  assert.match(featuresText, /Only current members can see group content\./);
+  assert.match(featuresText, /Owners manage invitations, revoke unused links, and remove members\./);
+  assert.match(featuresText, /Add Anthropic, OpenAI, or OpenRouter API keys\./);
+  assert.match(featuresText, /Keys are encrypted at rest, and you can disconnect a key at any time\./);
+  assert.match(featuresText, /The full key is never returned to the browser, logged, or shown to other members\./);
+  assert.match(featuresText, /Only a short hint and label are visible\./);
+  assert.match(featuresText, /See the spend and limits that OpenRouter reports\./);
+  assert.match(featuresText, /Missing spend stays unknown, and usage records store amounts, not prompts or replies\./);
+  assert.equal(/prompts or replies are never logged/i.test(featuresText), false, 'offer card avoids an unverified absolute log claim');
   const featuresSectionText = await section.innerText();
   assert.equal(featuresSectionText.includes('invitation details stay with the owner'), false, 'obsolete owner-only invitation visibility claim is removed');
   for (const unavailable of [
@@ -746,10 +775,11 @@ test('What works today is a positive feature list that ticks only available feat
     'Opt-in pilot',
     'blocked while sharing stays gated',
     'unavailable on PostgreSQL',
+    'Share allowance now',
   ]) {
     assert.equal(featuresSectionText.includes(unavailable), false, `unavailable feature/caveat is not shown: ${unavailable}`);
   }
-  assert.equal(await section.locator('.lucide-check').count(), 4, 'no check is placed on an unavailable feature');
+  assert.equal(await section.locator('.lucide-check').count(), 3, 'no check is placed on an unavailable feature');
   assert.equal(await section.locator('.today-docs__availability a').getAttribute('href'), '/docs');
   assert.equal(await section.locator('.provider-doc-links a').count(), 3);
 
@@ -757,22 +787,24 @@ test('What works today is a positive feature list that ticks only available feat
   await context.close();
 });
 
-test('house rules use icons, the closing sign-in/compare panel is removed, and disclosures stay intact', async () => {
+test('former house rules stay truthful inside What we offer, the closing panel stays removed, and footer disclosures stay intact', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
-  const errors = collectPageErrors(page, 'house-rules');
+  const errors = collectPageErrors(page, 'offer-disclosures');
 
   await page.goto(`${server.baseUrl}/`);
-  const section = page.locator('#house-rules');
+  const section = page.locator('#what-works-today');
   await section.waitFor({ state: 'visible' });
-  assert.equal((await section.locator('h2').innerText()).trim(), 'House rules');
-  const rules = await section.locator('.landing-rule').evaluateAll((items) =>
+  assert.equal(await page.locator('#house-rules, .landing-rule, .landing-rules__list').count(), 0, 'separate house rules section stays removed');
+  assert.equal(await section.locator('.landing-closing, .landing-rules__stage, .rules-illustration, img[src*="security-on_3ykb"]').count(), 0, 'no closing panel or shield illustration returns');
+
+  const cards = await section.locator('.today-feature').evaluateAll((items) =>
     items.map((item) => ({
       title: (item.querySelector('h3') as HTMLElement).innerText.trim(),
-      body: (item.querySelector('p') as HTMLElement).innerText.trim(),
+      body: (item.querySelector('.today-feature__body') as HTMLElement).innerText.trim(),
       icons: item.querySelectorAll('svg.lucide').length,
-      iconHidden: item.querySelector('.landing-rule__icon')?.getAttribute('aria-hidden') ?? null,
-      svgHidden: item.querySelector('svg')?.getAttribute('aria-hidden') ?? null,
+      iconHidden: item.querySelector('.today-feature__icon')?.getAttribute('aria-hidden') ?? null,
+      svgHidden: item.querySelector('.today-feature__icon svg')?.getAttribute('aria-hidden') ?? null,
       iconSize: (() => {
         const svg = item.querySelector('svg');
         if (!svg) return null;
@@ -781,35 +813,32 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
       })(),
     })),
   );
-  assert.deepEqual(
-    rules.map((rule) => rule.title),
-    ['Credentials stay private', 'Prompts and responses stay private', 'Decisions are recorded'],
-  );
-  for (const rule of rules) {
-    assert.equal(rule.icons, 1, `${rule.title} uses one existing lucide icon`);
-    assert.equal(rule.iconHidden, 'true');
-    assert.equal(rule.svgHidden, 'true');
-    assert.ok(rule.iconSize && rule.iconSize.width >= 16 && rule.iconSize.height >= 16 && rule.iconSize.width <= 24);
+  assert.deepEqual(cards.map((card) => card.title), ['Start a private group', 'Connect your AI providers', 'See your OpenRouter usage']);
+  for (const card of cards) {
+    assert.equal(card.icons, 1, `${card.title} uses one existing lucide check icon`);
+    assert.equal(card.iconHidden, 'true');
+    assert.equal(card.svgHidden, 'true');
+    assert.ok(card.iconSize && card.iconSize.width >= 16 && card.iconSize.height >= 16 && card.iconSize.width <= 24);
   }
-  assert.ok(rules[0]?.body.includes('Provider keys are encrypted at rest'));
-  assert.ok(rules[0]?.body.includes('the full key is never returned to the browser, logged, or shown to other members'));
-  assert.ok(rules[0]?.body.includes('only a short hint and label are visible'));
-  assert.equal(rules[0]?.body.includes('Provider keys are encrypted at rest and never returned to the browser'), false);
-  assert.ok(rules[1]?.body.includes('records usage amounts, not the content of your work'));
+  assert.ok(cards[0]?.body.includes('Only current members can see group content'));
+  assert.ok(cards[0]?.body.includes('Owners manage invitations, revoke unused links, and remove members'));
+  assert.ok(cards[1]?.body.includes('Keys are encrypted at rest'));
+  assert.ok(cards[1]?.body.includes('The full key is never returned to the browser, logged, or shown to other members'));
+  assert.ok(cards[1]?.body.includes('Only a short hint and label are visible'));
+  assert.ok(cards[2]?.body.includes('See the spend and limits that OpenRouter reports'));
+  assert.ok(cards[2]?.body.includes('usage records store amounts, not prompts or replies'));
 
-  assert.equal(await section.locator('.landing-closing, .landing-rules__stage').count(), 0, 'closing panel is removed');
-  assert.equal(await section.locator('.rules-illustration, [data-illustration="rules-undraw"], img, figure').count(), 0, 'shield illustration is removed while house rule content stays');
-  assert.equal(await section.locator('a, button, [data-slot="button"]').count(), 0, 'closing sign-in/compare actions are removed');
   const bodyText = await page.locator('body').innerText();
   assert.equal(bodyText.includes('Start where the ground is solid.'), false);
   assert.equal(bodyText.includes('Compare providers'), false);
   assert.equal(bodyText.includes('Sharing is gated'), false, 'hero removes the repeated sharing gate notice');
   assert.equal(bodyText.includes('Sharing is not switched on.'), false, 'flow removes the repeated warning alert');
+  assert.equal(bodyText.includes('House rules'), false, 'former house rules heading is gone');
   assert.ok(bodyText.includes('Planned'), 'flow keeps a discreet Planned label');
   assert.equal(bodyText.includes('How sharing could work'), false, 'removed how-sharing-could-work paragraph is absent');
   assert.equal(/one request, one provider, one week/i.test(bodyText), false, 'removed flow promise paragraph is absent');
-  assert.ok(bodyText.includes('A request is a promise, not a transfer'), 'planned flow heading and steps remain');
-  assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer keeps the sharing disclosure');
+  assert.ok(bodyText.includes('How does this work?'), 'planned flow heading and steps remain');
+  assert.ok(bodyText.includes('Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.'));
 
   const footer = page.locator('.site-footer');
   await footer.waitFor({ state: 'visible' });
@@ -885,7 +914,6 @@ test('dark theme switches provider logos to official dark variants and keeps eve
     const heroProvider = document.querySelector('.hero-provider') as HTMLElement;
     const flowStep = document.querySelector('.flow-step') as HTMLElement;
     const todayFeature = document.querySelector('.today-feature') as HTMLElement;
-    const rule = document.querySelector('.landing-rule') as HTMLElement;
     const flowTitle = document.querySelector('#how-title') as HTMLElement;
     const flowTitleRect = flowTitle.getBoundingClientRect();
     const flowTitleStyle = getComputedStyle(flowTitle);
@@ -894,10 +922,10 @@ test('dark theme switches provider logos to official dark variants and keeps eve
       bodyBackground: getComputedStyle(document.body).backgroundColor,
       providerRadius: getComputedStyle(heroProvider).borderTopLeftRadius,
       providerWidth: heroProvider.getBoundingClientRect().width,
-      cardRadii: [flowStep, todayFeature, rule].map((card) => getComputedStyle(card).borderTopLeftRadius),
-      cardBackgrounds: [flowStep, todayFeature, rule].map((card) => getComputedStyle(card).backgroundColor),
+      cardRadii: [flowStep, todayFeature].map((card) => getComputedStyle(card).borderTopLeftRadius),
+      cardBackgrounds: [flowStep, todayFeature].map((card) => getComputedStyle(card).backgroundColor),
       todayChecks: document.querySelectorAll('.today-feature .lucide-check').length,
-      ruleIcons: document.querySelectorAll('.landing-rule svg.lucide').length,
+      ruleSections: document.querySelectorAll('#house-rules, .landing-rule').length,
       arrows: document.querySelectorAll('.flow-step__arrow[aria-hidden="true"]').length,
       flowTitleOneLine: flowTitleRect.height <= parseFloat(flowTitleStyle.lineHeight) * 1.25,
       footerText: (document.querySelector('.site-footer') as HTMLElement).innerText,
@@ -910,10 +938,10 @@ test('dark theme switches provider logos to official dark variants and keeps eve
   assert.notEqual(darkState.bodyBackground, 'rgb(252, 250, 247)');
   assert.equal(darkState.providerRadius, '50%');
   assert.ok(darkState.providerWidth <= 32);
-  assert.deepEqual(darkState.cardRadii, ['4px', '4px', '4px']);
+  assert.deepEqual(darkState.cardRadii, ['4px', '4px']);
   assert.equal(new Set(darkState.cardBackgrounds).size, 1, 'landing cards share one dark surface token');
-  assert.equal(darkState.todayChecks, 4, 'each available feature is ticked in dark theme');
-  assert.equal(darkState.ruleIcons, 3);
+  assert.equal(darkState.todayChecks, 3, 'each available offer feature is ticked in dark theme');
+  assert.equal(darkState.ruleSections, 0, 'no separate house rules section remains in dark theme');
   assert.equal(darkState.arrows, 3);
   assert.equal(darkState.flowTitleOneLine, true);
   assert.equal(darkState.closingPanel, 0);
@@ -948,10 +976,10 @@ test('landing links and the signed-in provider, tools, and docs pages still work
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
-  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.getByRole('link', { name: 'See what we offer' }).click();
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
   await page.locator('#what-works-today').waitFor({ state: 'visible' });
-  await page.locator('#what-works-today').getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
+  await page.locator('#what-works-today').getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
 
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('link', { name: 'Sign in to start a group' }).click();
@@ -977,7 +1005,7 @@ test('landing links and the signed-in provider, tools, and docs pages still work
   await context.close();
 });
 
-test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feature illustrations with meaningful alt text, loaded assets, light or dark art plates, and no house-rules art', async () => {
+test('landing shows the original GPT-6.2 Sol hero SVG and three local unDraw feature illustrations with meaningful alt text, loaded assets, and light or dark art plates', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'illustrations');
@@ -992,7 +1020,6 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     hero: '/illustrations/family-gateway-hero.svg',
     features: [
       '/illustrations/undraw/invite-only_373f.svg',
-      '/illustrations/undraw/private-files_m2bw.svg',
       '/illustrations/undraw/plug-in_hy0z.svg',
       '/illustrations/undraw/analytics_6mru.svg',
     ],
@@ -1016,15 +1043,15 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     assert.equal(/#6c63ff/i.test(body), false, `${asset} replaces the original unDraw accent`);
     assert.equal(/<script|<foreignObject|onload=|href="https?:|url\(https?:/i.test(body), false, `${asset} contains no script or remote reference`);
   }
-  const retainedShield = await page.request.get(`${server.baseUrl}/illustrations/undraw/security-on_3ykb.svg`);
-  assert.equal(retainedShield.status(), 200, 'the retained shield asset remains available locally without UI reference');
-  const retainedCommunity = await page.request.get(`${server.baseUrl}/illustrations/undraw/online-community_3o0l.svg`);
-  assert.equal(retainedCommunity.status(), 200, 'the retained community asset remains available locally');
+  for (const retained of ['security-on_3ykb.svg', 'online-community_3o0l.svg', 'private-files_m2bw.svg']) {
+    const response = await page.request.get(`${server.baseUrl}/illustrations/undraw/${retained}`);
+    assert.equal(response.status(), 200, `the retained ${retained} asset remains available locally without UI reference`);
+  }
 
   const waitForIllustrations = async () => {
     await page.waitForFunction(() => {
       const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
-      return images.length === 5 && images.every((image) => image.complete && image.naturalWidth > 0);
+      return images.length === 4 && images.every((image) => image.complete && image.naturalWidth > 0);
     });
   };
 
@@ -1036,7 +1063,6 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
         { id: 'hero', selector: '.hero' },
         { id: 'how-it-works', selector: '#how-it-works' },
         { id: 'what-works-today', selector: '#what-works-today' },
-        { id: 'house-rules', selector: '#house-rules' },
       ];
       return sections.map(({ id, selector }) => {
         const section = document.querySelector(selector) as HTMLElement;
@@ -1106,7 +1132,7 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     assert.ok(flow.svgParts >= 4, `${width}px: planned flow keeps its functional SVG icons and arrows`);
 
     const features = byId['what-works-today']?.items ?? [];
-    assert.equal(features.length, 4, `${width}px: every available feature has an unDraw illustration`);
+    assert.equal(features.length, 3, `${width}px: every offer feature has an unDraw illustration`);
     assert.deepEqual(
       features.map((feature) => feature.src),
       expectedAssets.features,
@@ -1125,11 +1151,6 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     }
     const activeFeature = features[0]!;
     assert.ok(activeFeature.left >= -1 && activeFeature.right <= width + 1, `${width}px: active carousel card illustration stays inside the viewport`);
-
-    const houseRules = byId['house-rules'];
-    assert.ok(houseRules, `${width}px: house rules section exists`);
-    assert.equal(houseRules.illustrationCount, 0, `${width}px: house rules section has no shield illustration`);
-    assert.equal(houseRules.items.length, 0, `${width}px: house rules section exposes no illustration nodes`);
   }
 
   assert.equal(imageRequests.length > 0, true, 'landing requests its local illustration images');
@@ -1139,9 +1160,10 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     'landing illustrations never load from an external host or tracker',
   );
   assert.equal(imageRequests.some((url) => /undraw\.co/i.test(url)), false, 'undraw.co is not hotlinked at runtime');
-  assert.equal(imageRequests.some((url) => /security-on_3ykb\.svg/.test(url)), false, 'house rules never request the retained shield asset');
-  assert.equal(imageRequests.some((url) => /online-community_3o0l\.svg/.test(url)), false, 'the hero no longer requests the retained unDraw community asset');
-  assert.equal(await page.locator('.rules-illustration, img[data-illustration="rules-undraw"], img[src*="security-on_3ykb"]').count(), 0, 'house rules keep no shield image');
+  for (const retained of ['security-on_3ykb.svg', 'online-community_3o0l.svg', 'private-files_m2bw.svg']) {
+    assert.equal(imageRequests.some((url) => url.includes(retained)), false, `${retained} is retained but not requested by the landing page`);
+  }
+  assert.equal(await page.locator('.rules-illustration, img[data-illustration="rules-undraw"], img[src*="security-on_3ykb"], #house-rules').count(), 0, 'no house-rules shield or separate section remains');
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForTimeout(80);
@@ -1163,7 +1185,7 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     }).length;
     return { plates: plates.length, plateBackgrounds: plates.map((plate) => plate.background), gradientOffenders, animatedIllustrations };
   });
-  assert.equal(desktopAudit.plates, 5, 'landing shows five local illustration plates: GPT-6.2 Sol hero and four unDraw features');
+  assert.equal(desktopAudit.plates, 4, 'landing shows four local illustration plates: GPT-6.2 Sol hero and three unDraw features');
   assert.equal(new Set(desktopAudit.plateBackgrounds).size, 1, 'illustration plates share one fixed art surface');
   assert.equal(desktopAudit.gradientOffenders, 0, 'landing uses no gradient backgrounds');
   assert.equal(desktopAudit.animatedIllustrations, 0, 'illustration plates have no motion or gradient');
@@ -1177,7 +1199,7 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     assert.equal(await themePage.evaluate(() => document.documentElement.dataset.theme), theme);
     await themePage.waitForFunction(() => {
       const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
-      return images.length === 5 && images.every((image) => image.complete && image.naturalWidth > 0);
+      return images.length === 4 && images.every((image) => image.complete && image.naturalWidth > 0);
     });
     const contrastReport = await themePage.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -1219,15 +1241,15 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
       }));
       return { plates, images };
     });
-    assert.equal(contrastReport.plates.length, 5, `${theme}: all five art plates are measured`);
+    assert.equal(contrastReport.plates.length, 4, `${theme}: all four art plates are measured`);
     for (const plate of contrastReport.plates) {
       assert.ok(plate.backgroundLuminance > 0.85, `${theme}: art plate stays light so illustration art remains legible`);
       assert.ok(plate.borderContrast > 1.05, `${theme}: art plate keeps a visible hairline boundary`);
     }
-    assert.equal(contrastReport.images.length, 5, `${theme}: five illustration image elements are present`);
+    assert.equal(contrastReport.images.length, 4, `${theme}: four illustration image elements are present`);
     assert.equal(contrastReport.images.every((image) => image.loaded), true, `${theme}: every illustration image loads`);
     assert.equal(contrastReport.images.filter((image) => !image.hidden && image.alt.length > 0).length, 1, `${theme}: hero keeps meaningful alt text`);
-    assert.equal(contrastReport.images.filter((image) => image.hidden && image.alt === '').length, 4, `${theme}: feature illustrations stay decorative`);
+    assert.equal(contrastReport.images.filter((image) => image.hidden && image.alt === '').length, 3, `${theme}: feature illustrations stay decorative`);
     assert.deepEqual(themeErrors, []);
     await themeContext.close();
   }
@@ -1239,7 +1261,7 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
   await reducedPage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   await reducedPage.waitForFunction(() => {
     const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
-    return images.length === 5 && images.every((image) => image.complete && image.naturalWidth > 0);
+    return images.length === 4 && images.every((image) => image.complete && image.naturalWidth > 0);
   });
   const reduced = await reducedPage.evaluate(() => {
     const illustrations = Array.from(document.querySelectorAll<HTMLElement>('[data-illustration]')).filter((element) => {
@@ -1255,7 +1277,7 @@ test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feat
     );
     return { illustrations: illustrations.length, animated: animated.length, gradients: gradients.length };
   });
-  assert.ok(reduced.illustrations >= 6, 'all landing illustrations remain visible without motion');
+  assert.ok(reduced.illustrations >= 5, 'all landing illustrations remain visible without motion');
   assert.equal(reduced.animated, 0, 'illustrations introduce no animation under reduced motion');
   assert.equal(reduced.gradients, 0, 'landing keeps no gradients under reduced motion');
   await assertNoOverflow(reducedPage, 320, 812, 'reduced motion illustrations');

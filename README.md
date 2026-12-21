@@ -1,6 +1,6 @@
 # Family Gateway
 
-Share the AI usage you don't need. Family Gateway is a private allowance workspace: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information.
+Manage AI access for your family. Family Gateway is a private allowance workspace: members sign in with Google, create private groups, invite people they know, connect AI provider API keys, and see honest usage information.
 
 Allowance sharing stays switched off until Family Gateway verifies a provider-supported member-sharing mechanism, so request attempts today are refused with a clear reason and nothing is recorded or transferred. The only routing path is an opt-in, experimental OpenCode pilot for the owner's own active OpenRouter connection, disabled by default. Read [Limitations](#what-is-gated-and-not-implemented) before expecting it to share or route AI usage.
 

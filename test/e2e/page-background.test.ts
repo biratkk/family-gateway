@@ -209,8 +209,8 @@ test('landing and signed-in app use a full-bleed light canvas with visible focus
   const errors = collectPageErrors(page, 'page-background');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
-  const landingHeading = 'Share the AI usage you don’t need';
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
+  const landingHeading = 'Manage AI access for your family';
   await assertFullBleedCanvas(page, 'landing desktop', 'light');
   await assertNoOverflow(page, 1280, 900, 'landing desktop');
   await assertKeyboardFocusVisible(page, 'landing desktop', landingHeading);
@@ -243,9 +243,9 @@ test('landing and signed-in app use a naturally dark full-bleed canvas in dark t
   const errors = collectPageErrors(page, 'page-background-dark');
 
   await page.goto(`${server.baseUrl}/`);
-  await page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' }).waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-  const landingHeading = 'Share the AI usage you don’t need';
+  const landingHeading = 'Manage AI access for your family';
   await assertFullBleedCanvas(page, 'dark landing desktop', 'dark');
   await assertNoOverflow(page, 1280, 900, 'dark landing desktop');
   await assertKeyboardFocusVisible(page, 'dark landing desktop', landingHeading);

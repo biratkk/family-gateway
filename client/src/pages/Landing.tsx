@@ -4,10 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ClipboardCheck,
-  KeyRound,
   LockKeyhole,
-  MessageSquareOff,
   ShieldCheck,
   Unplug,
   UserCheck,
@@ -60,23 +57,18 @@ interface FeatureIllustration {
 
 const AVAILABLE_FEATURES: Array<{ title: string; body: string; illustration: FeatureIllustration }> = [
   {
-    title: 'Private groups and invitations',
-    body: 'Create a private group, invite by email, revoke unused links, and remove members at once.',
+    title: 'Start a private group',
+    body: 'Create a private group and invite people by email. Only current members can see group content. Owners manage invitations, revoke unused links, and remove members.',
     illustration: { src: '/illustrations/undraw/invite-only_373f.svg', width: 799, height: 775 },
   },
   {
-    title: 'Visibility stays private',
-    body: 'Group content is visible to current members; only owners manage invitations and members.',
-    illustration: { src: '/illustrations/undraw/private-files_m2bw.svg', width: 801, height: 745 },
-  },
-  {
-    title: 'Provider connections',
-    body: 'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
+    title: 'Connect your AI providers',
+    body: 'Add Anthropic, OpenAI, or OpenRouter API keys. Keys are encrypted at rest, and you can disconnect a key at any time. The full key is never returned to the browser, logged, or shown to other members. Only a short hint and label are visible.',
     illustration: { src: '/illustrations/undraw/plug-in_hy0z.svg', width: 960, height: 644 },
   },
   {
-    title: 'OpenRouter usage',
-    body: 'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
+    title: 'See your OpenRouter usage',
+    body: 'See the spend and limits that OpenRouter reports. Missing spend stays unknown, and usage records store amounts, not prompts or replies.',
     illustration: { src: '/illustrations/undraw/analytics_6mru.svg', width: 762, height: 690 },
   },
 ];
@@ -85,17 +77,17 @@ const PLANNED_FLOW_STEPS: Array<{ icon: LucideIcon; title: string; body: string 
   {
     icon: ShieldCheck,
     title: 'Check sharing readiness',
-    body: 'See what each provider would need before any request is recorded.',
+    body: 'See what each provider needs before any request is recorded.',
   },
   {
     icon: UserCheck,
     title: 'Recipient decides',
-    body: 'When sharing is on, only the recipient can approve or decline — and they see how much they keep.',
+    body: 'When sharing is on, only the recipient can approve or decline. They also see how much they keep.',
   },
   {
     icon: LockKeyhole,
     title: 'Reserve once, atomically',
-    body: 'Once a provider-supported sharing mechanism is verified, approval reserves the share once and a retry can never apply it twice.',
+    body: 'Once a provider-supported sharing mechanism is verified, approval reserves the share once. A retry cannot apply it twice.',
   },
   {
     icon: Unplug,
@@ -104,23 +96,6 @@ const PLANNED_FLOW_STEPS: Array<{ icon: LucideIcon; title: string; body: string 
   },
 ];
 
-const HOUSE_RULES: Array<{ icon: LucideIcon; title: string; body: string }> = [
-  {
-    icon: KeyRound,
-    title: 'Credentials stay private',
-    body: 'Provider keys are encrypted at rest; the full key is never returned to the browser, logged, or shown to other members — only a short hint and label are visible.',
-  },
-  {
-    icon: MessageSquareOff,
-    title: 'Prompts and responses stay private',
-    body: 'Family Gateway records usage amounts, not the content of your work.',
-  },
-  {
-    icon: ClipboardCheck,
-    title: 'Decisions are recorded',
-    body: 'Every request you decline or cancel records who decided and when.',
-  },
-];
 
 function HeroProviderLogos() {
   const { resolvedTheme } = useTheme();
@@ -272,8 +247,9 @@ function FeatureCarousel() {
       <div className="feature-carousel__controls">
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon"
+          className="feature-carousel__control"
           aria-label="Previous feature"
           title="Previous feature"
           aria-controls="available-features-track"
@@ -286,8 +262,9 @@ function FeatureCarousel() {
         </p>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon"
+          className="feature-carousel__control"
           aria-label="Next feature"
           title="Next feature"
           aria-controls="available-features-track"
@@ -301,7 +278,7 @@ function FeatureCarousel() {
 }
 
 export function LandingPage() {
-  useDocumentTitle('Private AI allowance workspace');
+  useDocumentTitle('Manage AI access for your family');
   const { session } = useSession();
   const authenticated = Boolean(session?.authenticated);
 
@@ -312,9 +289,10 @@ export function LandingPage() {
           <div className="landing-hero">
             <div className="landing-hero__copy">
               <p className="hero-eyebrow">Private AI allowance workspace</p>
-              <h1 className="hero-title">Share the AI usage you don’t need</h1>
+              <h1 className="hero-title">Manage AI access for your family</h1>
               <p className="hero-lede">
-                A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.
+                Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter
+                reports.
               </p>
               <p className="hero-availability">
                 Private groups and OpenRouter usage today; allowance sharing is planned.
@@ -331,7 +309,7 @@ export function LandingPage() {
                 )}
                 <Button asChild variant="secondary" size="lg">
                   <a href="#what-works-today">
-                    See what works today
+                    See what we offer
                     <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
                   </a>
                 </Button>
@@ -352,8 +330,11 @@ export function LandingPage() {
               </Badge>
             </p>
             <h2 className="doc-title landing-flow-title" id="how-title">
-              A request is a promise, not a transfer
+              How does this work?
             </h2>
+            <p className="doc-lede">
+              Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.
+            </p>
           </header>
           <div className="stage stage--flow">
             <ol className="flow-diagram" data-illustration="planned-flow" aria-label="Planned sharing request flow">
@@ -393,9 +374,23 @@ export function LandingPage() {
         <div className="container">
           <header className="landing-section__head">
             <h2 className="doc-title" id="today-title">
-              What works today
+              What we offer
             </h2>
             <p className="doc-lede">Private groups, connected provider keys, and OpenRouter usage are ready to use.</p>
+            <ul className="provider-doc-links" aria-label="Provider documentation">
+              {PROVIDER_DOCS.map((provider) => (
+                <li key={provider.name}>
+                  <a
+                    href={provider.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`${provider.name} API documentation (opens in a new tab)`}
+                  >
+                    Read {provider.name} docs
+                  </a>
+                </li>
+              ))}
+            </ul>
           </header>
           <div className="stage stage--today">
             <FeatureCarousel />
@@ -405,50 +400,7 @@ export function LandingPage() {
                   <Link to="/docs">Current availability and details in Docs</Link>
                 </Button>
               </p>
-              <ul className="provider-doc-links" aria-label="Provider documentation">
-                {PROVIDER_DOCS.map((provider) => (
-                  <li key={provider.name}>
-                    <a
-                      href={provider.docsUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`${provider.name} API documentation (opens in a new tab)`}
-                    >
-                      Read {provider.name} docs
-                    </a>
-                  </li>
-                ))}
-              </ul>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="doc-section landing-section" id="house-rules" aria-labelledby="rules-title">
-        <div className="container">
-          <header className="landing-section__head">
-            <h2 className="doc-title" id="rules-title">
-              House rules
-            </h2>
-            <p className="doc-lede">A few plain promises keep every member’s keys and work private.</p>
-          </header>
-          <div className="landing-rules">
-            <ul className="landing-rules__list">
-              {HOUSE_RULES.map((rule) => {
-                const RuleIcon = rule.icon;
-                return (
-                  <li className="landing-rule" key={rule.title}>
-                    <span className="landing-rule__icon" aria-hidden="true">
-                      <RuleIcon size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h3 className="landing-rule__title">{rule.title}</h3>
-                      <p>{rule.body}</p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
           </div>
         </div>
       </section>

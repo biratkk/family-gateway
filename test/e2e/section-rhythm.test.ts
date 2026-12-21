@@ -6,7 +6,7 @@ import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
 let browser: Browser;
 let server: RunningServer;
 
-const LANDING_SECTION_IDS = ['how-it-works', 'what-works-today', 'house-rules'];
+const LANDING_SECTION_IDS = ['how-it-works', 'what-works-today'];
 const WIDTHS = [320, 375, 414, 768, 1280, 1440];
 
 interface LandingSectionReport {
@@ -200,7 +200,7 @@ test('landing hero and every distinct section use full-viewport min-height witho
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(80);
     const report = await readLandingReport(page);
-    assert.equal(report.sections.length, 4, 'landing has one hero and three distinct sections');
+    assert.equal(report.sections.length, 3, 'landing has one hero and two distinct sections');
     assert.equal(report.documentWidth <= report.viewportWidth, true, `landing does not overflow at ${width}px`);
     assert.equal(report.bodyWidth <= report.viewportWidth, true, `landing body does not overflow at ${width}px`);
     assert.equal(report.noOverlap, true, `landing sections and footer do not overlap at ${width}px`);
@@ -296,7 +296,7 @@ test('reduced motion keeps landing hash navigation instant, visible, and full-he
   await page.goto(`${server.baseUrl}/`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), 'auto');
-  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.getByRole('link', { name: 'See what we offer' }).click();
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
   await page.waitForFunction(() => {
     const section = document.getElementById('what-works-today');

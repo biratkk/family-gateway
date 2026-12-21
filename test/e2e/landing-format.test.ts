@@ -82,7 +82,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   const page = await context.newPage();
   const errors = collectPageErrors(page);
   await page.goto(`${server.baseUrl}/`);
-  const heading = page.getByRole('heading', { level: 1, name: 'Share the AI usage you don’t need' });
+  const heading = page.getByRole('heading', { level: 1, name: 'Manage AI access for your family' });
   await heading.waitFor({ state: 'visible' });
 
   const hero = await page.evaluate(() => {
@@ -126,8 +126,8 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   assert.equal(hero.ledeAlign, 'left');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');
-  assert.match(hero.ledeText, /private groups/i, 'hero lede highlights private groups');
-  assert.match(hero.ledeText, /OpenRouter usage/i, 'hero lede highlights OpenRouter usage');
+  assert.match(hero.ledeText, /private group/i, 'hero lede highlights private groups');
+  assert.match(hero.ledeText, /OpenRouter spend and limits/i, 'hero lede highlights OpenRouter usage');
   assert.equal(hero.eyebrowBackground, 'rgba(0, 0, 0, 0)', 'eyebrow is quiet text, not a pill');
   assert.equal(hero.ctaRadius, 12, 'primary hero action uses the 12px rounded-xl button radius');
   assert.ok(hero.ctaHeight >= 44, 'primary hero action is at least 44px tall');
@@ -141,7 +141,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   assert.notEqual(hero.secondaryBackground, 'rgba(0, 0, 0, 0)');
   assert.notEqual(hero.secondaryBackground, hero.ctaBackground, 'secondary action is dark slate, distinct from the emerald primary CTA');
   assert.notEqual(hero.secondaryColor, hero.secondaryBackground, 'secondary action uses near-white text on the dark-slate fill');
-  assert.equal(hero.secondaryText, 'See what works today');
+  assert.equal(hero.secondaryText, 'See what we offer');
   assert.equal(hero.secondaryHasArrow, true);
   assert.equal(await page.locator('.hero-foot, .hero-foot [data-slot="badge"]').count(), 0, 'hero removes the repeated gating notice');
   const heroText = await page.locator('.hero').innerText();
@@ -235,7 +235,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
       };
     });
   });
-  assert.equal(sectionReport.length, 3, 'three editorial sections follow the hero');
+  assert.equal(sectionReport.length, 2, 'two editorial sections follow the hero');
   for (const section of sectionReport) {
     assert.equal(section.headAlign, 'left', `${section.id} section text is left aligned`);
     assert.equal(section.titleAlign, 'left', `${section.id} heading is left aligned`);
@@ -250,29 +250,29 @@ test('landing follows the left-aligned editorial format with positive, truthful 
     assert.ok(Math.abs(section.titleLeft - container.left) <= 2, `${section.id} heading starts at the left content edge`);
     assert.equal(section.dividerHeight, '1px', `${section.id} is separated by a 1px hairline`);
     assert.ok(section.dividerWidth < section.sectionWidth, `${section.id} hairline is inset from the canvas edge`);
-    if (section.id === 'house-rules') {
-      assert.equal(section.hasStage, false, 'house rules have no closing panel stage');
-    } else {
-      assert.equal(section.hasStage, true, `${section.id} keeps its structural stage wrapper`);
-      assert.equal(section.stageBackground, 'rgba(0, 0, 0, 0)', `${section.id} wrapper has no grey background`);
-      assert.equal(section.stageBorderWidth, '0px', `${section.id} wrapper has no outer border`);
-      assert.equal(section.stageRadius, '0px', `${section.id} wrapper has no outer frame radius`);
-      assert.equal(section.stagePaddingTop, '0px', `${section.id} wrapper adds no outer frame padding`);
-    }
+    assert.equal(section.hasStage, true, `${section.id} keeps its structural stage wrapper`);
+    assert.equal(section.stageBackground, 'rgba(0, 0, 0, 0)', `${section.id} wrapper has no grey background`);
+    assert.equal(section.stageBorderWidth, '0px', `${section.id} wrapper has no outer border`);
+    assert.equal(section.stageRadius, '0px', `${section.id} wrapper has no outer frame radius`);
+    assert.equal(section.stagePaddingTop, '0px', `${section.id} wrapper adds no outer frame padding`);
   }
 
   const how = page.locator('#how-it-works');
   assert.equal(await how.locator('.stage-panel, .steps').count(), 0, 'the old request panel and step list are removed');
   assert.equal(await how.locator('.flow-diagram .flow-step').count(), 4, 'the request flow diagram has four semantic steps');
+  assert.equal((await how.locator('#how-title').innerText()).trim(), 'How does this work?');
   assert.equal((await how.locator('.flow-eyebrow').innerText()).trim(), 'Planned', 'planned flow carries one discreet label');
-  assert.equal(await how.locator('.doc-lede').count(), 0, 'the removed how-sharing-could-work paragraph is absent');
+  const howLede = (await how.locator('.doc-lede').innerText()).trim();
+  assert.equal(howLede, 'Sharing unused AI allowance is planned. You can set up your group now, but you cannot share allowance yet.');
+  assert.equal(sentenceCount(howLede), 2, 'planned flow explanation stays concise');
   const howTextRemoved = await how.innerText();
   assert.equal(howTextRemoved.includes('How sharing could work'), false, 'removed flow paragraph copy is absent');
-  assert.equal(/one request, one provider, one week/i.test(howTextRemoved), false, 'removed flow promise promise copy is absent');
+  assert.equal(/one request, one provider, one week/i.test(howTextRemoved), false, 'removed flow promise copy is absent');
+  assert.equal(howTextRemoved.includes('A request is a promise, not a transfer'), false, 'old flow heading is removed');
   assert.equal(await how.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
   assert.equal(await how.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
-  assert.equal((await how.innerText()).includes('Sharing is not switched on.'), false);
-  assert.equal((await how.innerText()).includes('How a request would work'), false);
+  assert.equal((await how.locator('header .doc-lede').count()), 1, 'planned flow keeps one explanation paragraph');
+  assert.equal(await how.locator('input, textarea, select, [role="button"], .flow-step button, .flow-step a').count(), 0, 'planned flow offers no request controls');
 
   assert.equal(await page.locator('#provider-status, .landing-provider').count(), 0, 'negative provider status cards are removed');
   const footerLinkHeights = await page.locator('.site-footer .footer-links a').evaluateAll((links) =>
@@ -282,9 +282,12 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   for (const height of footerLinkHeights) assert.ok(height >= 44, 'footer documentation links are at least 44px tall');
 
   const todaySection = page.locator('section[aria-labelledby="today-title"]');
-  assert.equal(await todaySection.locator('.today-feature').count(), 4, 'only available features are shown');
-  assert.equal((await todaySection.locator('#today-title').innerText()).trim(), 'What works today');
-  assert.equal(sentenceCount((await todaySection.locator('.doc-lede').innerText()).trim()), 1);
+  assert.equal(await todaySection.locator('.today-feature').count(), 3, 'three available offer cards are shown');
+  assert.equal((await todaySection.locator('#today-title').innerText()).trim(), 'What we offer');
+  assert.equal(
+    (await todaySection.locator('.doc-lede').innerText()).trim(),
+    'Private groups, connected provider keys, and OpenRouter usage are ready to use.',
+  );
   const todayBodies = await todaySection.locator('.today-feature').evaluateAll((cards) =>
     cards.map((card) => ({
       title: (card.querySelector('.today-feature__title') as HTMLElement).innerText.trim(),
@@ -294,30 +297,46 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   );
   assert.deepEqual(
     todayBodies.map((card) => card.title),
-    ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage'],
+    ['Start a private group', 'Connect your AI providers', 'See your OpenRouter usage'],
   );
   for (const card of todayBodies) {
     assert.equal(card.checks, 1, `${card.title} shows a check`);
-    assert.ok(sentenceCount(card.body) <= 1, `${card.title} card explains itself in one sentence`);
+    assert.ok(sentenceCount(card.body) >= 2 && sentenceCount(card.body) <= 4, `${card.title} card explains itself concisely`);
   }
+  const introReport = await todaySection.evaluate((section) => {
+    const head = section.querySelector('.landing-section__head') as HTMLElement;
+    const lede = head.querySelector('.doc-lede') as HTMLElement;
+    const links = head.querySelector('.provider-doc-links') as HTMLElement;
+    const ledeRect = lede.getBoundingClientRect();
+    const linksRect = links.getBoundingClientRect();
+    return {
+      nextClass: lede.nextElementSibling?.className ?? '',
+      linksInHead: links.parentElement === head,
+      gap: linksRect.top - ledeRect.bottom,
+      linksText: Array.from(links.querySelectorAll('a')).map((link) => (link as HTMLElement).innerText.trim()),
+    };
+  });
+  assert.equal(introReport.nextClass, 'provider-doc-links', 'provider docs links come directly after the intro sentence');
+  assert.equal(introReport.linksInHead, true, 'provider docs links sit in the offer header');
+  assert.ok(introReport.gap >= 0 && introReport.gap <= 32, `provider docs links sit directly beneath the intro sentence (gap ${introReport.gap}px)`);
+  assert.deepEqual(introReport.linksText, ['Read Anthropic docs', 'Read OpenAI docs', 'Read OpenRouter docs']);
   const todayText = await todaySection.innerText();
   for (const expected of [
-    'Create a private group, invite by email, revoke unused links, and remove members at once.',
-    'Group content is visible to current members; only owners manage invitations and members.',
-    'Connect verified Anthropic, OpenAI, or OpenRouter keys, encrypted at rest and disconnected whenever you choose.',
-    'Read OpenRouter spend and limits when reported, with missing spend kept unknown instead of zero.',
+    'Create a private group and invite people by email. Only current members can see group content. Owners manage invitations, revoke unused links, and remove members.',
+    'Add Anthropic, OpenAI, or OpenRouter API keys. Keys are encrypted at rest, and you can disconnect a key at any time. The full key is never returned to the browser, logged, or shown to other members. Only a short hint and label are visible.',
+    'See the spend and limits that OpenRouter reports. Missing spend stays unknown, and usage records store amounts, not prompts or replies.',
     'Current availability and details in Docs',
     'Read Anthropic docs',
     'Read OpenAI docs',
     'Read OpenRouter docs',
   ]) {
-    assert.ok(todayText.includes(expected), `today section copy is positive and current: ${expected}`);
+    assert.ok(todayText.includes(expected), `offer section copy is positive and current: ${expected}`);
   }
   for (const unavailable of ['Allowance requests and sharing', 'Coding tool connections', 'Partial', 'OpenRouter only', 'Gated', 'Opt-in pilot', 'Usage tracking']) {
     assert.equal(todayText.includes(unavailable), false, `unavailable feature/status is not shown: ${unavailable}`);
   }
   assert.equal(todayText.includes('SQLite'), false, 'landing capability cards avoid SQLite-only deletion claims');
-  assert.equal(await todaySection.locator('.lucide-check').count(), 4, 'no unavailable feature is ticked');
+  assert.equal(await todaySection.locator('.lucide-check').count(), 3, 'no unavailable feature is ticked');
   const landingDocLinks = await todaySection.locator('.provider-doc-links a').evaluateAll((links) =>
     links.map((link) => ({ height: link.getBoundingClientRect().height, target: link.getAttribute('target') })),
   );
@@ -327,43 +346,25 @@ test('landing follows the left-aligned editorial format with positive, truthful 
     assert.ok(link.height >= 44, 'landing provider docs link is at least 44px tall');
   }
 
-  const rulesSection = page.locator('section[aria-labelledby="rules-title"]');
-  assert.equal(await rulesSection.locator('.landing-rule').count(), 3);
-  assert.equal(await rulesSection.locator('.landing-rule svg').count(), 3, 'house rules show a lucide icon each');
-  assert.equal(await rulesSection.locator('.landing-closing, .landing-rules__stage').count(), 0, 'the closing sign-in/compare panel is removed');
-  assert.equal(await rulesSection.locator('.rules-illustration, img, figure').count(), 0, 'house rules have no separate shield illustration');
-  assert.equal(await rulesSection.getByRole('link').count(), 0, 'house rules have no closing action links');
-  const ruleData = await rulesSection.locator('.landing-rule').evaluateAll((rules) =>
-    rules.map((rule) => ({
-      title: (rule.querySelector('h3') as HTMLElement).innerText.trim(),
-      body: (rule.querySelector('p') as HTMLElement).innerText.trim(),
-    })),
-  );
-  const expectedRuleTitles = ['Credentials stay private', 'Prompts and responses stay private', 'Decisions are recorded'];
-  assert.deepEqual(ruleData.map((rule) => rule.title), expectedRuleTitles, 'house rule titles drop trailing punctuation');
-  for (const rule of ruleData) {
-    assert.ok(sentenceCount(rule.body) <= 1, `${rule.title} body is one concise sentence`);
-    assert.equal(/[.!?]$/.test(rule.title), false, `${rule.title} heading has no trailing punctuation`);
-  }
+  assert.equal(await page.locator('#house-rules, .landing-rule').count(), 0, 'house rules are merged into What we offer');
+  assert.equal(await page.locator('#what-works-today .landing-closing').count(), 0, 'the closing sign-in/compare panel is removed');
 
   const bodyText = await page.locator('body').innerText();
   for (const expected of [
-    'A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.',
+    'Manage AI access for your family',
+    'Create a private group, connect your AI providers, and see the OpenRouter spend and limits that OpenRouter reports.',
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
     'Planned',
-    'What works today',
-    'Private groups and invitations',
-    'Visibility stays private',
-    'Provider connections',
-    'OpenRouter usage',
+    'How does this work?',
+    'What we offer',
+    'Start a private group',
+    'Connect your AI providers',
+    'See your OpenRouter usage',
     'Read Anthropic docs',
     'Read OpenAI docs',
     'Read OpenRouter docs',
     'Sharing availability and details in Docs',
     'Current availability and details in Docs',
-    'Credentials stay private',
-    'Provider keys are encrypted at rest; the full key is never returned to the browser, logged, or shown to other members — only a short hint and label are visible.',
-    'Every request you decline or cancel records who decided and when.',
     'Sharing stays off in Family Gateway until a verified provider-supported member-sharing mechanism exists.',
   ]) {
     assert.ok(bodyText.includes(expected), `landing marketing copy is positive and truthful: ${expected}`);
@@ -384,6 +385,10 @@ test('landing follows the left-aligned editorial format with positive, truthful 
     'OpenRouter only',
     'Gated',
     'What works today, plainly',
+    'What works today',
+    'House rules',
+    'A request is a promise, not a transfer',
+    'Share the AI usage you don’t need',
     'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
     'Start where the ground is solid.',
     'Compare providers',
@@ -405,7 +410,7 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   }
 
   const styleAudit = await page.evaluate(() => {
-    const selectors = ['.hero-actions [data-slot="button"]', '.flow-step', '.today-feature', '.landing-rule'];
+    const selectors = ['.hero-actions [data-slot="button"]', '.flow-step', '.today-feature'];
     const elements = selectors.flatMap((selector) => Array.from(document.querySelectorAll(selector)));
     const headings = Array.from(document.querySelectorAll('.landing-page h1, .landing-page h2, .landing-page h3'));
     return {
@@ -434,9 +439,9 @@ test('landing follows the left-aligned editorial format with positive, truthful 
   assert.deepEqual(styleAudit.smallNegativeTracking, [], 'small landing text carries no negative letter-spacing');
   assert.deepEqual(styleAudit.decorations, [], 'landing cards use consistent hairline borders, not decorative left edges');
 
-  await page.getByRole('link', { name: 'See what works today' }).click();
+  await page.getByRole('link', { name: 'See what we offer' }).click();
   await page.waitForFunction(() => window.location.hash === '#what-works-today');
-  await page.getByRole('heading', { name: 'What works today' }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: 'What we offer', exact: true }).waitFor({ state: 'visible' });
   assert.equal(await page.locator('#what-works-today .provider-doc-links a').first().getAttribute('target'), '_blank');
   await page.getByRole('link', { name: 'Sharing availability and details in Docs' }).click();
   await page.waitForURL(/\/docs\/sharing$/);
@@ -484,7 +489,7 @@ test('landing format fits 320, 375, 414, 768 and desktop with left-aligned conte
     );
     for (const logoWidth of logoWidths) assert.ok(logoWidth <= 32, `hero logo stays small at ${width}px`);
     assert.equal(await page.locator('.landing-provider').count(), 0, `negative provider cards stay removed at ${width}px`);
-    assert.equal(await page.locator('.today-feature .lucide-check').count(), 4, `available features remain checked at ${width}px`);
+    assert.equal(await page.locator('.today-feature .lucide-check').count(), 3, `available features remain checked at ${width}px`);
 
     if (width < 900) {
       const signIn = await page.locator('.site-nav .nav-cta').boundingBox();

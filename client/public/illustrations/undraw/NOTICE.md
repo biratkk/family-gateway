@@ -26,10 +26,10 @@ font, or tracker is referenced.
 
 | Local asset | unDraw title | Official source | Landing use |
 | --- | --- | --- | --- |
-| `invite-only_373f.svg` | Invite Only | https://cdn.undraw.co/illustration/invite-only_373f.svg | Private groups and invitations feature card |
-| `private-files_m2bw.svg` | Private Files | https://cdn.undraw.co/illustration/private-files_m2bw.svg | Visibility stays private feature card |
-| `plug-in_hy0z.svg` | Plug in | https://cdn.undraw.co/illustration/plug-in_hy0z.svg | Provider connections feature card |
-| `analytics_6mru.svg` | Analytics | https://cdn.undraw.co/illustrations/analytics_6mru.svg | OpenRouter usage feature card |
+| `invite-only_373f.svg` | Invite Only | https://cdn.undraw.co/illustration/invite-only_373f.svg | Start a private group feature card |
+| `private-files_m2bw.svg` | Private Files | https://cdn.undraw.co/illustration/private-files_m2bw.svg | Retained local asset; not referenced after the feature merge |
+| `plug-in_hy0z.svg` | Plug in | https://cdn.undraw.co/illustration/plug-in_hy0z.svg | Connect your AI providers feature card |
+| `analytics_6mru.svg` | Analytics | https://cdn.undraw.co/illustrations/analytics_6mru.svg | See your OpenRouter usage feature card |
 | `online-community_3o0l.svg` | Online Community | https://cdn.undraw.co/illustration/online-community_3o0l.svg | Retained local asset; not referenced after the hero SVG replacement |
 | `security-on_3ykb.svg` | Security On | https://cdn.undraw.co/illustration/security-on_3ykb.svg | Retained local asset; house-rules UI reference removed by request |
 

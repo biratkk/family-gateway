@@ -487,6 +487,41 @@
   margin-top: var(--space-4);
 }
 
+.landing-page .feature-carousel__control {
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-ink-2);
+}
+
+.landing-page .feature-carousel__control:hover {
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
+.landing-page .feature-carousel__control:focus,
+.landing-page .feature-carousel__control:focus-visible {
+  outline: 0;
+  box-shadow: none;
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+@media (forced-colors: active) {
+  .landing-page .feature-carousel__control {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: ButtonText;
+  }
+
+  .landing-page .feature-carousel__control:focus,
+  .landing-page .feature-carousel__control:focus-visible {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 .landing-page .feature-carousel__status {
   margin: 0;
   font-family: var(--font-mono);
@@ -505,7 +540,7 @@
 
 .landing-page .provider-doc-links {
   list-style: none;
-  margin: 0;
+  margin: var(--space-4) 0 0;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
@@ -517,63 +552,4 @@
 
 .landing-page .provider-doc-links a {
   color: var(--color-accent-strong);
-}
-
-/* House rules. */
-
-.landing-page .landing-rules {
-  max-width: 1080px;
-  margin: clamp(var(--space-8), 4vw, var(--space-14)) 0 0;
-}
-
-.landing-page .landing-rules__list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-}
-
-@media (min-width: 900px) {
-  .landing-page .landing-rules__list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.landing-page .landing-rule {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-  min-width: 0;
-  padding: var(--space-5);
-  background: var(--color-card);
-  border: var(--rule-hair) solid var(--color-rule);
-  border-radius: var(--radius-base);
-}
-
-.landing-page .landing-rule__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--color-ink-2);
-}
-
-.landing-page .landing-rule__title {
-  margin-bottom: 6px;
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: 0;
-}
-
-.landing-page .landing-rule p {
-  font-size: var(--text-sm);
-  line-height: 1.62;
-  color: var(--color-ink-2);
-  overflow-wrap: anywhere;
 }
