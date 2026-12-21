@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../lib/router.tsx';
 import { Button } from '../components/ui/button.tsx';
 import { useSession } from '../lib/session.tsx';
 import { useTheme } from '../lib/theme.tsx';

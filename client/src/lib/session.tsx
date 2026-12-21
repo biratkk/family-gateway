@@ -1,3 +1,5 @@
+'use client';
+
 import * as React from 'react';
 import { apiRequest } from './api.ts';
 import { parseSessionResponse } from './session-response.ts';

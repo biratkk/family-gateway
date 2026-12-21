@@ -1,7 +1,6 @@
 .env
 .env.*
 data/
-dist/
 test/
 test-results/
 playwright-report/
@@ -9,8 +8,6 @@ coverage/
 *.pem
 *.key
 *.crt
-railway.json
 src/scripts/
-*.sqlite*
 *.p12
 *.pfx

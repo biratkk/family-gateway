@@ -1,3 +1,5 @@
+'use client';
+
 import * as React from 'react';
 
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -59,13 +61,20 @@ interface ThemeContextValue {
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [preference, setPreferenceState] = React.useState<ThemePreference>(readStoredThemePreference);
-  const [systemTheme, setSystemTheme] = React.useState<ResolvedTheme>(getSystemTheme);
+  const [preference, setPreferenceState] = React.useState<ThemePreference>('system');
+  const [systemTheme, setSystemTheme] = React.useState<ResolvedTheme>('light');
+  const [mounted, setMounted] = React.useState(false);
   const resolvedTheme = resolveTheme(preference, systemTheme);
 
   React.useLayoutEffect(() => {
-    applyTheme(preference, resolvedTheme);
-  }, [preference, resolvedTheme]);
+    setPreferenceState(readStoredThemePreference());
+    setSystemTheme(getSystemTheme());
+    setMounted(true);
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (mounted) applyTheme(preference, resolvedTheme);
+  }, [mounted, preference, resolvedTheme]);
 
   React.useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');

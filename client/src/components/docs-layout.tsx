@@ -1,5 +1,7 @@
+'use client';
+
 import * as React from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from '../lib/router.tsx';
 import { ArrowLeft, ArrowRight, Menu, Search, X } from 'lucide-react';
 import { Input } from './ui/input.tsx';
 import {
@@ -121,7 +123,7 @@ function DocsPager() {
   );
 }
 
-export function DocsLayout() {
+export function DocsLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const [navOpen, setNavOpen] = React.useState(false);
   const toggleRef = React.useRef<HTMLButtonElement | null>(null);
@@ -221,7 +223,7 @@ export function DocsLayout() {
             </nav>
           </aside>
           <div className="docs-main">
-            <Outlet />
+            {children}
             <DocsPager />
           </div>
         </div>

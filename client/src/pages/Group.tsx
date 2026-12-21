@@ -1,6 +1,8 @@
+'use client';
+
 import * as React from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
-import type { AppOutletContext } from '../components/layout.tsx';
+import { Link, useNavigate, useParams } from '../lib/router.tsx';
+import { useAppOutletContext, type AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -92,7 +94,7 @@ function activityDetails(entry: ActivityRecord): string {
 
 export function GroupPage() {
   const { groupId = '' } = useParams();
-  const { session } = useOutletContext<AppOutletContext>();
+  const { session } = useAppOutletContext();
   const navigate = useNavigate();
   const [payload, setPayload] = React.useState<GroupPayload | null>(null);
   const [requests, setRequests] = React.useState<RequestSummary[]>([]);

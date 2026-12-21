@@ -1,4 +1,6 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+'use client';
+
+import { Link, NavLink, useLocation } from '../lib/router.tsx';
 import * as React from 'react';
 import { Menu, X } from 'lucide-react';
 import { Button } from './ui/button.tsx';
@@ -9,7 +11,6 @@ import type { SessionResponse } from '../lib/types.ts';
 const APP_LINKS = [
   { to: '/app', label: 'Overview', end: true },
   { to: '/app/providers', label: 'Providers', end: false },
-  { to: '/app/tools', label: 'Coding tools', end: false },
   { to: '/docs', label: 'Docs', end: false },
 ];
 
@@ -257,7 +258,7 @@ export function SiteHeader() {
   );
 }
 
-export function SiteLayout() {
+export function SiteLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const frameRef = React.useRef<HTMLDivElement>(null);
 
@@ -280,7 +281,7 @@ export function SiteLayout() {
       <SkipLink />
       <SiteHeader />
       <main id="main" className={isLanding ? 'page page--landing' : 'page'} tabIndex={-1}>
-        <Outlet />
+        {children}
       </main>
       <SiteFooter />
     </div>
@@ -346,7 +347,15 @@ export interface AppOutletContext {
   session: SessionResponse & { user: NonNullable<SessionResponse['user']> };
 }
 
-export function AppLayout() {
+const AppOutletContextValue = React.createContext<AppOutletContext | null>(null);
+
+export function useAppOutletContext(): AppOutletContext {
+  const value = React.useContext(AppOutletContextValue);
+  if (!value) throw new Error('useAppOutletContext must be used inside AppLayout.');
+  return value;
+}
+
+export function AppLayout({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useSession();
   const [signingOut, setSigningOut] = React.useState(false);
   const { menuOpen, setMenuOpen, closeMenu, toggleRef } = useMenuDisclosure();
@@ -418,7 +427,7 @@ export function AppLayout() {
       </header>
       <main id="main" className="page app-main" tabIndex={-1}>
         <div className="container">
-          <Outlet context={{ session: { ...session, user: session.user } } satisfies AppOutletContext} />
+          <AppOutletContextValue.Provider value={{ session: { ...session, user: session.user } }}>{children}</AppOutletContextValue.Provider>
         </div>
       </main>
       <SiteFooter />

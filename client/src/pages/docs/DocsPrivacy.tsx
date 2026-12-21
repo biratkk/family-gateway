@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../../lib/router.tsx';
 import { DocsArticle, DocsCallout, DocsSection } from '../../components/docs-ui.tsx';
 
 export function DocsPrivacyPage() {
@@ -43,8 +45,7 @@ export function DocsPrivacyPage() {
             tag, marks the connection revoked, stops active shares, and cancels pending requests tied to it.
           </li>
           <li>
-            <strong>Cleanup is best effort.</strong> Disconnect is not a guarantee of physical erasure. SQLite WAL cleanup
-            may be deferred if a reader blocks it, and PostgreSQL old row versions, WAL, replicas, backups, and filesystem
+            <strong>Cleanup is best effort.</strong> Disconnect is not a guarantee of physical erasure. PostgreSQL old row versions, WAL, replicas, backups, and filesystem
             snapshots may retain older copies until they expire.
           </li>
           <li>
@@ -78,41 +79,14 @@ export function DocsPrivacyPage() {
         </ul>
       </DocsSection>
 
-      <DocsSection id="coding-tool-usage-records" title="Coding-tool usage records">
-        <p>
-          When the opt-in OpenCode pilot is enabled, usage events record the tier, model, status, latency, error code, and
-          any valid provider-reported prompt and completion token counts. The prompt and completion counts are stored
-          individually; if only one is valid, the other stays unknown, and missing or invalid counts are never invented.
-          Failed or canceled calls record no token counts. Prompts, responses, and tool results are not stored.
-        </p>
-        <ul className="docs-list">
-          <li>
-            Prompts and responses are never logged, and the pilot does not forward caller headers or the gateway token
-            upstream.
-          </li>
-          <li>
-            Request logs redact full query strings, invite tokens, cookies, CSRF tokens, authorization headers, and API
-            keys.
-          </li>
-          <li>
-            Rate limits and token estimates live in memory per process. They are abuse throttles, not spending caps or
-            accurate bills.
-          </li>
-          <li>The pilot uses only your own active OpenRouter connection and never deducts a shared allowance.</li>
-        </ul>
-      </DocsSection>
 
       <DocsSection id="deployment-and-retention" title="Deployment and retention">
         <ul className="docs-list">
           <li>
-            Production requires PostgreSQL, HTTPS endpoints, and a separate migration step. Local SQLite auto-migrates
-            for development; there is no automatic SQLite-to-PostgreSQL data copy tool.
+            PostgreSQL and HTTPS endpoints are required. Run migrations separately before deployment.
           </li>
           <li>
-            PostgreSQL allows multiple app instances. Sessions, CSRF tokens, and OIDC sign-in state are stored in the
-            database, so sign-in state is shared across instances. In-memory rate-limit windows, OpenCode token-budget
-            entries, and active-call cancellation stay per process; the OpenCode pilot is disabled on PostgreSQL. On
-            SQLite, cooperating Family Gateway processes take a single-writer sidecar lock.
+            Sessions, sign-in state, and rate limits are stored in PostgreSQL.
           </li>
           <li>
             Backups, replicas, and filesystem snapshots are the operator’s responsibility. Restrict access, encrypt
@@ -120,11 +94,8 @@ export function DocsPrivacyPage() {
           </li>
           <li>Family Gateway has no admin console, billing reconciliation, or background job worker.</li>
         </ul>
-        <DocsCallout tone="neutral" title="Disclosures live in one place">
-          The same provider and coding-tool disclosures remain on the <Link to="/app/providers">Provider connections</Link>{' '}
-          and <Link to="/app/tools">Coding tools</Link> pages. Read{' '}
-          <Link to="/docs/providers">provider connections</Link> and <Link to="/docs/coding-tools">coding tools</Link>{' '}
-          for the exact product behavior.
+        <DocsCallout tone="neutral" title="Provider disclosures">
+          Read <Link to="/docs/providers">provider connections</Link> for details.
         </DocsCallout>
       </DocsSection>
     </DocsArticle>

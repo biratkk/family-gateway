@@ -1,6 +1,8 @@
+'use client';
+
 import * as React from 'react';
-import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
-import type { AppOutletContext } from '../components/layout.tsx';
+import { Link, useNavigate, useSearchParams } from '../lib/router.tsx';
+import { useAppOutletContext, type AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -298,7 +300,7 @@ function AllowanceOverview({ activeConnections }: { activeConnections: Connectio
 
 export function DashboardPage() {
   useDocumentTitle('Overview');
-  const { session } = useOutletContext<AppOutletContext>();
+  const { session } = useAppOutletContext();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const focusIntent = searchParams.get('focus');
