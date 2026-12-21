@@ -977,7 +977,7 @@ test('landing links and the signed-in provider, tools, and docs pages still work
   await context.close();
 });
 
-test('landing shows the original Sol hero SVG and four local unDraw feature illustrations with meaningful alt text, loaded assets, light or dark art plates, and no house-rules art', async () => {
+test('landing shows the original GPT-6.2 Sol hero SVG and four local unDraw feature illustrations with meaningful alt text, loaded assets, light or dark art plates, and no house-rules art', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'illustrations');
@@ -998,13 +998,13 @@ test('landing shows the original Sol hero SVG and four local unDraw feature illu
     ],
   };
   const heroResponse = await page.request.get(`${server.baseUrl}${expectedAssets.hero}`);
-  assert.equal(heroResponse.status(), 200, 'the original Sol hero SVG is served locally');
+  assert.equal(heroResponse.status(), 200, 'the original GPT-6.2 Sol hero SVG is served locally');
   assert.match(heroResponse.headers()['content-type'] ?? '', /image\/svg\+xml/);
   const heroSvg = await heroResponse.text();
   assert.match(heroSvg, /<svg[\s>]/, 'the hero illustration is an SVG');
-  assert.match(heroSvg, /<title[^>]*>A private gateway<\/title>/, 'the Sol hero SVG keeps its embedded title');
-  assert.match(heroSvg, /Three people gather in a courtyard around a closed emerald gate with a small chip emblem\./, 'the Sol hero SVG keeps its embedded description');
-  assert.equal(/<script|<foreignObject|onload=|href="https?:|url\(https?:/i.test(heroSvg), false, 'the Sol hero SVG contains no script or remote reference');
+  assert.match(heroSvg, /<title[^>]*>A private gateway<\/title>/, 'the GPT-6.2 Sol hero SVG keeps its embedded title');
+  assert.match(heroSvg, /Three people gather in a courtyard around a closed emerald gate with a small chip emblem\./, 'the GPT-6.2 Sol hero SVG keeps its embedded description');
+  assert.equal(/<script|<foreignObject|onload=|href="https?:|url\(https?:/i.test(heroSvg), false, 'the GPT-6.2 Sol hero SVG contains no script or remote reference');
   assert.equal(/#6c63ff/i.test(heroSvg), false, 'the hero illustration is not the unDraw hero asset');
   for (const asset of expectedAssets.features) {
     const response = await page.request.get(`${server.baseUrl}${asset}`);
@@ -1163,7 +1163,7 @@ test('landing shows the original Sol hero SVG and four local unDraw feature illu
     }).length;
     return { plates: plates.length, plateBackgrounds: plates.map((plate) => plate.background), gradientOffenders, animatedIllustrations };
   });
-  assert.equal(desktopAudit.plates, 5, 'landing shows five local illustration plates: Sol hero and four unDraw features');
+  assert.equal(desktopAudit.plates, 5, 'landing shows five local illustration plates: GPT-6.2 Sol hero and four unDraw features');
   assert.equal(new Set(desktopAudit.plateBackgrounds).size, 1, 'illustration plates share one fixed art surface');
   assert.equal(desktopAudit.gradientOffenders, 0, 'landing uses no gradient backgrounds');
   assert.equal(desktopAudit.animatedIllustrations, 0, 'illustration plates have no motion or gradient');

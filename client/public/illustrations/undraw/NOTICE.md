@@ -3,7 +3,7 @@
 ## Original hero illustration
 
 `client/public/illustrations/family-gateway-hero.svg` is an original local SVG
-created for Family Gateway by GPT-6.3 Sol (OpenAI) on 2026-12-21 and supplied
+created for Family Gateway by GPT-6.2 Sol (OpenAI) on 2026-12-21 and supplied
 by the user. It is not an unDraw asset. Its embedded title is "A private
 gateway" and its alt text is "Three people gather around a closed emerald gate
 with a small chip emblem." It is served locally with no external host, script,

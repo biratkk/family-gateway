@@ -2320,11 +2320,28 @@
   color: #f1f1f1;
 }
 
-.google-signin-button:disabled {
+.google-signin-button:disabled,
+.google-signin-button:disabled:hover {
   opacity: 1;
+  cursor: not-allowed;
   border-color: var(--color-control-border);
   background: var(--color-paper-2);
   color: var(--color-ink-2);
+}
+
+:root[data-theme='dark'] .google-signin-button:disabled,
+:root[data-theme='dark'] .google-signin-button:disabled:hover,
+.dark .google-signin-button:disabled,
+.dark .google-signin-button:disabled:hover {
+  opacity: 1;
+  cursor: not-allowed;
+  border-color: var(--color-control-border);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+}
+
+.google-signin-button:disabled .google-signin-button__mark {
+  background: var(--color-art-surface);
 }
 
 .btn-row .google-signin-button {
