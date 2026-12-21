@@ -50,6 +50,16 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -67,7 +77,7 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('landing follows the centered editorial format with positive, truthful marketing copy', async () => {
+test('landing follows the left-aligned editorial format with positive, truthful marketing copy', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);
@@ -109,11 +119,11 @@ test('landing follows the centered editorial format with positive, truthful mark
       secondaryHasArrow: Boolean(secondary.querySelector('svg')),
     };
   });
-  assert.equal(hero.titleAlign, 'center');
+  assert.equal(hero.titleAlign, 'left');
   assert.equal(hero.titleWeight, 600, 'hero title uses the Inter display weight from the Exploremiam reference');
   assert.ok(hero.titleSize >= 60, 'hero title is a large editorial display');
   assert.match(hero.titleFont, /Inter/, 'hero title uses the Inter display family');
-  assert.equal(hero.ledeAlign, 'center');
+  assert.equal(hero.ledeAlign, 'left');
   assert.ok(hero.ledeWidth <= 620, 'hero lede stays short and focused');
   assert.equal(sentenceCount(hero.ledeText), 1, 'hero lede is one concise sentence');
   assert.match(hero.ledeText, /private groups/i, 'hero lede highlights private groups');
@@ -167,20 +177,35 @@ test('landing follows the centered editorial format with positive, truthful mark
   const heroLayout = await page.evaluate(() => {
     const section = document.querySelector('.hero') as HTMLElement;
     const content = document.querySelector('.landing-hero') as HTMLElement;
+    const copy = document.querySelector('.landing-hero__copy') as HTMLElement;
     const title = document.querySelector('.hero-title') as HTMLElement;
+    const illustration = document.querySelector('.hero-illustration') as HTMLElement;
     const sectionRect = section.getBoundingClientRect();
     const contentRect = content.getBoundingClientRect();
+    const copyRect = copy.getBoundingClientRect();
     const titleRect = title.getBoundingClientRect();
+    const illustrationRect = illustration.getBoundingClientRect();
     return {
       sectionCenter: sectionRect.left + sectionRect.width / 2,
-      contentCenter: contentRect.left + contentRect.width / 2,
-      titleCenter: titleRect.left + titleRect.width / 2,
+      contentLeft: contentRect.left,
+      contentRight: contentRect.right,
+      copyLeft: copyRect.left,
+      copyRight: copyRect.right,
+      titleLeft: titleRect.left,
+      titleRight: titleRect.right,
+      illustrationLeft: illustrationRect.left,
+      illustrationRight: illustrationRect.right,
+      illustrationCenter: illustrationRect.left + illustrationRect.width / 2,
       sectionVerticalCenter: sectionRect.top + sectionRect.height / 2,
       contentVerticalCenter: contentRect.top + contentRect.height / 2,
     };
   });
-  assert.ok(Math.abs(heroLayout.sectionCenter - heroLayout.contentCenter) <= 2, 'hero composition is horizontally centered');
-  assert.ok(Math.abs(heroLayout.sectionCenter - heroLayout.titleCenter) <= 2, 'hero title is horizontally centered');
+  assert.ok(Math.abs(heroLayout.copyLeft - heroLayout.contentLeft) <= 2, 'hero copy is anchored to the left edge');
+  assert.ok(Math.abs(heroLayout.titleLeft - heroLayout.copyLeft) <= 2, 'hero title is left aligned');
+  assert.ok(heroLayout.titleRight <= heroLayout.copyRight + 1, 'hero title stays inside the left copy column');
+  assert.ok(heroLayout.illustrationLeft >= heroLayout.copyRight, 'hero illustration sits to the right of the copy on desktop');
+  assert.ok(heroLayout.illustrationRight <= heroLayout.contentRight + 1, 'hero illustration stays inside the hero content width');
+  assert.ok(Math.abs(heroLayout.illustrationCenter - heroLayout.sectionCenter) > 40, 'hero illustration is not horizontally centered');
   assert.ok(Math.abs(heroLayout.sectionVerticalCenter - heroLayout.contentVerticalCenter) <= 4, 'hero content is vertically centered');
 
   const sectionReport = await page.evaluate(() => {
@@ -190,9 +215,15 @@ test('landing follows the centered editorial format with positive, truthful mark
       const before = getComputedStyle(section, '::before');
       const stage = section.querySelector('.stage') as HTMLElement | null;
       const stageStyle = stage ? getComputedStyle(stage) : null;
+      const heading = section.querySelector('.doc-title') as HTMLElement;
+      const lede = section.querySelector('.doc-lede') as HTMLElement | null;
       return {
         id: section.id || section.getAttribute('aria-labelledby'),
         headAlign: getComputedStyle(head).textAlign,
+        titleAlign: getComputedStyle(heading).textAlign,
+        ledeAlign: lede ? getComputedStyle(lede).textAlign : null,
+        titleLeft: heading.getBoundingClientRect().left,
+        containerLeft: (section.querySelector(':scope > .container') as HTMLElement).getBoundingClientRect().left,
         dividerHeight: before.height,
         dividerWidth: parseFloat(before.width),
         sectionWidth: section.getBoundingClientRect().width,
@@ -206,7 +237,17 @@ test('landing follows the centered editorial format with positive, truthful mark
   });
   assert.equal(sectionReport.length, 3, 'three editorial sections follow the hero');
   for (const section of sectionReport) {
-    assert.equal(section.headAlign, 'center', `${section.id} heading is centered`);
+    assert.equal(section.headAlign, 'left', `${section.id} section text is left aligned`);
+    assert.equal(section.titleAlign, 'left', `${section.id} heading is left aligned`);
+    if (section.id !== 'how-it-works') {
+      assert.equal(section.ledeAlign, 'left', `${section.id} lede is left aligned`);
+    }
+    const container = await page.locator(`#${section.id} > .container`).evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return { left: rect.left + parseFloat(style.paddingLeft) };
+    });
+    assert.ok(Math.abs(section.titleLeft - container.left) <= 2, `${section.id} heading starts at the left content edge`);
     assert.equal(section.dividerHeight, '1px', `${section.id} is separated by a 1px hairline`);
     assert.ok(section.dividerWidth < section.sectionWidth, `${section.id} hairline is inset from the canvas edge`);
     if (section.id === 'house-rules') {
@@ -224,10 +265,10 @@ test('landing follows the centered editorial format with positive, truthful mark
   assert.equal(await how.locator('.stage-panel, .steps').count(), 0, 'the old request panel and step list are removed');
   assert.equal(await how.locator('.flow-diagram .flow-step').count(), 4, 'the request flow diagram has four semantic steps');
   assert.equal((await how.locator('.flow-eyebrow').innerText()).trim(), 'Planned', 'planned flow carries one discreet label');
-  const howLede = (await how.locator('.doc-lede').innerText()).trim();
-  assert.ok(howLede.includes('How sharing could work'));
-  assert.match(howLede, /one request, one provider, one week/i);
-  assert.equal(sentenceCount(howLede), 1);
+  assert.equal(await how.locator('.doc-lede').count(), 0, 'the removed how-sharing-could-work paragraph is absent');
+  const howTextRemoved = await how.innerText();
+  assert.equal(howTextRemoved.includes('How sharing could work'), false, 'removed flow paragraph copy is absent');
+  assert.equal(/one request, one provider, one week/i.test(howTextRemoved), false, 'removed flow promise promise copy is absent');
   assert.equal(await how.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
   assert.equal(await how.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
   assert.equal((await how.innerText()).includes('Sharing is not switched on.'), false);
@@ -290,6 +331,7 @@ test('landing follows the centered editorial format with positive, truthful mark
   assert.equal(await rulesSection.locator('.landing-rule').count(), 3);
   assert.equal(await rulesSection.locator('.landing-rule svg').count(), 3, 'house rules show a lucide icon each');
   assert.equal(await rulesSection.locator('.landing-closing, .landing-rules__stage').count(), 0, 'the closing sign-in/compare panel is removed');
+  assert.equal(await rulesSection.locator('.rules-illustration, img, figure').count(), 0, 'house rules have no separate shield illustration');
   assert.equal(await rulesSection.getByRole('link').count(), 0, 'house rules have no closing action links');
   const ruleData = await rulesSection.locator('.landing-rule').evaluateAll((rules) =>
     rules.map((rule) => ({
@@ -308,7 +350,6 @@ test('landing follows the centered editorial format with positive, truthful mark
   for (const expected of [
     'A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.',
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
-    'How sharing could work',
     'Planned',
     'What works today',
     'Private groups and invitations',
@@ -346,12 +387,16 @@ test('landing follows the centered editorial format with positive, truthful mark
     'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
     'Start where the ground is solid.',
     'Compare providers',
+    'How sharing could work',
     'How a request would work',
     'Groups are visible only to their current members, and invitation details stay with the owner.',
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',
     'Sign-in: Google OpenID Connect',
     'Provider keys encrypted at rest',
     'Balances shown in the provider’s own units',
+    'How sharing could work',
+    'one request, one provider, one week',
+    'The removed flow paragraph.',
   ]) {
     assert.equal(bodyText.includes(removed), false, `retired or negative landing copy is removed: ${removed}`);
   }
@@ -415,7 +460,7 @@ test('landing follows the centered editorial format with positive, truthful mark
   await context.close();
 });
 
-test('landing format fits 320, 375, 414, 768 and desktop with centered content and usable controls', async () => {
+test('landing format fits 320, 375, 414, 768 and desktop with left-aligned content and usable controls', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page);

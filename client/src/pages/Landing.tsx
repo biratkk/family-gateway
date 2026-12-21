@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   Check,
   ClipboardCheck,
@@ -147,11 +149,11 @@ function HeroIllustration() {
   return (
     <figure className="hero-illustration">
       <img
-        data-illustration="hero-undraw"
-        src="/illustrations/undraw/online-community_3o0l.svg"
-        alt="Illustration of three private community members connected through messages"
-        width={799}
-        height={592}
+        data-illustration="hero-sol"
+        src="/illustrations/family-gateway-hero.svg"
+        alt="Three people gather around a closed emerald gate with a small chip emblem."
+        width={640}
+        height={500}
         decoding="async"
         fetchPriority="high"
       />
@@ -159,18 +161,142 @@ function HeroIllustration() {
   );
 }
 
-function RulesIllustration() {
+function FeatureCarousel() {
+  const total = AVAILABLE_FEATURES.length;
+  const trackRef = useRef<HTMLUListElement | null>(null);
+  const activeIndexRef = useRef(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const updateActiveIndex = (index: number) => {
+    activeIndexRef.current = index;
+    setActiveIndex(index);
+  };
+
+  const goTo = (index: number) => {
+    const target = ((index % total) + total) % total;
+    updateActiveIndex(target);
+    const track = trackRef.current;
+    const slide = track?.children[target] as HTMLElement | undefined;
+    if (!track || !slide) return;
+    track.scrollTo({ left: slide.offsetLeft - track.offsetLeft, behavior: 'auto' });
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const target = event.target as HTMLElement;
+    if (target.matches('input, textarea, select')) return;
+    event.preventDefault();
+    goTo(activeIndexRef.current + (event.key === 'ArrowRight' ? 1 : -1));
+  };
+
+  const handleScroll = () => {
+    const track = trackRef.current;
+    if (!track) return;
+    const trackLeft = track.getBoundingClientRect().left;
+    let closest = 0;
+    let closestDistance = Number.POSITIVE_INFINITY;
+    Array.from(track.children).forEach((child, index) => {
+      const distance = Math.abs((child as HTMLElement).getBoundingClientRect().left - trackLeft);
+      if (distance < closestDistance) {
+        closest = index;
+        closestDistance = distance;
+      }
+    });
+    if (closest !== activeIndexRef.current) updateActiveIndex(closest);
+  };
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const syncToResize = () => {
+      const slide = track.children[activeIndexRef.current] as HTMLElement | undefined;
+      if (slide) track.scrollTo({ left: slide.offsetLeft - track.offsetLeft, behavior: 'auto' });
+    };
+    const observer = new ResizeObserver(syncToResize);
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <figure className="rules-illustration">
-      <img
-        data-illustration="rules-undraw"
-        src="/illustrations/undraw/security-on_3ykb.svg"
-        alt="Illustration of a shield with a check mark representing privacy and recorded decisions"
-        width={799}
-        height={552}
-        decoding="async"
-      />
-    </figure>
+    <div
+      className="feature-carousel"
+      role="region"
+      aria-roledescription="carousel"
+      aria-label="Available features"
+      aria-describedby="feature-carousel-help"
+      onKeyDown={handleKeyDown}
+    >
+      <p className="sr-only" id="feature-carousel-help">
+        Use the previous and next buttons or the left and right arrow keys to move through available features.
+      </p>
+      <ul
+        className="today-features"
+        id="available-features-track"
+        aria-label="Available features"
+        tabIndex={0}
+        ref={trackRef}
+        onScroll={handleScroll}
+      >
+        {AVAILABLE_FEATURES.map((feature, index) => (
+          <li
+            className="today-feature"
+            key={feature.title}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`${index + 1} of ${total}: ${feature.title}`}
+            aria-hidden={index === activeIndex ? undefined : true}
+          >
+            <div className="today-feature__head">
+              <span className="today-feature__icon today-feature__icon--available" aria-hidden="true">
+                <Check size={18} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <h3 className="today-feature__title">{feature.title}</h3>
+            </div>
+            <div className="today-feature__main">
+              <p className="today-feature__body">{feature.body}</p>
+              <figure className="today-feature__art">
+                <img
+                  data-illustration="feature-undraw"
+                  src={feature.illustration.src}
+                  alt=""
+                  aria-hidden="true"
+                  width={feature.illustration.width}
+                  height={feature.illustration.height}
+                  decoding="async"
+                />
+              </figure>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="feature-carousel__controls">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="Previous feature"
+          title="Previous feature"
+          aria-controls="available-features-track"
+          onClick={() => goTo(activeIndexRef.current - 1)}
+        >
+          <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+        <p className="feature-carousel__status" aria-live="polite" aria-atomic="true">
+          Feature {activeIndex + 1} of {total}
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="Next feature"
+          title="Next feature"
+          aria-controls="available-features-track"
+          onClick={() => goTo(activeIndexRef.current + 1)}
+        >
+          <ArrowRight size={18} strokeWidth={1.75} aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -184,32 +310,34 @@ export function LandingPage() {
       <section className="hero">
         <div className="container">
           <div className="landing-hero">
-            <p className="hero-eyebrow">Private AI allowance workspace</p>
-            <h1 className="hero-title">Share the AI usage you don’t need</h1>
-            <p className="hero-lede">
-              A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.
-            </p>
-            <p className="hero-availability">
-              Private groups and OpenRouter usage today; allowance sharing is planned.
-            </p>
-            <div className="hero-actions">
-              {authenticated ? (
-                <Button asChild size="lg">
-                  <Link to="/app">Open dashboard</Link>
+            <div className="landing-hero__copy">
+              <p className="hero-eyebrow">Private AI allowance workspace</p>
+              <h1 className="hero-title">Share the AI usage you don’t need</h1>
+              <p className="hero-lede">
+                A quiet workspace for private groups to connect provider keys and follow OpenRouter usage in one place.
+              </p>
+              <p className="hero-availability">
+                Private groups and OpenRouter usage today; allowance sharing is planned.
+              </p>
+              <div className="hero-actions">
+                {authenticated ? (
+                  <Button asChild size="lg">
+                    <Link to="/app">Open dashboard</Link>
+                  </Button>
+                ) : (
+                  <Button asChild size="lg">
+                    <Link to="/signin">Sign in to start a group</Link>
+                  </Button>
+                )}
+                <Button asChild variant="secondary" size="lg">
+                  <a href="#what-works-today">
+                    See what works today
+                    <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </a>
                 </Button>
-              ) : (
-                <Button asChild size="lg">
-                  <Link to="/signin">Sign in to start a group</Link>
-                </Button>
-              )}
-              <Button asChild variant="secondary" size="lg">
-                <a href="#what-works-today">
-                  See what works today
-                  <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
-                </a>
-              </Button>
+              </div>
+              <HeroProviderLogos />
             </div>
-            <HeroProviderLogos />
             <HeroIllustration />
           </div>
         </div>
@@ -226,10 +354,6 @@ export function LandingPage() {
             <h2 className="doc-title landing-flow-title" id="how-title">
               A request is a promise, not a transfer
             </h2>
-            <p className="doc-lede">
-              How sharing could work — one request, one provider, one week, and nothing moves unless the recipient says
-              yes and the provider allows it.
-            </p>
           </header>
           <div className="stage stage--flow">
             <ol className="flow-diagram" data-illustration="planned-flow" aria-label="Planned sharing request flow">
@@ -274,32 +398,7 @@ export function LandingPage() {
             <p className="doc-lede">Private groups, connected provider keys, and OpenRouter usage are ready to use.</p>
           </header>
           <div className="stage stage--today">
-            <ul className="today-features" aria-label="Available features">
-              {AVAILABLE_FEATURES.map((feature) => (
-                <li className="today-feature" key={feature.title}>
-                  <div className="today-feature__head">
-                    <span className="today-feature__icon today-feature__icon--available" aria-hidden="true">
-                      <Check size={18} strokeWidth={1.75} aria-hidden="true" />
-                    </span>
-                    <h3 className="today-feature__title">{feature.title}</h3>
-                  </div>
-                  <div className="today-feature__main">
-                    <p className="today-feature__body">{feature.body}</p>
-                    <figure className="today-feature__art">
-                      <img
-                        data-illustration="feature-undraw"
-                        src={feature.illustration.src}
-                        alt=""
-                        aria-hidden="true"
-                        width={feature.illustration.width}
-                        height={feature.illustration.height}
-                        decoding="async"
-                      />
-                    </figure>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <FeatureCarousel />
             <div className="today-docs">
               <p className="today-docs__availability">
                 <Button asChild variant="link" className="h-auto px-0">
@@ -333,7 +432,6 @@ export function LandingPage() {
             </h2>
             <p className="doc-lede">A few plain promises keep every member’s keys and work private.</p>
           </header>
-          <RulesIllustration />
           <div className="landing-rules">
             <ul className="landing-rules__list">
               {HOUSE_RULES.map((rule) => {

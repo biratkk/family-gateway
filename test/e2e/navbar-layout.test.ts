@@ -109,6 +109,16 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);

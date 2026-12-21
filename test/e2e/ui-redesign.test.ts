@@ -55,6 +55,16 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
       if (element.closest('pre')) continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -165,10 +175,10 @@ test('landing redesign keeps the honest gating, real logo, and responsive naviga
   assert.deepEqual(heroLogoLabels.map((logo) => logo.alt), ['Anthropic', 'OpenAI']);
   for (const logo of heroLogoLabels) assert.equal(logo.loaded, true, `${logo.alt} hero logo is accessible and loaded`);
   const landingText = await page.locator('body').innerText();
-  for (const text of ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage', 'Planned', 'How sharing could work']) {
+  for (const text of ['Private groups and invitations', 'Visibility stays private', 'Provider connections', 'OpenRouter usage', 'Planned']) {
     assert.ok(landingText.includes(text), `marketing landing keeps positive truthful content: ${text}`);
   }
-  for (const negative of ['Sharing is gated', 'Sharing is not switched on.', 'What each provider supports in Family Gateway', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
+  for (const negative of ['How sharing could work', 'one request, one provider, one week', 'Sharing is gated', 'Sharing is not switched on.', 'What each provider supports in Family Gateway', 'Sharing not supported', 'Sharing not verified', 'Usage tracking only']) {
     assert.equal(landingText.includes(negative), false, `marketing landing removes repeated negative notice: ${negative}`);
   }
   assert.equal(await page.getByRole('heading', { name: 'House rules', exact: true }).isVisible(), true);

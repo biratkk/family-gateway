@@ -1751,6 +1751,14 @@
     font-size: clamp(1.75rem, 5vw, 2.25rem);
   }
 
+  .auth-note {
+    margin-top: var(--space-2);
+    max-width: var(--measure);
+    color: var(--color-ink-2);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+  }
+
   .auth-panel .form-panel {
     margin-top: var(--space-5);
     padding: var(--space-5);
@@ -2277,4 +2285,67 @@
 
 .dashboard-windows [data-slot='badge']::before {
   margin-top: 0.45em;
+}
+
+/* Official Google sign-in button styling. The mark keeps Google's standard colours on white. */
+
+.google-signin-button {
+  width: 100%;
+  min-height: var(--tap);
+  justify-content: center;
+  gap: 10px;
+  border: 1px solid #747775;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-weight: 500;
+}
+
+.google-signin-button:hover {
+  border-color: #5f6368;
+  background: #f7f8f8;
+  color: #1f1f1f;
+}
+
+:root[data-theme='dark'] .google-signin-button,
+.dark .google-signin-button {
+  border-color: #8e918f;
+  background: #131314;
+  color: #e3e3e3;
+}
+
+:root[data-theme='dark'] .google-signin-button:hover,
+.dark .google-signin-button:hover {
+  border-color: #a5a8a5;
+  background: #1f1f1f;
+  color: #f1f1f1;
+}
+
+.google-signin-button:disabled {
+  opacity: 1;
+  border-color: var(--color-control-border);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+}
+
+.btn-row .google-signin-button {
+  flex: 1 1 180px;
+  width: auto;
+}
+
+.google-signin-button__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  background: #ffffff;
+  border-radius: var(--radius-base);
+}
+
+.google-signin-button__mark img {
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
 }

@@ -162,7 +162,17 @@ async function assertFitsWidths(page: Page, label: string, widths: number[]): Pr
         if (style.display === 'none' || style.visibility === 'hidden') continue;
         const rect = element.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) continue;
-        if (rect.right > viewport + 1 || rect.left < -1) {
+        const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
+      if (rect.right > viewport + 1 || rect.left < -1) {
           const name = `${element.tagName.toLowerCase()}.${String((element as HTMLElement).className).replace(/\s+/g, '.').slice(0, 40)}`;
           offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
         }

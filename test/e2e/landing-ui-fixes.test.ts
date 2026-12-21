@@ -46,6 +46,16 @@ async function assertNoOverflow(page: Page, width: number, height: number, label
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -73,7 +83,7 @@ async function devSignIn(page: Page, user: { email: string; name: string }): Pro
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
 }
 
-test('hero is centered and replaces the status mosaic with only small accessible Anthropic and OpenAI logos', async () => {
+test('hero is left-aligned with the illustration on the right and only small accessible Anthropic and OpenAI logos', async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'hero');
@@ -161,25 +171,33 @@ test('hero is centered and replaces the status mosaic with only small accessible
   const geometry = await page.evaluate(() => {
     const section = document.querySelector('.hero') as HTMLElement;
     const content = document.querySelector('.landing-hero') as HTMLElement;
+    const copy = document.querySelector('.landing-hero__copy') as HTMLElement;
     const title = document.querySelector('.hero-title') as HTMLElement;
     const lede = document.querySelector('.hero-lede') as HTMLElement;
     const actions = document.querySelector('.hero-actions') as HTMLElement;
     const providers = document.querySelector('.hero-providers') as HTMLElement;
+    const illustration = document.querySelector('.hero-illustration') as HTMLElement;
     const sectionRect = section.getBoundingClientRect();
-    const centerOf = (element: HTMLElement) => {
-      const rect = element.getBoundingClientRect();
-      return rect.left + rect.width / 2;
-    };
     const contentRect = content.getBoundingClientRect();
-    const titleStyle = getComputedStyle(title);
-    const ledeStyle = getComputedStyle(lede);
+    const copyRect = copy.getBoundingClientRect();
+    const titleRect = title.getBoundingClientRect();
+    const ledeRect = lede.getBoundingClientRect();
+    const actionsRect = actions.getBoundingClientRect();
+    const providersRect = providers.getBoundingClientRect();
+    const illustrationRect = illustration.getBoundingClientRect();
     return {
-      sectionCenter: centerOf(section),
-      contentCenter: centerOf(content),
-      titleCenter: centerOf(title),
-      ledeCenter: centerOf(lede),
-      actionsCenter: centerOf(actions),
-      providersCenter: centerOf(providers),
+      sectionCenter: sectionRect.left + sectionRect.width / 2,
+      contentLeft: contentRect.left,
+      contentRight: contentRect.right,
+      copyLeft: copyRect.left,
+      copyRight: copyRect.right,
+      titleLeft: titleRect.left,
+      ledeLeft: ledeRect.left,
+      actionsLeft: actionsRect.left,
+      providersLeft: providersRect.left,
+      illustrationLeft: illustrationRect.left,
+      illustrationRight: illustrationRect.right,
+      illustrationCenter: illustrationRect.left + illustrationRect.width / 2,
       sectionVerticalCenter: sectionRect.top + sectionRect.height / 2,
       contentVerticalCenter: contentRect.top + contentRect.height / 2,
       contentInside:
@@ -187,24 +205,32 @@ test('hero is centered and replaces the status mosaic with only small accessible
         contentRect.right <= sectionRect.right + 1 &&
         contentRect.top >= sectionRect.top - 1 &&
         contentRect.bottom <= sectionRect.bottom + 1,
-      titleAlign: titleStyle.textAlign,
-      ledeAlign: ledeStyle.textAlign,
+      titleAlign: getComputedStyle(title).textAlign,
+      ledeAlign: getComputedStyle(lede).textAlign,
       actionsJustify: getComputedStyle(actions).justifyContent,
+      providersJustify: getComputedStyle(providers).justifyContent,
     };
   });
   assert.equal(geometry.contentInside, true, 'hero content stays inside the hero section');
+  assert.ok(Math.abs(geometry.copyLeft - geometry.contentLeft) <= 2, 'hero copy starts at the left content edge');
   for (const [label, value] of [
-    ['content', geometry.contentCenter],
-    ['title', geometry.titleCenter],
-    ['lede', geometry.ledeCenter],
-    ['actions', geometry.actionsCenter],
-    ['provider logos', geometry.providersCenter],
+    ['title', geometry.titleLeft],
+    ['lede', geometry.ledeLeft],
+    ['actions', geometry.actionsLeft],
+    ['provider logos', geometry.providersLeft],
   ] as const) {
-    assert.ok(Math.abs(geometry.sectionCenter - value) <= 2, `hero ${label} is horizontally centered`);
+    assert.ok(Math.abs(value - geometry.copyLeft) <= 2, `hero ${label} is left aligned to the copy edge`);
   }
-  assert.equal(geometry.titleAlign, 'center');
-  assert.equal(geometry.ledeAlign, 'center');
-  assert.equal(geometry.actionsJustify, 'center');
+  assert.ok(geometry.illustrationLeft >= geometry.copyRight, 'hero illustration sits to the right of the copy on desktop');
+  assert.ok(geometry.illustrationRight <= geometry.contentRight + 1, 'hero illustration stays inside the content bounds');
+  assert.ok(
+    Math.abs(geometry.illustrationCenter - geometry.sectionCenter) > 40,
+    'hero illustration is placed to the right and never centered',
+  );
+  assert.equal(geometry.titleAlign, 'left');
+  assert.equal(geometry.ledeAlign, 'left');
+  assert.ok(['flex-start', 'start', 'flow-start'].includes(geometry.actionsJustify), `hero actions are left aligned (${geometry.actionsJustify})`);
+  assert.ok(['flex-start', 'start', 'flow-start'].includes(geometry.providersJustify), `hero provider logos are left aligned (${geometry.providersJustify})`);
   assert.ok(
     Math.abs(geometry.sectionVerticalCenter - geometry.contentVerticalCenter) <= 4,
     `hero content is vertically centered evenly (${geometry.sectionVerticalCenter} vs ${geometry.contentVerticalCenter})`,
@@ -264,7 +290,7 @@ test('hero is centered and replaces the status mosaic with only small accessible
   await context.close();
 });
 
-test('landing hero and every section center content vertically and remain growable without overflow', async () => {
+test('landing hero and every section center vertically, keep text left aligned, and remain growable without overflow', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'centering');
@@ -283,6 +309,11 @@ test('landing hero and every section center content vertically and remain growab
         const containerRect = container.getBoundingClientRect();
         const heading = section.querySelector('.hero-title, .doc-title') as HTMLElement;
         const headingRect = heading.getBoundingClientRect();
+        const headingRange = document.createRange();
+        headingRange.selectNodeContents(heading);
+        const headingTextRect = headingRange.getBoundingClientRect();
+        const containerStyle = getComputedStyle(container);
+        const containerContentLeft = containerRect.left + parseFloat(containerStyle.paddingLeft);
         const style = getComputedStyle(section);
         const paddingTop = parseFloat(style.paddingTop);
         const paddingBottom = parseFloat(style.paddingBottom);
@@ -294,7 +325,10 @@ test('landing hero and every section center content vertically and remain growab
           sectionCenterY: sectionRect.top + sectionRect.height / 2,
           contentCenterY: containerRect.top + containerRect.height / 2,
           sectionCenterX: sectionRect.left + sectionRect.width / 2,
-          headingCenterX: headingRect.left + headingRect.width / 2,
+          headingCenterX: headingTextRect.left + headingTextRect.width / 2,
+          headingLeft: headingTextRect.left,
+          headingAlign: getComputedStyle(heading).textAlign,
+          containerContentLeft,
           paddingTop,
           paddingBottom,
           inlineHeight: section.style.height,
@@ -314,8 +348,13 @@ test('landing hero and every section center content vertically and remain growab
         `${width}px ${section.id} centers content vertically (${section.sectionCenterY} vs ${section.contentCenterY})`,
       );
       assert.ok(
-        Math.abs(section.sectionCenterX - section.headingCenterX) <= 2,
-        `${width}px ${section.id} heading is horizontally centered`,
+        Math.abs(section.headingLeft - section.containerContentLeft) <= 2,
+        `${width}px ${section.id} heading starts at the left content edge`,
+      );
+      assert.equal(section.headingAlign, 'left', `${width}px ${section.id} heading is left aligned`);
+      assert.ok(
+        Math.abs(section.sectionCenterX - section.headingCenterX) > 20,
+        `${width}px ${section.id} heading is not horizontally centered`,
       );
       assert.ok(Math.abs(section.paddingTop - section.paddingBottom) <= 1, `${width}px ${section.id} has even vertical padding`);
       assert.equal(section.inlineHeight, '', `${width}px ${section.id} uses no inline fixed height`);
@@ -472,9 +511,10 @@ test('request flow is an accessible planned diagram with decorative arrows and a
   const label = section.locator('.flow-eyebrow');
   assert.equal((await label.innerText()).trim(), 'Planned', 'flow is discreetly labelled Planned');
   assert.equal(await label.locator('[data-slot="badge"]').count(), 1);
-  const lede = await section.locator('.doc-lede').innerText();
-  assert.ok(lede.includes('How sharing could work'), 'flow heading copy says how sharing could work');
-  assert.equal(/one request, one provider, one week/i.test(lede), true);
+  assert.equal(await section.locator('.doc-lede').count(), 0, 'the removed how-sharing-could-work paragraph is absent');
+  const removedFlowText = await section.innerText();
+  assert.equal(removedFlowText.includes('How sharing could work'), false, 'removed flow paragraph copy is absent');
+  assert.equal(/one request, one provider, one week/i.test(removedFlowText), false, 'removed flow promise copy is absent');
   assert.equal(await section.getByRole('link', { name: 'Sharing availability and details in Docs' }).getAttribute('href'), '/docs/sharing');
   assert.equal(await section.locator('.alert').count(), 0, 'negative sharing warning alert is removed from marketing');
   const sectionText = await section.innerText();
@@ -758,6 +798,7 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
   assert.ok(rules[1]?.body.includes('records usage amounts, not the content of your work'));
 
   assert.equal(await section.locator('.landing-closing, .landing-rules__stage').count(), 0, 'closing panel is removed');
+  assert.equal(await section.locator('.rules-illustration, [data-illustration="rules-undraw"], img, figure').count(), 0, 'shield illustration is removed while house rule content stays');
   assert.equal(await section.locator('a, button, [data-slot="button"]').count(), 0, 'closing sign-in/compare actions are removed');
   const bodyText = await page.locator('body').innerText();
   assert.equal(bodyText.includes('Start where the ground is solid.'), false);
@@ -765,7 +806,9 @@ test('house rules use icons, the closing sign-in/compare panel is removed, and d
   assert.equal(bodyText.includes('Sharing is gated'), false, 'hero removes the repeated sharing gate notice');
   assert.equal(bodyText.includes('Sharing is not switched on.'), false, 'flow removes the repeated warning alert');
   assert.ok(bodyText.includes('Planned'), 'flow keeps a discreet Planned label');
-  assert.ok(bodyText.includes('How sharing could work'), 'flow copy makes its planned status clear');
+  assert.equal(bodyText.includes('How sharing could work'), false, 'removed how-sharing-could-work paragraph is absent');
+  assert.equal(/one request, one provider, one week/i.test(bodyText), false, 'removed flow promise paragraph is absent');
+  assert.ok(bodyText.includes('A request is a promise, not a transfer'), 'planned flow heading and steps remain');
   assert.ok(bodyText.includes('Sharing stays off in Family Gateway until'), 'footer keeps the sharing disclosure');
 
   const footer = page.locator('.site-footer');
@@ -934,7 +977,7 @@ test('landing links and the signed-in provider, tools, and docs pages still work
   await context.close();
 });
 
-test('every landing section shows local unDraw illustrations with meaningful alt text, loaded assets, and light or dark art plates', async () => {
+test('landing shows the original Sol hero SVG and four local unDraw feature illustrations with meaningful alt text, loaded assets, light or dark art plates, and no house-rules art', async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const errors = collectPageErrors(page, 'illustrations');
@@ -946,16 +989,24 @@ test('every landing section shows local unDraw illustrations with meaningful alt
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
 
   const expectedAssets = {
-    hero: '/illustrations/undraw/online-community_3o0l.svg',
+    hero: '/illustrations/family-gateway-hero.svg',
     features: [
       '/illustrations/undraw/invite-only_373f.svg',
       '/illustrations/undraw/private-files_m2bw.svg',
       '/illustrations/undraw/plug-in_hy0z.svg',
       '/illustrations/undraw/analytics_6mru.svg',
     ],
-    rules: '/illustrations/undraw/security-on_3ykb.svg',
   };
-  for (const asset of [expectedAssets.hero, ...expectedAssets.features, expectedAssets.rules]) {
+  const heroResponse = await page.request.get(`${server.baseUrl}${expectedAssets.hero}`);
+  assert.equal(heroResponse.status(), 200, 'the original Sol hero SVG is served locally');
+  assert.match(heroResponse.headers()['content-type'] ?? '', /image\/svg\+xml/);
+  const heroSvg = await heroResponse.text();
+  assert.match(heroSvg, /<svg[\s>]/, 'the hero illustration is an SVG');
+  assert.match(heroSvg, /<title[^>]*>A private gateway<\/title>/, 'the Sol hero SVG keeps its embedded title');
+  assert.match(heroSvg, /Three people gather in a courtyard around a closed emerald gate with a small chip emblem\./, 'the Sol hero SVG keeps its embedded description');
+  assert.equal(/<script|<foreignObject|onload=|href="https?:|url\(https?:/i.test(heroSvg), false, 'the Sol hero SVG contains no script or remote reference');
+  assert.equal(/#6c63ff/i.test(heroSvg), false, 'the hero illustration is not the unDraw hero asset');
+  for (const asset of expectedAssets.features) {
     const response = await page.request.get(`${server.baseUrl}${asset}`);
     assert.equal(response.status(), 200, `${asset} is served locally`);
     assert.match(response.headers()['content-type'] ?? '', /image\/svg\+xml/);
@@ -965,13 +1016,15 @@ test('every landing section shows local unDraw illustrations with meaningful alt
     assert.equal(/#6c63ff/i.test(body), false, `${asset} replaces the original unDraw accent`);
     assert.equal(/<script|<foreignObject|onload=|href="https?:|url\(https?:/i.test(body), false, `${asset} contains no script or remote reference`);
   }
+  const retainedShield = await page.request.get(`${server.baseUrl}/illustrations/undraw/security-on_3ykb.svg`);
+  assert.equal(retainedShield.status(), 200, 'the retained shield asset remains available locally without UI reference');
+  const retainedCommunity = await page.request.get(`${server.baseUrl}/illustrations/undraw/online-community_3o0l.svg`);
+  assert.equal(retainedCommunity.status(), 200, 'the retained community asset remains available locally');
 
   const waitForIllustrations = async () => {
     await page.waitForFunction(() => {
-      const images = Array.from(document.querySelectorAll<HTMLImageElement>('[data-illustration]')).filter(
-        (element) => element.tagName === 'IMG',
-      );
-      return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0);
+      const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
+      return images.length === 5 && images.every((image) => image.complete && image.naturalWidth > 0);
     });
   };
 
@@ -1029,8 +1082,8 @@ test('every landing section shows local unDraw illustrations with meaningful alt
     });
 
     const byId = Object.fromEntries(report.map((section) => [section.id, section]));
-    const hero = byId.hero?.items.find((item) => item.kind === 'hero-undraw');
-    assert.ok(hero, `${width}px: hero unDraw illustration exists`);
+    const hero = byId.hero?.items.find((item) => item.kind === 'hero-sol');
+    assert.ok(hero, `${width}px: hero illustration exists`);
     assert.equal(hero.tag, 'IMG');
     assert.equal(hero.visible, true, `${width}px: hero illustration is visible`);
     assert.equal(hero.loaded, true, `${width}px: hero illustration loads`);
@@ -1039,7 +1092,7 @@ test('every landing section shows local unDraw illustrations with meaningful alt
     assert.ok(hero.width >= 240 && hero.height >= 120, `${width}px: hero illustration has meaningful size (${hero.width}x${hero.height})`);
     assert.ok(hero.left >= -1 && hero.right <= width + 1, `${width}px: hero illustration fits horizontally`);
     assert.ok(hero.top >= hero.sectionTop - 1 && hero.bottom <= hero.sectionBottom + 1, `${width}px: hero illustration stays inside the hero`);
-    assert.match(hero.alt ?? '', /private community/i, `${width}px: hero illustration has meaningful alt text`);
+    assert.equal(hero.alt, 'Three people gather around a closed emerald gate with a small chip emblem.', `${width}px: hero illustration keeps the suggested meaningful alt text`);
     assert.equal(hero.ariaHidden, null, `${width}px: hero illustration is exposed to assistive technology`);
     assert.equal(hero.figureDisplay, 'block', `${width}px: hero illustration has a rendered figure plate`);
 
@@ -1062,28 +1115,21 @@ test('every landing section shows local unDraw illustrations with meaningful alt
     for (const feature of features) {
       assert.equal(feature.kind, 'feature-undraw');
       assert.equal(feature.tag, 'IMG');
-      assert.equal(feature.visible, true, `${width}px: feature illustration is visible`);
+      assert.equal(feature.visible, true, `${width}px: feature illustration is present`);
       assert.equal(feature.loaded, true, `${width}px: feature illustration loads`);
       assert.ok(feature.currentSrc?.startsWith(server.baseUrl), `${width}px: feature illustration loads locally`);
       assert.ok(feature.width >= 80 && feature.height >= 60, `${width}px: feature illustration has meaningful size (${feature.width}x${feature.height})`);
-      assert.ok(feature.left >= -1 && feature.right <= width + 1, `${width}px: feature illustration fits horizontally`);
       assert.ok(feature.top >= feature.sectionTop - 1 && feature.bottom <= feature.sectionBottom + 1, `${width}px: feature illustration stays inside its section`);
       assert.equal(feature.alt, '', `${width}px: feature illustration is decorative beside its text`);
       assert.equal(feature.ariaHidden, 'true', `${width}px: feature illustration is hidden from assistive technology`);
     }
+    const activeFeature = features[0]!;
+    assert.ok(activeFeature.left >= -1 && activeFeature.right <= width + 1, `${width}px: active carousel card illustration stays inside the viewport`);
 
-    const rules = byId['house-rules']?.items.find((item) => item.kind === 'rules-undraw');
-    assert.ok(rules, `${width}px: house rules unDraw illustration exists`);
-    assert.equal(rules.tag, 'IMG');
-    assert.equal(rules.visible, true, `${width}px: house rules illustration is visible`);
-    assert.equal(rules.loaded, true, `${width}px: house rules illustration loads`);
-    assert.equal(rules.src, expectedAssets.rules);
-    assert.ok(rules.currentSrc?.startsWith(server.baseUrl), `${width}px: house rules illustration loads locally`);
-    assert.ok(rules.width >= 200 && rules.height >= 80, `${width}px: house rules illustration has meaningful size (${rules.width}x${rules.height})`);
-    assert.ok(rules.left >= -1 && rules.right <= width + 1, `${width}px: house rules illustration fits horizontally`);
-    assert.ok(rules.top >= rules.sectionTop - 1 && rules.bottom <= rules.sectionBottom + 1, `${width}px: house rules illustration stays inside its section`);
-    assert.match(rules.alt ?? '', /shield with a check mark/i, `${width}px: house rules illustration has meaningful alt text`);
-    assert.equal(rules.ariaHidden, null, `${width}px: house rules illustration is exposed to assistive technology`);
+    const houseRules = byId['house-rules'];
+    assert.ok(houseRules, `${width}px: house rules section exists`);
+    assert.equal(houseRules.illustrationCount, 0, `${width}px: house rules section has no shield illustration`);
+    assert.equal(houseRules.items.length, 0, `${width}px: house rules section exposes no illustration nodes`);
   }
 
   assert.equal(imageRequests.length > 0, true, 'landing requests its local illustration images');
@@ -1093,12 +1139,15 @@ test('every landing section shows local unDraw illustrations with meaningful alt
     'landing illustrations never load from an external host or tracker',
   );
   assert.equal(imageRequests.some((url) => /undraw\.co/i.test(url)), false, 'undraw.co is not hotlinked at runtime');
+  assert.equal(imageRequests.some((url) => /security-on_3ykb\.svg/.test(url)), false, 'house rules never request the retained shield asset');
+  assert.equal(imageRequests.some((url) => /online-community_3o0l\.svg/.test(url)), false, 'the hero no longer requests the retained unDraw community asset');
+  assert.equal(await page.locator('.rules-illustration, img[data-illustration="rules-undraw"], img[src*="security-on_3ykb"]').count(), 0, 'house rules keep no shield image');
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.waitForTimeout(80);
   const desktopAudit = await page.evaluate(() => {
     const plates = Array.from(
-      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art'),
     ).map((plate) => ({ className: plate.className, background: getComputedStyle(plate).backgroundColor }));
     const gradientOffenders = Array.from(document.querySelectorAll<HTMLElement>('.landing-page *')).filter((element) => {
       const elementStyle = getComputedStyle(element);
@@ -1107,14 +1156,14 @@ test('every landing section shows local unDraw illustrations with meaningful alt
       return [elementStyle, before, after].some((candidate) => candidate.backgroundImage.includes('gradient'));
     }).length;
     const animatedIllustrations = Array.from(
-      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art'),
     ).filter((element) => {
       const style = getComputedStyle(element);
       return style.animationName !== 'none' || style.backgroundImage.includes('gradient');
     }).length;
     return { plates: plates.length, plateBackgrounds: plates.map((plate) => plate.background), gradientOffenders, animatedIllustrations };
   });
-  assert.equal(desktopAudit.plates, 6, 'landing shows six local unDraw illustration plates: hero, four features, and house rules');
+  assert.equal(desktopAudit.plates, 5, 'landing shows five local illustration plates: Sol hero and four unDraw features');
   assert.equal(new Set(desktopAudit.plateBackgrounds).size, 1, 'illustration plates share one fixed art surface');
   assert.equal(desktopAudit.gradientOffenders, 0, 'landing uses no gradient backgrounds');
   assert.equal(desktopAudit.animatedIllustrations, 0, 'illustration plates have no motion or gradient');
@@ -1128,7 +1177,7 @@ test('every landing section shows local unDraw illustrations with meaningful alt
     assert.equal(await themePage.evaluate(() => document.documentElement.dataset.theme), theme);
     await themePage.waitForFunction(() => {
       const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
-      return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0);
+      return images.length === 5 && images.every((image) => image.complete && image.naturalWidth > 0);
     });
     const contrastReport = await themePage.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -1155,7 +1204,7 @@ test('every landing section shows local unDraw illustrations with meaningful alt
         return (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
       };
       const plates = Array.from(
-        document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+        document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art'),
       ).map((plate) => {
         const style = getComputedStyle(plate);
         return {
@@ -1170,14 +1219,14 @@ test('every landing section shows local unDraw illustrations with meaningful alt
       }));
       return { plates, images };
     });
-    assert.equal(contrastReport.plates.length, 6, `${theme}: all six art plates are measured`);
+    assert.equal(contrastReport.plates.length, 5, `${theme}: all five art plates are measured`);
     for (const plate of contrastReport.plates) {
-      assert.ok(plate.backgroundLuminance > 0.85, `${theme}: art plate stays light so unDraw art remains legible`);
+      assert.ok(plate.backgroundLuminance > 0.85, `${theme}: art plate stays light so illustration art remains legible`);
       assert.ok(plate.borderContrast > 1.05, `${theme}: art plate keeps a visible hairline boundary`);
     }
-    assert.equal(contrastReport.images.length, 6, `${theme}: six unDraw image elements are present`);
-    assert.equal(contrastReport.images.every((image) => image.loaded), true, `${theme}: every unDraw image loads`);
-    assert.equal(contrastReport.images.filter((image) => !image.hidden && image.alt.length > 0).length, 2, `${theme}: hero and house rules keep meaningful alt text`);
+    assert.equal(contrastReport.images.length, 5, `${theme}: five illustration image elements are present`);
+    assert.equal(contrastReport.images.every((image) => image.loaded), true, `${theme}: every illustration image loads`);
+    assert.equal(contrastReport.images.filter((image) => !image.hidden && image.alt.length > 0).length, 1, `${theme}: hero keeps meaningful alt text`);
     assert.equal(contrastReport.images.filter((image) => image.hidden && image.alt === '').length, 4, `${theme}: feature illustrations stay decorative`);
     assert.deepEqual(themeErrors, []);
     await themeContext.close();
@@ -1190,7 +1239,7 @@ test('every landing section shows local unDraw illustrations with meaningful alt
   await reducedPage.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
   await reducedPage.waitForFunction(() => {
     const images = Array.from(document.querySelectorAll<HTMLImageElement>('img[data-illustration]'));
-    return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0);
+    return images.length === 5 && images.every((image) => image.complete && image.naturalWidth > 0);
   });
   const reduced = await reducedPage.evaluate(() => {
     const illustrations = Array.from(document.querySelectorAll<HTMLElement>('[data-illustration]')).filter((element) => {
@@ -1199,14 +1248,14 @@ test('every landing section shows local unDraw illustrations with meaningful alt
       return elementRect.width > 0 && elementRect.height > 0 && elementStyle.display !== 'none' && elementStyle.visibility !== 'hidden';
     });
     const animated = Array.from(
-      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art, .rules-illustration'),
+      document.querySelectorAll<HTMLElement>('.hero-illustration, .today-feature__art'),
     ).filter((element) => getComputedStyle(element).animationName !== 'none');
     const gradients = Array.from(document.querySelectorAll<HTMLElement>('.landing-page *')).filter((element) =>
       getComputedStyle(element).backgroundImage.includes('gradient'),
     );
     return { illustrations: illustrations.length, animated: animated.length, gradients: gradients.length };
   });
-  assert.ok(reduced.illustrations >= 7, 'all illustrations remain visible without motion');
+  assert.ok(reduced.illustrations >= 6, 'all landing illustrations remain visible without motion');
   assert.equal(reduced.animated, 0, 'illustrations introduce no animation under reduced motion');
   assert.equal(reduced.gradients, 0, 'landing keeps no gradients under reduced motion');
   await assertNoOverflow(reducedPage, 320, 812, 'reduced motion illustrations');

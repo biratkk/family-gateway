@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createServer as createNetServer } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
 import { test } from 'node:test';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const CLIENT_DIST = join(REPO_ROOT, 'dist/client');
@@ -27,6 +27,17 @@ type SessionMode =
   | 'malformed-200'
   | 'no-oidc'
   | 'google-enabled';
+
+function collectPageErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    if (/^Failed to load resource: the server responded with a status of [45]\d\d\b/.test(message.text())) return;
+    errors.push(`console: ${message.text()}`);
+  });
+  return errors;
+}
 
 async function freePort(): Promise<number> {
   const server = createNetServer();
@@ -151,6 +162,35 @@ function serveClient(request: IncomingMessage, response: ServerResponse, mode: (
   createReadStream(filePath).pipe(response);
 }
 
+async function assertGoogleButtonMark(page: Page, baseUrl: string, label: string, controlRole: 'button' | 'link'): Promise<void> {
+  const control = page.getByRole(controlRole, { name: 'Continue with Google', exact: true });
+  await control.waitFor({ state: 'visible' });
+  const report = await control.evaluate((element) => {
+    const img = element.querySelector('.google-signin-button__mark img') as HTMLImageElement | null;
+    const mark = element.querySelector('.google-signin-button__mark') as HTMLElement | null;
+    const style = getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return {
+      radius: style.borderTopLeftRadius,
+      height: rect.height,
+      imageCount: element.querySelectorAll('img').length,
+      imgSrc: img?.getAttribute('src') ?? null,
+      imgAlt: img?.getAttribute('alt') ?? null,
+      imgLoaded: Boolean(img && img.complete && img.naturalWidth > 0),
+      imgCurrentSrc: img?.currentSrc ?? null,
+      markBackground: mark ? getComputedStyle(mark).backgroundColor : null,
+    };
+  });
+  assert.equal(report.imageCount, 1, `${label}: Google button carries one official logo image`);
+  assert.equal(report.imgSrc, '/brand/google/g-logo.png', `${label}: Google logo uses the local official asset`);
+  assert.equal(report.imgAlt, 'Google', `${label}: Google logo keeps accessible alt text`);
+  assert.equal(report.imgLoaded, true, `${label}: Google logo loads`);
+  assert.ok(report.imgCurrentSrc?.startsWith(baseUrl), `${label}: Google logo loads from the app origin`);
+  assert.equal(report.markBackground, 'rgb(255, 255, 255)', `${label}: Google logo stays on a white tile`);
+  assert.equal(report.radius, '12px', `${label}: Google button keeps the 12px button radius`);
+  assert.ok(report.height >= 44, `${label}: Google button keeps a 44px target`);
+}
+
 test('sign-in page distinguishes an unavailable backend from unconfigured Google OIDC', { timeout: 60_000 }, async () => {
   assert.ok(existsSync(join(CLIENT_DIST, 'index.html')), 'run npm run build before this E2E test');
   let mode: SessionMode = 'unavailable-404';
@@ -165,8 +205,7 @@ test('sign-in page distinguishes an unavailable backend from unconfigured Google
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const page = await context.newPage();
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.message));
+    const pageErrors = collectPageErrors(page);
 
     await page.goto(`${baseUrl}/signin`);
     await page.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
@@ -177,8 +216,9 @@ test('sign-in page distinguishes an unavailable backend from unconfigured Google
     assert.match(unavailableText ?? '', /backend availability problem, not a missing Google or OIDC configuration/i);
     assert.ok(!(await page.content()).includes('OIDC_CLIENT_ID'), 'must not blame OIDC configuration when the backend is unreachable');
     assert.ok(!(await page.content()).includes('Google sign-in is not configured on this server'));
-    const disabledGoogle = page.getByRole('button', { name: 'Continue with Google' });
+    const disabledGoogle = page.getByRole('button', { name: 'Continue with Google', exact: true });
     assert.equal(await disabledGoogle.isDisabled(), true);
+    await assertGoogleButtonMark(page, baseUrl, 'backend unavailable', 'button');
 
     mode = 'proxy-unconfigured';
     await page.getByRole('button', { name: 'Check again' }).click();
@@ -208,13 +248,15 @@ test('sign-in page distinguishes an unavailable backend from unconfigured Google
     await page.getByText(/Google sign-in is not configured on this server/).waitFor({ state: 'visible' });
     assert.equal(await page.getByTestId('backend-unavailable-alert').count(), 0);
     assert.ok((await page.content()).includes('OIDC_CLIENT_ID'));
-    assert.equal(await page.getByRole('button', { name: 'Continue with Google' }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Continue with Google', exact: true }).isDisabled(), true);
+    await assertGoogleButtonMark(page, baseUrl, 'unconfigured OIDC', 'button');
 
     mode = 'google-enabled';
     await page.reload();
-    const googleLink = page.getByRole('link', { name: 'Continue with Google' });
+    const googleLink = page.getByRole('link', { name: 'Continue with Google', exact: true });
     await googleLink.waitFor({ state: 'visible' });
     assert.equal(await googleLink.getAttribute('href'), '/auth/google?returnTo=%2Fapp');
+    await assertGoogleButtonMark(page, baseUrl, 'google enabled', 'link');
     assert.equal(await page.getByTestId('backend-unavailable-alert').count(), 0);
     assert.ok(!(await page.content()).includes('OIDC_CLIENT_ID'));
     assert.deepEqual(pageErrors, []);

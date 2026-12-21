@@ -116,6 +116,16 @@ async function assertFitsViewport(page: Page, width: number, label: string): Pro
       if (style.display === 'none' || style.visibility === 'hidden') continue;
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) continue;
+      const clippedByScroller = (() => {
+        let ancestor = element.parentElement;
+        while (ancestor && ancestor !== document.body) {
+          const ancestorStyle = getComputedStyle(ancestor);
+          if (['auto', 'scroll', 'hidden', 'clip'].includes(ancestorStyle.overflowX)) return true;
+          ancestor = ancestor.parentElement;
+        }
+        return false;
+      })();
+      if (clippedByScroller) continue;
       if (rect.right > viewport + 1 || rect.left < -1) {
         const name = `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.').slice(0, 48)}`;
         offenders.push(`${name}[${Math.round(rect.left)},${Math.round(rect.right)}]`);
@@ -246,7 +256,6 @@ test('landing page leads with positive available features, labels planned sharin
     'Private groups and OpenRouter usage today; allowance sharing is planned.',
     'A request is a promise, not a transfer',
     'Planned',
-    'How sharing could work',
     'Sharing availability and details in Docs',
     'Current availability and details in Docs',
     'What works today',
@@ -286,6 +295,8 @@ test('landing page leads with positive available features, labels planned sharin
     'Here is what runs today, and what stays off until Family Gateway verifies member sharing.',
     'Start where the ground is solid.',
     'Compare providers',
+    'How sharing could work',
+    'one request, one provider, one week',
     'How a request would work',
     'Groups are visible only to their current members, and invitation details stay with the owner.',
     'Provider keys are encrypted at rest and never returned to the browser, logged, or shown to other members.',

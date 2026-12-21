@@ -1,4 +1,15 @@
-# unDraw illustration assets
+# Landing illustration assets
+
+## Original hero illustration
+
+`client/public/illustrations/family-gateway-hero.svg` is an original local SVG
+created for Family Gateway by GPT-6.3 Sol (OpenAI) on 2026-12-21 and supplied
+by the user. It is not an unDraw asset. Its embedded title is "A private
+gateway" and its alt text is "Three people gather around a closed emerald gate
+with a small chip emblem." It is served locally with no external host, script,
+font, or tracker reference.
+
+## unDraw illustration assets
 
 These six local SVG illustrations are authentic unDraw assets by Katerina
 Limpitsouni. Downloaded from the official unDraw CDN on 2026-12-21. unDraw's
@@ -13,14 +24,14 @@ accent `#008256` (the same colour substitution unDraw's own downloader uses).
 No paths, shapes, or composition were changed, and no external host, script,
 font, or tracker is referenced.
 
-| Local asset | unDraw title | Official source |
-| --- | --- | --- |
-| `online-community_3o0l.svg` | Online Community | https://cdn.undraw.co/illustration/online-community_3o0l.svg |
-| `invite-only_373f.svg` | Invite Only | https://cdn.undraw.co/illustration/invite-only_373f.svg |
-| `private-files_m2bw.svg` | Private Files | https://cdn.undraw.co/illustration/private-files_m2bw.svg |
-| `plug-in_hy0z.svg` | Plug in | https://cdn.undraw.co/illustration/plug-in_hy0z.svg |
-| `analytics_6mru.svg` | Analytics | https://cdn.undraw.co/illustrations/analytics_6mru.svg |
-| `security-on_3ykb.svg` | Security On | https://cdn.undraw.co/illustration/security-on_3ykb.svg |
+| Local asset | unDraw title | Official source | Landing use |
+| --- | --- | --- | --- |
+| `invite-only_373f.svg` | Invite Only | https://cdn.undraw.co/illustration/invite-only_373f.svg | Private groups and invitations feature card |
+| `private-files_m2bw.svg` | Private Files | https://cdn.undraw.co/illustration/private-files_m2bw.svg | Visibility stays private feature card |
+| `plug-in_hy0z.svg` | Plug in | https://cdn.undraw.co/illustration/plug-in_hy0z.svg | Provider connections feature card |
+| `analytics_6mru.svg` | Analytics | https://cdn.undraw.co/illustrations/analytics_6mru.svg | OpenRouter usage feature card |
+| `online-community_3o0l.svg` | Online Community | https://cdn.undraw.co/illustration/online-community_3o0l.svg | Retained local asset; not referenced after the hero SVG replacement |
+| `security-on_3ykb.svg` | Security On | https://cdn.undraw.co/illustration/security-on_3ykb.svg | Retained local asset; house-rules UI reference removed by request |
 
 These illustrations are decorative or explanatory art only. They do not
 depict real user data, real provider figures, or product screens.

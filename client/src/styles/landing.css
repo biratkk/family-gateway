@@ -15,13 +15,26 @@
 }
 
 .landing-page .landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(var(--space-8), 5vw, var(--space-16));
+  min-width: 0;
+  margin-inline: 0;
+  text-align: left;
+}
+
+@media (min-width: 900px) {
+  .landing-page .landing-hero {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  }
+}
+
+.landing-page .landing-hero__copy {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  max-width: 860px;
+  align-items: flex-start;
   min-width: 0;
-  margin-inline: auto;
-  text-align: center;
 }
 
 .landing-page .hero-eyebrow {
@@ -50,18 +63,18 @@
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
-  text-align: center;
+  text-align: left;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .landing-page .hero-lede {
   max-width: 46ch;
-  margin: var(--space-5) auto 0;
+  margin: var(--space-5) 0 0;
   font-size: var(--text-lg);
   line-height: 1.6;
   color: var(--color-ink-2);
-  text-align: center;
+  text-align: left;
   text-wrap: pretty;
 }
 
@@ -69,7 +82,7 @@
   margin-top: var(--space-4);
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   gap: var(--space-3) var(--space-5);
 }
@@ -83,11 +96,11 @@
 
 .landing-page .hero-availability {
   max-width: 72ch;
-  margin: var(--space-4) auto 0;
+  margin: var(--space-4) 0 0;
   font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--color-ink-2);
-  text-align: center;
+  text-align: left;
   text-wrap: pretty;
 }
 
@@ -96,7 +109,7 @@
   margin: var(--space-6) 0 0;
   padding: 0;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   gap: var(--space-3);
 }
@@ -126,11 +139,12 @@
   width: 22px;
 }
 
-/* Local unDraw illustration above the centered hero copy. */
+/* Local illustration pinned to the right side of the hero, never centered. */
 
 .landing-page .hero-illustration {
-  width: min(100%, 420px);
-  margin: var(--space-8) auto 0;
+  justify-self: end;
+  width: min(100%, 480px);
+  margin: 0;
   padding: var(--space-4);
   background: var(--color-art-surface);
   border: var(--rule-hair) solid var(--color-art-rule);
@@ -143,14 +157,21 @@
   height: auto;
 }
 
+@media (max-width: 899px) {
+  .landing-page .hero-illustration {
+    width: min(100%, 420px);
+    margin-top: var(--space-6);
+  }
+}
+
 @media (max-width: 420px) {
   .landing-page .hero-illustration {
-    margin-top: var(--space-6);
+    margin-top: var(--space-5);
     padding: var(--space-3);
   }
 }
 
-/* Editorial sections separated by centered hairlines. */
+/* Left-aligned editorial sections separated by centered hairlines. */
 
 .landing-page .doc-section {
   position: relative;
@@ -176,8 +197,8 @@
 
 .landing-page .landing-section__head {
   max-width: 720px;
-  margin-inline: auto;
-  text-align: center;
+  margin-inline: 0;
+  text-align: left;
 }
 
 .landing-page .landing-section__head--wide {
@@ -186,12 +207,13 @@
 
 .landing-page .doc-title {
   max-width: 22ch;
-  margin-inline: auto;
+  margin-inline: 0;
   font-family: var(--font-display);
   font-size: clamp(1.85rem, 3.3vw, 2.75rem);
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: 0;
+  text-align: left;
   text-wrap: balance;
 }
 
@@ -208,11 +230,12 @@
 
 .landing-page .doc-lede {
   max-width: 52ch;
-  margin: var(--space-3) auto 0;
+  margin: var(--space-3) 0 0;
   font-size: var(--text-lg);
   line-height: 1.6;
   color: var(--color-ink-2);
-  text-wrap: balance;
+  text-align: left;
+  text-wrap: pretty;
 }
 
 /* Product-led sections sit directly on the canvas; cards keep their own borders. */
@@ -226,7 +249,7 @@
 
 .landing-page .flow-eyebrow {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   margin: 0 0 var(--space-3);
 }
 
@@ -325,8 +348,8 @@
 .landing-page .today-docs__availability {
   margin: var(--space-6) 0 0;
   display: flex;
-  justify-content: center;
-  text-align: center;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .landing-page .flow-docs a,
@@ -340,28 +363,40 @@
   text-underline-offset: 4px;
 }
 
-/* What works today: available features only, each with a check mark. */
+/* What works today: a single-card horizontal carousel with left-aligned section text. */
+
+.landing-page .feature-carousel {
+  max-width: 920px;
+  min-width: 0;
+}
 
 .landing-page .today-features {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
+  display: flex;
+  gap: 0;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule-2) transparent;
 }
 
-@media (min-width: 1024px) {
-  .landing-page .today-features {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.landing-page .today-features:focus-visible {
+  outline-offset: 4px;
 }
 
 .landing-page .today-feature {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-width: 0;
   padding: var(--space-5);
   background: var(--color-card);
   border: var(--rule-hair) solid var(--color-rule);
@@ -401,7 +436,7 @@
 
 @media (min-width: 640px) {
   .landing-page .today-feature__main {
-    grid-template-columns: minmax(0, 1fr) 128px;
+    grid-template-columns: minmax(0, 1fr) 144px;
   }
 }
 
@@ -416,6 +451,7 @@
 
 .landing-page .today-feature__body {
   min-width: 0;
+  max-width: 60ch;
   font-size: var(--text-sm);
   line-height: 1.62;
   color: var(--color-ink-2);
@@ -423,7 +459,7 @@
 }
 
 .landing-page .today-feature__art {
-  justify-self: start;
+  justify-self: end;
   width: 120px;
   margin: 0;
   padding: var(--space-2);
@@ -434,8 +470,7 @@
 
 @media (min-width: 640px) {
   .landing-page .today-feature__art {
-    justify-self: end;
-    width: 128px;
+    width: 144px;
   }
 }
 
@@ -445,10 +480,26 @@
   height: auto;
 }
 
+.landing-page .feature-carousel__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.landing-page .feature-carousel__status {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
 .landing-page .today-docs {
   margin-top: var(--space-6);
   display: grid;
-  justify-items: center;
+  justify-items: start;
   gap: var(--space-2);
 }
 
@@ -458,7 +509,7 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   gap: 0 var(--space-5);
   font-size: var(--text-sm);
@@ -470,24 +521,9 @@
 
 /* House rules. */
 
-.landing-page .rules-illustration {
-  width: min(100%, 300px);
-  margin: var(--space-6) auto 0;
-  padding: var(--space-4);
-  background: var(--color-art-surface);
-  border: var(--rule-hair) solid var(--color-art-rule);
-  border-radius: var(--radius-base);
-}
-
-.landing-page .rules-illustration img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
 .landing-page .landing-rules {
   max-width: 1080px;
-  margin: var(--space-5) auto 0;
+  margin: clamp(var(--space-8), 4vw, var(--space-14)) 0 0;
 }
 
 .landing-page .landing-rules__list {
