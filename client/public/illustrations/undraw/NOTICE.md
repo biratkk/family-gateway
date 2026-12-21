@@ -24,14 +24,14 @@ accent `#008256` (the same colour substitution unDraw's own downloader uses).
 No paths, shapes, or composition were changed, and no external host, script,
 font, or tracker is referenced.
 
-| Local asset | unDraw title | Official source | Landing use |
+| Local asset | unDraw title | Official source | Status |
 | --- | --- | --- | --- |
-| `invite-only_373f.svg` | Invite Only | https://cdn.undraw.co/illustration/invite-only_373f.svg | Start a private group feature card |
-| `private-files_m2bw.svg` | Private Files | https://cdn.undraw.co/illustration/private-files_m2bw.svg | Retained local asset; not referenced after the feature merge |
-| `plug-in_hy0z.svg` | Plug in | https://cdn.undraw.co/illustration/plug-in_hy0z.svg | Connect your AI providers feature card |
-| `analytics_6mru.svg` | Analytics | https://cdn.undraw.co/illustrations/analytics_6mru.svg | See your OpenRouter usage feature card |
-| `online-community_3o0l.svg` | Online Community | https://cdn.undraw.co/illustration/online-community_3o0l.svg | Retained local asset; not referenced after the hero SVG replacement |
-| `security-on_3ykb.svg` | Security On | https://cdn.undraw.co/illustration/security-on_3ykb.svg | Retained local asset; house-rules UI reference removed by request |
+| `invite-only_373f.svg` | Invite Only | https://cdn.undraw.co/illustration/invite-only_373f.svg | Retained local asset; not referenced by the current landing page |
+| `private-files_m2bw.svg` | Private Files | https://cdn.undraw.co/illustration/private-files_m2bw.svg | Retained local asset; not referenced by the current landing page |
+| `plug-in_hy0z.svg` | Plug in | https://cdn.undraw.co/illustration/plug-in_hy0z.svg | Retained local asset; not referenced by the current landing page |
+| `analytics_6mru.svg` | Analytics | https://cdn.undraw.co/illustrations/analytics_6mru.svg | Retained local asset; not referenced by the current landing page |
+| `online-community_3o0l.svg` | Online Community | https://cdn.undraw.co/illustration/online-community_3o0l.svg | Retained local asset; not referenced by the current landing page |
+| `security-on_3ykb.svg` | Security On | https://cdn.undraw.co/illustration/security-on_3ykb.svg | Retained local asset; not referenced by the current landing page |
 
 These illustrations are decorative or explanatory art only. They do not
 depict real user data, real provider figures, or product screens.
