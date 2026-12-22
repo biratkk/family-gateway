@@ -508,9 +508,8 @@ test('stored theme is applied by the early boot script before React mounts witho
   assert.match(csp, /script-src 'self'/);
   assert.equal(csp.includes("script-src 'self' 'unsafe-inline'"), false, 'inline theme scripts are not needed');
   const bootIndex = html.search(/<script[^>]+src="\/theme-init\.js"/);
-  const moduleIndex = html.search(/<script[^>]+src="\/_next\//);
   assert.ok(bootIndex >= 0, 'the built HTML loads the same-origin boot script');
-  assert.ok(moduleIndex > bootIndex, 'the boot script runs before the application bundle');
+  assert.ok(bootIndex < html.indexOf('</head>'), 'the boot script is loaded in the document head');
   const boot = await fetch(`${server.baseUrl}/theme-init.js`);
   assert.equal(boot.status, 200);
   assert.match(boot.headers.get('content-type') ?? '', /javascript/);

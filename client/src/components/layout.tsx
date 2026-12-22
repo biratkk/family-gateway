@@ -111,13 +111,11 @@ export function HashScroller() {
 
 export function RouteFocus() {
   const location = useLocation();
-  const initialRender = React.useRef(true);
+  const previousLocation = React.useRef(location.key);
 
   React.useEffect(() => {
-    if (initialRender.current) {
-      initialRender.current = false;
-      return;
-    }
+    if (previousLocation.current === location.key) return;
+    previousLocation.current = location.key;
     if (location.hash) return;
     const focusIntent = new URLSearchParams(location.search).get('focus');
     if (focusIntent === 'create-family') return;
