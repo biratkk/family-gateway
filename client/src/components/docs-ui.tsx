@@ -1,5 +1,7 @@
+'use client';
+
 import type * as React from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from '../lib/router.tsx';
 import { ArrowRight } from 'lucide-react';
 import { Alert } from './ui/alert.tsx';
 import { ACCENT_ALERT_CLASS, WARN_ALERT_CLASS } from '../lib/ui.ts';

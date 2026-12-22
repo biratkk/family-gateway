@@ -1,12 +1,9 @@
 import { readFileSync, statSync } from 'node:fs';
-import { isIP } from 'node:net';
 import type {
-  DatabaseConfig,
   DatabaseSslMode,
   PostgresConnectionConfig,
   PostgresDatabaseConfig,
 } from './db/app-db.ts';
-import { MAX_PROXY_SECRET_LENGTH, MIN_PROXY_SECRET_LENGTH } from './shared/proxy-contract.ts';
 
 export type AppEnv = 'development' | 'test' | 'production';
 
@@ -27,27 +24,14 @@ export interface UpstreamConfig {
   requestTimeoutMs: number;
 }
 
-export type OpenCodePilotTierAlias = 'quick' | 'standard' | 'deep';
-
-export interface OpenCodePilotConfig {
-  enabled: boolean;
-  tierAlias: OpenCodePilotTierAlias | null;
-  modelSlug: string | null;
-  maxOutputTokens: number;
-}
-
 export interface RateLimitConfig {
   authPerMinute: number;
   mutationsPerMinute: number;
-  aiCallsPerMinute: number;
-  aiTokensPerMinute: number;
 }
 
 export interface Config {
   env: AppEnv;
-  port: number;
-  host: string;
-  database: DatabaseConfig;
+  database: PostgresDatabaseConfig;
   appBaseUrl: string;
   sessionCookieName: string;
   sessionTtlHours: number;
@@ -56,12 +40,7 @@ export interface Config {
   oidc: OidcConfig | null;
   upstream: UpstreamConfig;
   rateLimits: RateLimitConfig;
-  opencodePilot: OpenCodePilotConfig;
-  trustedProxies: string[];
-  proxySharedSecret: string | null;
-  proxyOnly: boolean;
   maxBodyBytes: number;
-  clientDistPath: string;
 }
 
 export class ConfigError extends Error {}
@@ -103,43 +82,6 @@ function parseProviderBaseUrl(name: string, raw: string | undefined, fallback: s
   return requireHttpsUrlInProduction(name, value, env);
 }
 
-const OPENCODE_TIER_ALIASES: readonly OpenCodePilotTierAlias[] = ['quick', 'standard', 'deep'];
-const OPENCODE_MODEL_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const DEFAULT_OPENCODE_MAX_OUTPUT_TOKENS = 32_768;
-const MAX_OPENCODE_MAX_OUTPUT_TOKENS = 131_072;
-
-function parseOpenCodePilotConfig(env: NodeJS.ProcessEnv): OpenCodePilotConfig {
-  const enabled = parseBool(env.OPENCODE_PILOT_ENABLED, false);
-  if (!enabled) {
-    return { enabled: false, tierAlias: null, modelSlug: null, maxOutputTokens: DEFAULT_OPENCODE_MAX_OUTPUT_TOKENS };
-  }
-  const tierAlias = (env.OPENCODE_PILOT_TIER_ALIAS ?? '').trim().toLowerCase() as OpenCodePilotTierAlias;
-  if (!OPENCODE_TIER_ALIASES.includes(tierAlias)) {
-    throw new ConfigError('OPENCODE_PILOT_TIER_ALIAS must be quick, standard, or deep when OPENCODE_PILOT_ENABLED=true.');
-  }
-  const modelSlug = (env.OPENCODE_PILOT_MODEL_SLUG ?? '').trim();
-  if (
-    !modelSlug ||
-    !OPENCODE_MODEL_SLUG_PATTERN.test(modelSlug) ||
-    modelSlug.toLowerCase() === 'openrouter/auto'
-  ) {
-    throw new ConfigError(
-      'OPENCODE_PILOT_MODEL_SLUG must be one fixed OpenRouter model slug (vendor/model) that you have verified against the provider and model terms. Routing aliases such as openrouter/auto are not allowed.',
-    );
-  }
-  const maxOutputTokens = parsePositiveInt(
-    'OPENCODE_PILOT_MAX_OUTPUT_TOKENS',
-    env.OPENCODE_PILOT_MAX_OUTPUT_TOKENS,
-    DEFAULT_OPENCODE_MAX_OUTPUT_TOKENS,
-  );
-  if (maxOutputTokens > MAX_OPENCODE_MAX_OUTPUT_TOKENS) {
-    throw new ConfigError(
-      `OPENCODE_PILOT_MAX_OUTPUT_TOKENS must be at most ${MAX_OPENCODE_MAX_OUTPUT_TOKENS} tokens.`,
-    );
-  }
-  return { enabled: true, tierAlias, modelSlug, maxOutputTokens };
-}
-
 function parseEncryptionKey(raw: string | undefined): Buffer {
   if (!raw) throw new ConfigError('FAMILY_GATEWAY_ENCRYPTION_KEY is required. Generate one with: openssl rand -base64 32');
   const key = Buffer.from(raw, 'base64');
@@ -156,6 +98,10 @@ type DatabaseUrlEnvName = 'DATABASE_URL' | 'DATABASE_MIGRATION_URL';
 const SSL_CA_ENV: Record<DatabaseUrlEnvName, { path: string; pem: string }> = {
   DATABASE_URL: { path: 'DATABASE_SSL_CA_PATH', pem: 'DATABASE_SSL_CA_PEM' },
   DATABASE_MIGRATION_URL: { path: 'DATABASE_MIGRATION_SSL_CA_PATH', pem: 'DATABASE_MIGRATION_SSL_CA_PEM' },
+};
+const SSL_SERVER_NAME_ENV: Record<DatabaseUrlEnvName, string> = {
+  DATABASE_URL: 'DATABASE_SSL_SERVERNAME',
+  DATABASE_MIGRATION_URL: 'DATABASE_MIGRATION_SSL_SERVERNAME',
 };
 
 function parseSslMode(
@@ -246,6 +192,25 @@ function loadSslCa(
   return pem;
 }
 
+function loadSslServerName(
+  env: NodeJS.ProcessEnv,
+  urlEnvName: DatabaseUrlEnvName,
+  mode: DatabaseSslMode,
+): string | undefined {
+  const name = SSL_SERVER_NAME_ENV[urlEnvName];
+  const value = env[name]?.trim();
+  if (!value) return undefined;
+  if (mode !== 'verify-full') {
+    throw new ConfigError(
+      `${name} requires verified TLS; use DATABASE_SSL_MODE=verify-full or ${urlEnvName} sslmode=verify-full.`,
+    );
+  }
+  if (value.length > 253 || !/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(value)) {
+    throw new ConfigError(`${name} must be a hostname without a scheme, port, or path.`);
+  }
+  return value.toLowerCase();
+}
+
 function parsePostgresConnectionUrl(
   rawUrl: string | undefined,
   appEnv: AppEnv,
@@ -286,6 +251,7 @@ function parsePostgresConnectionUrl(
   }
   const sslMode = parseSslMode(env, url, appEnv, urlEnvName);
   const sslCa = loadSslCa(env, urlEnvName, sslMode);
+  const sslServerName = loadSslServerName(env, urlEnvName, sslMode);
   return {
     host,
     port,
@@ -294,54 +260,8 @@ function parsePostgresConnectionUrl(
     ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
     sslMode,
     ...(sslCa ? { sslCa } : {}),
+    ...(sslServerName ? { sslServerName } : {}),
   };
-}
-
-function parseTrustedProxies(raw: string | undefined): string[] {
-  const value = raw?.trim();
-  if (!value || ['0', 'false', 'no', 'off'].includes(value.toLowerCase())) return [];
-  if (['1', 'true', 'yes', 'on'].includes(value.toLowerCase())) {
-    throw new ConfigError(
-      'TRUST_PROXY=true would trust every forwarding header. Set TRUST_PROXY=loopback or an explicit comma-separated list of trusted proxy IPs/CIDRs.',
-    );
-  }
-  const tokens = value.toLowerCase() === 'loopback' ? ['127.0.0.1/32', '::1/128'] : value.split(',');
-  const proxies: string[] = [];
-  for (const rawToken of tokens) {
-    const token = rawToken.trim();
-    if (!token) throw new ConfigError('TRUST_PROXY contains an empty proxy entry.');
-    const [address, prefixText, ...rest] = token.split('/');
-    if (!address || rest.length > 0) throw new ConfigError('TRUST_PROXY entries must be IPv4/IPv6 addresses or CIDR ranges.');
-    const family = isIP(address);
-    if (family === 0) throw new ConfigError('TRUST_PROXY entries must be IPv4/IPv6 addresses or CIDR ranges.');
-    if (prefixText !== undefined) {
-      if (!/^\d+$/.test(prefixText)) throw new ConfigError('TRUST_PROXY CIDR prefixes must be integers.');
-      const prefix = Number(prefixText);
-      const maxPrefix = family === 4 ? 32 : 128;
-      if (prefix < 1 || prefix > maxPrefix) {
-        throw new ConfigError('TRUST_PROXY must not trust all addresses (/0) or use an out-of-range CIDR prefix.');
-      }
-      proxies.push(`${address}/${prefix}`);
-    } else {
-      proxies.push(address);
-    }
-  }
-  return [...new Set(proxies)];
-}
-
-function parseProxySharedSecret(raw: string | undefined): string | null {
-  const value = raw?.trim();
-  if (!value) return null;
-  if (
-    value.length < MIN_PROXY_SECRET_LENGTH ||
-    value.length > MAX_PROXY_SECRET_LENGTH ||
-    /\s/.test(value)
-  ) {
-    throw new ConfigError(
-      `PROXY_SHARED_SECRET must be ${MIN_PROXY_SECRET_LENGTH}-${MAX_PROXY_SECRET_LENGTH} characters with no whitespace.`,
-    );
-  }
-  return value;
 }
 
 function parseDatabaseSchema(raw: string | undefined): string {
@@ -352,24 +272,19 @@ function parseDatabaseSchema(raw: string | undefined): string {
   return schema;
 }
 
-function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseConfig {
+export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env, appEnv?: AppEnv): PostgresDatabaseConfig {
+  const resolvedEnv = appEnv ?? toAppEnv(env.NODE_ENV);
   const rawUrl = env.DATABASE_URL?.trim();
   if (!rawUrl) {
-    if (appEnv === 'production') {
-      throw new ConfigError(
-        'DATABASE_URL is required when NODE_ENV=production. Use PostgreSQL; local SQLite files are not a durable production database.',
-      );
-    }
-    if (env.DATABASE_MIGRATION_URL?.trim()) {
-      throw new ConfigError('DATABASE_MIGRATION_URL requires DATABASE_URL for PostgreSQL.');
-    }
-    return { driver: 'sqlite', path: env.DATABASE_PATH ?? './data/family-gateway.sqlite' };
+    throw new ConfigError(
+      'DATABASE_URL is required. Family Gateway uses PostgreSQL only; set DATABASE_URL to a postgres:// or postgresql:// connection URL.',
+    );
   }
-  const connection = parsePostgresConnectionUrl(rawUrl, appEnv, env, 'DATABASE_URL');
+  const connection = parsePostgresConnectionUrl(rawUrl, resolvedEnv, env, 'DATABASE_URL');
   if (!connection) throw new ConfigError('DATABASE_URL is required for PostgreSQL.');
   const migrationConnection = parsePostgresConnectionUrl(
     env.DATABASE_MIGRATION_URL,
-    appEnv,
+    resolvedEnv,
     env,
     'DATABASE_MIGRATION_URL',
   );
@@ -379,11 +294,14 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
         'DATABASE_MIGRATION_SSL_CA_PATH and DATABASE_MIGRATION_SSL_CA_PEM require DATABASE_MIGRATION_URL.',
       );
     }
+    if (env.DATABASE_MIGRATION_SSL_SERVERNAME?.trim()) {
+      throw new ConfigError('DATABASE_MIGRATION_SSL_SERVERNAME requires DATABASE_MIGRATION_URL.');
+    }
   }
   if (migrationConnection && migrationConnection.database !== connection.database) {
     throw new ConfigError('DATABASE_MIGRATION_URL must target the same database name as DATABASE_URL.');
   }
-  const database: PostgresDatabaseConfig = {
+  return {
     driver: 'postgres',
     schema: parseDatabaseSchema(env.DATABASE_SCHEMA),
     connection,
@@ -391,23 +309,20 @@ function parseDatabaseConfig(env: NodeJS.ProcessEnv, appEnv: AppEnv): DatabaseCo
     poolMax: parsePositiveInt('DATABASE_POOL_MAX', env.DATABASE_POOL_MAX, 10),
     connectionTimeoutMs: parsePositiveInt('DATABASE_CONNECT_TIMEOUT_MS', env.DATABASE_CONNECT_TIMEOUT_MS, 10_000),
   };
-  return database;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const appEnv = (env.NODE_ENV ?? 'development') as AppEnv;
+function toAppEnv(raw: string | undefined): AppEnv {
+  const appEnv = (raw ?? 'development') as AppEnv;
   if (!['development', 'test', 'production'].includes(appEnv)) {
     throw new ConfigError(`NODE_ENV must be development, test, or production (got "${appEnv}").`);
   }
-  const database = parseDatabaseConfig(env, appEnv);
-  const opencodePilot = parseOpenCodePilotConfig(env);
-  if (opencodePilot.enabled && database.driver === 'postgres') {
-    throw new ConfigError(
-      'OPENCODE_PILOT_ENABLED is not supported with PostgreSQL. The pilot fails closed on PostgreSQL; leave OPENCODE_PILOT_ENABLED=false.',
-    );
-  }
-  const port = parsePositiveInt('PORT', env.PORT, 3000);
-  const appBaseUrl = (env.APP_BASE_URL || `http://localhost:${port}`).replace(/\/+$/, '');
+  return appEnv;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const appEnv = toAppEnv(env.NODE_ENV);
+  const database = loadDatabaseConfig(env, appEnv);
+  const appBaseUrl = (env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
   const authDevMode = parseBool(env.AUTH_DEV_MODE, false);
   if (authDevMode && appEnv === 'production') {
     throw new ConfigError('AUTH_DEV_MODE cannot be enabled when NODE_ENV=production.');
@@ -446,23 +361,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     };
   }
 
-  const maxBodyBytes = parsePositiveInt('MAX_BODY_BYTES', env.MAX_BODY_BYTES, 1_000_000);
-  const trustedProxies = parseTrustedProxies(env.TRUST_PROXY);
-  const proxyOnly = parseBool(env.GATEWAY_PROXY_ONLY, false);
-  const proxySharedSecret = parseProxySharedSecret(env.PROXY_SHARED_SECRET);
-  if (trustedProxies.length > 0 && proxySharedSecret) {
-    throw new ConfigError('Configure either TRUST_PROXY or PROXY_SHARED_SECRET, not both.');
-  }
-  if (proxyOnly && !proxySharedSecret) {
-    throw new ConfigError(
-      'GATEWAY_PROXY_ONLY=true requires PROXY_SHARED_SECRET so only the authenticated gateway proxy can reach this backend.',
-    );
-  }
-
   return {
     env: appEnv,
-    port,
-    host: env.HOST ?? '127.0.0.1',
     database,
     appBaseUrl,
     sessionCookieName: 'fg_session',
@@ -494,15 +394,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rateLimits: {
       authPerMinute: parsePositiveInt('RATE_LIMIT_AUTH_PER_MINUTE', env.RATE_LIMIT_AUTH_PER_MINUTE, 20),
       mutationsPerMinute: parsePositiveInt('RATE_LIMIT_MUTATIONS_PER_MINUTE', env.RATE_LIMIT_MUTATIONS_PER_MINUTE, 60),
-      aiCallsPerMinute: parsePositiveInt('RATE_LIMIT_AI_CALLS_PER_MINUTE', env.RATE_LIMIT_AI_CALLS_PER_MINUTE, 60),
-      aiTokensPerMinute: parsePositiveInt('RATE_LIMIT_AI_TOKENS_PER_MINUTE', env.RATE_LIMIT_AI_TOKENS_PER_MINUTE, 500_000),
     },
-    opencodePilot,
-    trustedProxies,
-    proxySharedSecret,
-    proxyOnly,
-    maxBodyBytes,
-    clientDistPath: env.CLIENT_DIST_PATH ?? 'dist/client',
+    maxBodyBytes: parsePositiveInt('MAX_BODY_BYTES', env.MAX_BODY_BYTES, 1_000_000),
   };
 }
 

@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../../lib/router.tsx';
 import { Badge } from '../../components/ui/badge.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { DocsArticle, DocsCallout, DocsLinkCard, DocsSection } from '../../components/docs-ui.tsx';
@@ -27,11 +29,6 @@ const START_LINKS = [
     body: 'What Anthropic, OpenAI, and OpenRouter support today, and how tracking works.',
   },
   {
-    to: '/docs/coding-tools',
-    title: 'Coding tools',
-    body: 'The disabled-by-default OpenCode pilot, and why T3Code and Pi are unavailable.',
-  },
-  {
     to: '/docs/sharing',
     title: 'Sharing availability',
     body: 'Why allowance sharing is off in Family Gateway and what stays blocked.',
@@ -39,7 +36,7 @@ const START_LINKS = [
   {
     to: '/docs/troubleshooting',
     title: 'Troubleshooting',
-    body: 'Plain fixes for sign-in, invitation, provider key, and coding-tool problems.',
+    body: 'Plain fixes for sign-in, invitation, and provider key problems.',
   },
   {
     to: '/docs/privacy-and-security',
@@ -79,11 +76,6 @@ const STATUS_ROWS: Array<{
     title: 'Allowance sharing',
     badges: [{ label: 'Gated', variant: 'destructive' }],
     body: 'Sharing, approval, reservation, and balance transfers are gated off in Family Gateway for every launch provider. No request can be created and no balance changes.',
-  },
-  {
-    title: 'Coding tools',
-    badges: [{ label: 'Opt-in pilot', variant: 'outline', className: WARN_BADGE_CLASS }],
-    body: 'The OpenCode pilot is disabled by default, experimental, opt-in on SQLite, and unavailable on PostgreSQL. It does not share allowances. T3Code and Pi are not available.',
   },
 ];
 
@@ -159,10 +151,6 @@ export function DocsHomePage() {
             <code>409 sharing_unsupported</code> and nothing is recorded or transferred.
           </li>
           <li>
-            The OpenCode pilot uses only your own active OpenRouter connection. It is disabled by default, requires an
-            operator opt-in on SQLite, and fails closed on PostgreSQL. T3Code and Pi have no integration.
-          </li>
-          <li>
             Anthropic and OpenAI keys are verified only. Their usage and limits are not read, and nothing is shown as a
             balance for those providers.
           </li>
@@ -173,8 +161,7 @@ export function DocsHomePage() {
         </ul>
         <p>
           Read <Link to="/docs/sharing">sharing availability</Link>,{' '}
-          <Link to="/docs/providers">provider connections</Link>, and{' '}
-          <Link to="/docs/coding-tools">coding tools</Link> for the exact limits.
+          <Link to="/docs/providers">provider connections</Link> for the exact limits.
         </p>
       </DocsSection>
     </DocsArticle>

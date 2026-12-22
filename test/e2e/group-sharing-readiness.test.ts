@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
 import { test } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
@@ -43,26 +43,22 @@ interface BalanceSnapshot {
   audits: unknown[];
 }
 
-function snapshotBalances(databasePath: string): BalanceSnapshot {
-  const db = new DatabaseSync(databasePath, { readOnly: true });
+async function snapshotBalances(server: RunningServer): Promise<BalanceSnapshot> {
+  const db = new pg.Client({ connectionString: server.databaseUrl });
+  await db.connect();
   try {
-    db.exec('PRAGMA busy_timeout = 5000;');
+    await db.query(`SET search_path TO "${server.schema}"`);
     return {
-      requests: (db.prepare('SELECT COUNT(*) AS n FROM requests').get() as { n: number }).n,
-      shares: (db.prepare('SELECT COUNT(*) AS n FROM shares').get() as { n: number }).n,
-      allowances: db.prepare('SELECT * FROM gateway_allowances ORDER BY id').all(),
-      connections: db
-        .prepare(
-          `SELECT id, provider, status, provider_limit_units, provider_used_units, provider_remaining_units,
-                  provider_reset_at, provider_limit_source, verified_at
-           FROM provider_connections ORDER BY id`,
-        )
-        .all(),
-      notifications: db.prepare('SELECT * FROM notifications ORDER BY id').all(),
-      audits: db.prepare('SELECT * FROM audit_events ORDER BY id').all(),
+      requests: Number((await db.query('SELECT COUNT(*) AS n FROM requests')).rows[0].n),
+      shares: Number((await db.query('SELECT COUNT(*) AS n FROM shares')).rows[0].n),
+      allowances: (await db.query('SELECT * FROM gateway_allowances ORDER BY id')).rows,
+      connections: (await db.query(`SELECT id, provider, status, provider_limit_units, provider_used_units, provider_remaining_units,
+        provider_reset_at, provider_limit_source, verified_at FROM provider_connections ORDER BY id`)).rows,
+      notifications: (await db.query('SELECT * FROM notifications ORDER BY id')).rows,
+      audits: (await db.query('SELECT * FROM audit_events ORDER BY id')).rows,
     };
   } finally {
-    db.close();
+    await db.end();
   }
 }
 
@@ -78,7 +74,10 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     status: 200,
     body: { data: { label: 'Sam readiness key', limit: 20, limit_remaining: 12, usage: 8, limit_reset: 'weekly' } },
   });
-  const server: RunningServer = await startE2EServer({
+  let server: RunningServer | undefined;
+  let browser: Browser | null = null;
+  try {
+    server = await startE2EServer({
     AUTH_DEV_MODE: 'true',
     OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
     ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
@@ -86,8 +85,6 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     RATE_LIMIT_AUTH_PER_MINUTE: '200',
     RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
   });
-  let browser: Browser | null = null;
-  try {
     browser = await chromium.launch();
     const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const owner = await ownerContext.newPage();
@@ -118,7 +115,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     await member.waitForURL(new RegExp(`/app/groups/${groupId}$`));
     await member.getByRole('heading', { level: 1, name: 'Readiness House' }).waitFor({ state: 'visible' });
 
-    const before = snapshotBalances(server.databasePath);
+    const before = await snapshotBalances(server);
     assert.ok(before.notifications.length > 0, 'fixture has notifications to guard against writes');
     assert.ok(before.audits.length > 0, 'fixture has audit records to guard against writes');
     const pageMutations: string[] = [];
@@ -176,6 +173,8 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     );
     assert.equal(await owner.locator('#request-recipient, #request-provider, #request-percent').count(), 0);
 
+    await owner.reload();
+    await readiness.waitFor({ state: 'visible' });
     await owner.keyboard.press('Tab');
     const skipLink = await owner.evaluate(() => {
       const element = document.activeElement as HTMLElement | null;
@@ -232,7 +231,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     await owner.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
 
     assert.deepEqual(pageMutations, [], 'viewing and keyboard-reading readiness sends no mutations');
-    assert.deepEqual(snapshotBalances(server.databasePath), before, 'no request, share, or balance changed');
+    assert.deepEqual(await snapshotBalances(server), before, 'no request, share, or balance changed');
 
     const gated = await owner.evaluate(async (target) => {
       const [groupResponse, sessionResponse] = await Promise.all([
@@ -295,7 +294,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     assert.equal(gated.approve.status, 404, 'approval route stays gated');
     assert.equal(gated.reserve.status, 404, 'reservation route stays gated');
     assert.deepEqual(
-      snapshotBalances(server.databasePath),
+      await snapshotBalances(server),
       before,
       'refused calls leave requests, notifications, audit records, and balances unchanged',
     );
@@ -323,7 +322,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     await memberContext.close();
   } finally {
     await browser?.close();
-    await server.stop();
+    await server?.stop();
     await upstream.close();
   }
 });

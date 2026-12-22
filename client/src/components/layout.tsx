@@ -1,4 +1,6 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+'use client';
+
+import { Link, NavLink, useLocation } from '../lib/router.tsx';
 import * as React from 'react';
 import { Menu, X } from 'lucide-react';
 import { Button } from './ui/button.tsx';
@@ -9,7 +11,6 @@ import type { SessionResponse } from '../lib/types.ts';
 const APP_LINKS = [
   { to: '/app', label: 'Overview', end: true },
   { to: '/app/providers', label: 'Providers', end: false },
-  { to: '/app/tools', label: 'Coding tools', end: false },
   { to: '/docs', label: 'Docs', end: false },
 ];
 
@@ -110,13 +111,11 @@ export function HashScroller() {
 
 export function RouteFocus() {
   const location = useLocation();
-  const initialRender = React.useRef(true);
+  const previousLocation = React.useRef(location.key);
 
   React.useEffect(() => {
-    if (initialRender.current) {
-      initialRender.current = false;
-      return;
-    }
+    if (previousLocation.current === location.key) return;
+    previousLocation.current = location.key;
     if (location.hash) return;
     const focusIntent = new URLSearchParams(location.search).get('focus');
     if (focusIntent === 'create-family') return;
@@ -257,7 +256,7 @@ export function SiteHeader() {
   );
 }
 
-export function SiteLayout() {
+export function SiteLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const frameRef = React.useRef<HTMLDivElement>(null);
 
@@ -280,7 +279,7 @@ export function SiteLayout() {
       <SkipLink />
       <SiteHeader />
       <main id="main" className={isLanding ? 'page page--landing' : 'page'} tabIndex={-1}>
-        <Outlet />
+        {children}
       </main>
       <SiteFooter />
     </div>
@@ -288,6 +287,16 @@ export function SiteLayout() {
 }
 
 export function SiteFooter() {
+  const location = useLocation();
+
+  function focusCurrentPage(path: string, event: React.MouseEvent<HTMLAnchorElement>): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (path !== location.pathname || location.search || location.hash) return;
+    event.preventDefault();
+    scrollToTop();
+    focusMainContent();
+  }
+
   return (
     <footer className="site-footer">
       <div className="container">
@@ -303,16 +312,16 @@ export function SiteFooter() {
             <p className="footer-col-title">Gateway</p>
             <ul className="footer-links">
               <li>
-                <Link to="/">Overview</Link>
+                <Link to="/" onClick={(event) => focusCurrentPage('/', event)}>Overview</Link>
               </li>
               <li>
-                <Link to="/docs">Docs</Link>
+                <Link to="/docs" onClick={(event) => focusCurrentPage('/docs', event)}>Docs</Link>
               </li>
               <li>
-                <Link to="/signin">Sign in</Link>
+                <Link to="/signin" onClick={(event) => focusCurrentPage('/signin', event)}>Sign in</Link>
               </li>
               <li>
-                <Link to="/app">Dashboard</Link>
+                <Link to="/app" onClick={(event) => focusCurrentPage('/app', event)}>Dashboard</Link>
               </li>
             </ul>
           </div>
@@ -346,7 +355,15 @@ export interface AppOutletContext {
   session: SessionResponse & { user: NonNullable<SessionResponse['user']> };
 }
 
-export function AppLayout() {
+const AppOutletContextValue = React.createContext<AppOutletContext | null>(null);
+
+export function useAppOutletContext(): AppOutletContext {
+  const value = React.useContext(AppOutletContextValue);
+  if (!value) throw new Error('useAppOutletContext must be used inside AppLayout.');
+  return value;
+}
+
+export function AppLayout({ children }: { children: React.ReactNode }) {
   const { session, signOut } = useSession();
   const [signingOut, setSigningOut] = React.useState(false);
   const { menuOpen, setMenuOpen, closeMenu, toggleRef } = useMenuDisclosure();
@@ -404,7 +421,16 @@ export function AppLayout() {
           <div className="nav-sheet" id="app-menu">
             <nav className="container nav-sheet__inner" aria-label="Dashboard menu">
               {APP_LINKS.map((link) => (
-                <NavLink key={link.to} className="nav-link" to={link.to} end={link.end} onClick={() => closeMenu(false)}>
+                <NavLink
+                  key={link.to}
+                  className="nav-link"
+                  to={link.to}
+                  end={link.end}
+                  onClick={() => {
+                    closeMenu(false);
+                    focusMainContent();
+                  }}
+                >
                   {link.label}
                 </NavLink>
               ))}
@@ -418,7 +444,7 @@ export function AppLayout() {
       </header>
       <main id="main" className="page app-main" tabIndex={-1}>
         <div className="container">
-          <Outlet context={{ session: { ...session, user: session.user } } satisfies AppOutletContext} />
+          <AppOutletContextValue.Provider value={{ session: { ...session, user: session.user } }}>{children}</AppOutletContextValue.Provider>
         </div>
       </main>
       <SiteFooter />

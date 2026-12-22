@@ -18,15 +18,12 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
       'Sharing is off for now.',
       'Family Gateway has no verified provider-approved allowance-sharing mechanism',
       'Nothing is switched on before Family Gateway verifies a provider-supported member-sharing mechanism',
-      'Disabled by default',
-      'T3Code',
-      'Pi',
     ],
   },
   {
     path: '/docs/getting-started',
     heading: 'Getting started',
-    expected: ['What Family Gateway does', 'What does not work yet', 'OpenCode pilot', 'unavailable on PostgreSQL'],
+    expected: ['What Family Gateway does', 'What does not work yet', 'Allowance sharing is not available today'],
   },
   {
     path: '/docs/google-sign-in',
@@ -69,25 +66,6 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
     forbidden: ['does not offer delegated usage', 'cannot be shared between accounts'],
   },
   {
-    path: '/docs/coding-tools',
-    heading: 'Coding tools',
-    expected: [
-      'Disabled by default',
-      'unavailable on PostgreSQL',
-      'T3Code',
-      'Pi',
-      'Not available yet',
-      'OPENCODE_PILOT_ENABLED=true',
-      'Your account, your bill.',
-      'not a spending limit',
-      'Images, audio, and files are refused',
-      'best-effort',
-      'Prompt and completion counts are stored individually',
-      'Only when both provider-reported prompt and completion token counts are present and valid',
-      'missing or invalid counts are never invented',
-    ],
-  },
-  {
     path: '/docs/sharing',
     heading: 'Sharing availability',
     expected: [
@@ -111,7 +89,6 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
       'FAMILY_GATEWAY_ENCRYPTION_KEY',
       'opaque HttpOnly session cookie',
       'not a guarantee of physical erasure',
-      'Prompts and responses are never logged',
       'Expiry is recorded as a system event without a member actor',
       'only current members',
       'verify-full is the production default',
@@ -119,10 +96,7 @@ const DOC_ROUTES: Array<{ path: string; heading: string; expected: string[]; for
       'unverified URL sslmode values',
       'DATABASE_SSL_CA_PEM',
       'DATABASE_MIGRATION_SSL_CA_PEM',
-      'prompt and completion counts are stored individually',
-      'missing or invalid counts are never invented',
-      'Sessions, CSRF tokens, and OIDC sign-in state are stored in the database',
-      'In-memory rate-limit windows, OpenCode token-budget entries, and active-call cancellation stay per process',
+      'Sessions, sign-in state, and rate limits are stored in PostgreSQL',
     ],
     forbidden: [
       'Database TLS is configurable',
@@ -199,7 +173,7 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
   assert.deepEqual(result.offenders, [], `${label} elements overflow at ${width}px: ${result.offenders.join('; ')}`);
 }
 
-test('docs deep links serve the SPA and every guide keeps the current limits honest', async () => {
+test('docs deep links serve HTML and every guide keeps the current limits honest', async () => {
   assert.deepEqual(
     Object.keys(DOC_SEARCH_TEXT).sort(),
     DOC_PAGES.map((docPage) => docPage.path).sort(),
@@ -214,7 +188,7 @@ test('docs deep links serve the SPA and every guide keeps the current limits hon
       /default-src 'self'/,
       `${route.path} keeps the strict CSP`,
     );
-    assert.match(await response.text(), /<div id="root"><\/div>/, `${route.path} serves the SPA shell`);
+    assert.match(await response.text(), /<html/, `${route.path} serves a Next.js document`);
   }
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -272,9 +246,9 @@ test('docs deep links serve the SPA and every guide keeps the current limits hon
   const providerLinks = await providerAppLink.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')));
   assert.ok(providerLinks.includes('/app/providers'), 'docs link to the live provider connections page');
 
-  await page.goto(`${server.baseUrl}/docs/coding-tools#current-availability`);
-  await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#current-availability').count(), 1, 'section anchors exist for deep links');
+  await page.goto(`${server.baseUrl}/docs/sharing#current-status`);
+  await page.getByRole('heading', { level: 1, name: 'Sharing availability', exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#current-status').count(), 1, 'section anchors exist for deep links');
 
   await page.goto(`${server.baseUrl}/docs/not-a-real-guide`);
   await page.getByRole('heading', { level: 1, name: 'Docs page not found', exact: true }).waitFor({ state: 'visible' });
@@ -311,22 +285,19 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   assert.equal(focused.className, 'skip-link');
   assert.notEqual(focused.outline, 'none');
 
-  await page.locator('.docs-nav').getByRole('link', { name: 'Coding tools', exact: true }).click();
-  await page.waitForURL(/\/docs\/coding-tools$/);
-  await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(
-    await page.locator('.docs-nav').getByRole('link', { name: 'Coding tools', exact: true }).getAttribute('aria-current'),
-    'page',
-  );
+  await page.locator('.docs-nav').getByRole('link', { name: 'Provider connections', exact: true }).click();
+  await page.waitForURL(/\/docs\/providers$/);
+  await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
+  assert.equal(await page.locator('.docs-nav').getByRole('link', { name: 'Provider connections', exact: true }).getAttribute('aria-current'), 'page');
   const pager = page.getByRole('navigation', { name: 'Docs pages' });
   const pagerLinks = pager.getByRole('link');
   assert.equal(await pagerLinks.count(), 2);
-  assert.match(await pagerLinks.nth(0).innerText(), /Provider connections/);
+  assert.match(await pagerLinks.nth(0).innerText(), /Groups and invites/);
   assert.match(await pagerLinks.nth(1).innerText(), /Sharing availability/);
   await pagerLinks.nth(1).click();
   await page.waitForURL(/\/docs\/sharing$/);
   await page.getByRole('heading', { level: 1, name: 'Sharing availability', exact: true }).waitFor({ state: 'visible' });
-  assert.match(await page.getByRole('navigation', { name: 'Docs pages' }).innerText(), /Coding tools/);
+  assert.match(await page.getByRole('navigation', { name: 'Docs pages' }).innerText(), /Provider connections/);
   assert.match(await page.getByRole('navigation', { name: 'Docs pages' }).innerText(), /Troubleshooting/);
 
   const search = page.locator('#docs-search');
@@ -340,10 +311,10 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   const results = page.locator('.docs-search__results');
   await results.waitFor({ state: 'visible' });
   assert.match(await liveStatus.innerText(), /pages match/);
-  assert.ok(await results.getByRole('link', { name: /Coding tools/ }).isVisible());
-  await results.getByRole('link', { name: /Coding tools/ }).click();
-  await page.waitForURL(/\/docs\/coding-tools$/);
-  await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
+  assert.ok(await results.getByRole('link', { name: /Privacy and security/ }).isVisible());
+  await results.getByRole('link', { name: /Privacy and security/ }).click();
+  await page.waitForURL(/\/docs\/privacy-and-security$/);
+  await page.getByRole('heading', { level: 1, name: 'Privacy and security', exact: true }).waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#docs-search')?.value === '');
   assert.equal(await search.inputValue(), '', 'search clears after following a result');
   assert.equal(await results.count(), 0, 'search results close after navigation');
@@ -369,17 +340,11 @@ test('docs navigation, search, pager, and keyboard flow work on desktop', async 
   assert.equal(await results.count(), 0);
 
   for (const [term, expectedTitle] of [
-    ['incur', /Coding tools/],
     ['card', /Provider connections/],
     ['dashboard', /Provider connections/],
     ['FAMILY_GATEWAY_ENCRYPTION_KEY', /Privacy and security/],
-    ['OPENCODE_PILOT_MODEL_SLUG', /Coding tools/],
     ['OIDC_REDIRECT_URI', /Google sign in/],
-    ['max_tokens', /Coding tools/],
-    ['DATABASE_URL', /Coding tools/],
-    ['/api/tools/opencode/v1/models', /Coding tools/],
     ['AUTH_DEV_MODE=true', /Google sign in/],
-    ['query strings', /Privacy and security/],
   ] as Array<[string, RegExp]>) {
     await search.fill(term);
     await results.waitFor({ state: 'visible' });
@@ -590,10 +555,10 @@ test('docs search index check mode matches rendered current source pages', () =>
   const result = spawnSync(
     process.execPath,
     ['--experimental-strip-types', 'scripts/generate-docs-search-index.ts', '--check'],
-    { cwd: process.cwd(), encoding: 'utf8' },
+    { cwd: process.cwd(), encoding: 'utf8', env: { ...process.env, DOCS_INDEX_BASE_URL: server.baseUrl } },
   );
   assert.equal(result.status, 0, `check mode failed: ${result.stderr || result.stdout}`);
-  assert.match(result.stdout, /Docs search index matches 9 rendered docs pages\./);
+  assert.match(result.stdout, /Docs search index matches 8 rendered docs pages\./);
 });
 
 test('product pages keep their disclosures and link to docs, and signed-in nav fits tablet width', async () => {
@@ -646,14 +611,6 @@ test('product pages keep their disclosures and link to docs, and signed-in nav f
   await page.getByRole('link', { name: 'Read the provider and tracking guide', exact: true }).click();
   await page.waitForURL(/\/docs\/providers$/);
   await page.getByRole('heading', { level: 1, name: 'Provider connections', exact: true }).waitFor({ state: 'visible' });
-
-  await page.goto(`${server.baseUrl}/app/tools`);
-  await page.getByRole('heading', { name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
-  const toolsBody = await page.locator('main').innerText();
-  assert.ok(toolsBody.includes('The OpenCode pilot is disabled by default.'), 'tools page keeps its pilot disclosure');
-  await page.getByRole('link', { name: 'Read the coding tools guide', exact: true }).click();
-  await page.waitForURL(/\/docs\/coding-tools$/);
-  await page.getByRole('heading', { level: 1, name: 'Coding tools', exact: true }).waitFor({ state: 'visible' });
 
   assert.deepEqual(errors, []);
   await context.close();

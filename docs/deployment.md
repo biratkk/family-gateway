@@ -1,103 +1,61 @@
-# Production deployment: Vercel frontend + Railway backend/PostgreSQL
+# Deployment
 
-This guide describes the intended production topology. Configuration in this repository does not modify live Vercel or Railway projects until a deployment is approved and run.
+Family Gateway runs as a single Next.js application with PostgreSQL. Deploy it to Vercel with a PostgreSQL database. There is no separate backend process, proxy function, SQLite file, or OpenCode pilot.
 
-## Topology
+## Vercel project
 
-- **Single origin:** `https://family-gateway.vercel.app` serves the built React client and proxies `/api/*` and `/auth/*` to the Railway backend through the Vercel Function in `api/gateway.ts`. `vercel.json` rewrites explicit `/api`, `/api/(.*)`, `/auth`, and `/auth/(.*)` paths to that function so single- and multi-segment proxy routes both work while preserving the original request path. `tsconfig.json` enables `rewriteRelativeImportExtensions` so Vercel-emitted `.js` function modules import the transpiled `.js` files instead of unresolved `.ts` specifiers.
-- **Vercel static hosting:** `dist/client` (Vite build). `vercel.json` declares SPA fallbacks, security headers, `no-store` for HTML and explicit `/api`/`/auth` header rules, and immutable caching for hashed `/assets/` plus 7-day caching for `/fonts/`.
-- **Vercel proxy function:** explicitly sets `Cache-Control: no-store` and security headers on every response it produces (including its own errors). `vercel.json` also declares `no-store` for `/api`, `/api/`, `/api/:path*`, `/auth`, `/auth/`, and `/auth/:path*`. Vercel platform-generated errors outside the function (routing/404/crash responses, malformed requests rejected before the function runs) are subject to Vercel applying the `vercel.json` header rules; that platform behavior is not verified by local tests and must be checked after an approved deployment. Treat platform-generated error headers as unverified until checked live.
-- **Preview deployments fail closed by default:** when `VERCEL_ENV=preview`, `api/gateway.ts` returns `503 proxy_not_configured` unless `GATEWAY_ALLOW_PREVIEW_PROXY=true` is explicitly set in the Preview environment. This blocks a preview deployment from silently proxying with inherited production variables, while a stable staging project with `VERCEL_ENV=production` behaves like production and is not affected by this guard. Preview isolation is still procedural: the code cannot prove that a staging or preview deployment points at a separate backend, database, OIDC client, or proxy secret. Configure a separate preview/staging backend, database, Google redirect URI, and proxy secret; never point preview or staging at the production database or production OIDC credentials.
-- **Railway backend:** `railway.json` builds with `npm run build:server` using the focused `tsconfig.server.json` (server sources only) and starts the Fastify server (`src/server.ts`) against Railway PostgreSQL. `/api/health` is the health check. `preDeployCommand` runs `npm run db:migrate` as a separate step; the serving process never migrates PostgreSQL. `.railwayignore` excludes `client/`, `api/`, `docs/`, `test/`, `scripts/`, and local/build artifacts, so the Railway upload and build do not depend on the Vercel client or docs generator. Vercel builds the client separately with the full `npm run build`.
-- **Trusted forwarding:** the proxy only runs on Vercel's platform. It prefers Vercel's platform-set `x-vercel-forwarded-for`, falls back to Vercel's platform-set `x-real-ip`, and never treats a client-supplied `x-forwarded-for` alone as a verified client IP. If neither platform header is present, the proxy omits the client IP header and the backend falls back to the connection peer. The proxy strips client-supplied forwarding/proxy headers and sends an authenticated proxy header plus `x-family-gateway-client-ip`, `x-family-gateway-host`, `x-family-gateway-proto`, and standard `x-forwarded-*` headers. In the split topology set `GATEWAY_PROXY_ONLY=true` on the Railway backend together with `PROXY_SHARED_SECRET`: startup fails closed if the secret is missing, and all requests except `GET`/`HEAD /api/health` require the matching proxy secret. The backend trusts only the validated `x-family-gateway-client-ip` header when the secret matches. Direct requests to the Railway domain without the secret are rejected for all other paths. Standalone non-proxy deployments can leave `GATEWAY_PROXY_ONLY` unset or `false` and do not require `PROXY_SHARED_SECRET`; they keep their own direct-access and `TRUST_PROXY` configuration. Request logs include `clientAddress` from that validated header only when the proxy secret is valid; otherwise they record the peer `remoteAddress`.
-- **Local simulation caveat:** local tests exercise the actual proxy handler and backend; the local HTTPS edge only simulates the Vercel rewrites/headers and Railway TLS terminator. A local `vercel build` test also verifies the generated routing config, emitted function module imports, and the built function itself, but real Vercel edge routing/header application and platform-generated error headers are not proven until an approved deployment is checked.
+1. Import the repository into Vercel.
+2. Keep the project root at the repository root and select the Next.js framework preset.
+3. Use `npm run build` as the build command; the script runs `NODE_ENV=production next build`.
+4. Provision a PostgreSQL database (for example, Neon, Supabase, or another managed PostgreSQL service) and set its connection URL as `DATABASE_URL` for Production and Preview environments.
 
-## Required configuration
+Production requires HTTPS for the application origin, OIDC endpoints, and provider endpoints. Non-loopback PostgreSQL in production uses verified TLS by default (`DATABASE_SSL_MODE=verify-full`). `require` is rejected in production, and `disable` is rejected for non-loopback hosts. If the provider uses a private CA, set `DATABASE_SSL_CA_PATH` to a readable PEM file or `DATABASE_SSL_CA_PEM` to PEM text; both require `verify-full`. Without a CA, system CAs are used. When connecting through a TCP proxy whose hostname is not in the database certificate (for example a Railway public proxy), set `DATABASE_SSL_SERVERNAME` to the hostname in the certificate; it requires `verify-full` and the CA must still validate the chain.
 
-### Vercel project `family-gateway`
+## Environment variables
 
-Set these production environment variables in Vercel (never commit real values):
+Set these in Vercel for each environment:
 
-| Variable | Value | Notes |
-| --- | --- | --- |
-| `GATEWAY_BACKEND_ORIGIN` | `https://<railway-app-public-domain>` | Must be an `https://` origin with no path, query, fragment, or credentials. |
-| `GATEWAY_PROXY_SECRET` | 32–512 characters, no whitespace | Sensitive; must equal Railway `PROXY_SHARED_SECRET`. Generate with `openssl rand -base64 48`. |
-| `GATEWAY_ALLOW_PREVIEW_PROXY` | Unset in Production; `true` only in Preview after isolation is configured | Preview-only opt-in. When Vercel sets `VERCEL_ENV=preview`, the proxy fails closed unless this is `true`. Do not use it to point preview deployments at the production backend or database. |
+| Variable | Notes |
+| --- | --- |
+| `DATABASE_URL` | Runtime PostgreSQL connection URL. Required. |
+| `FAMILY_GATEWAY_ENCRYPTION_KEY` | Base64-encoded 32-byte key (`openssl rand -base64 32`). Required; keep it stable and backed up. |
+| `APP_BASE_URL` | HTTPS production origin, for example `https://gateway.example.com`. |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Google OAuth web client credentials. Register `<APP_BASE_URL>/auth/callback` as an authorized redirect URI. |
+| `OIDC_ISSUER` | Defaults to `https://accounts.google.com`. |
+| `DATABASE_SSL_MODE` | Optional. Defaults to `verify-full` in production. |
+| `DATABASE_SSL_CA_PATH`, `DATABASE_SSL_CA_PEM` | Optional CA for verified TLS. Set one, not both. |
+| `DATABASE_SSL_SERVERNAME` | Optional certificate hostname override for proxy connections. Requires `verify-full`. |
+| `DATABASE_MIGRATION_URL` | Optional migration-only URL for `npm run db:migrate`. Must target the same database name and schema as `DATABASE_URL`. |
+| `DATABASE_MIGRATION_SSL_CA_PATH`, `DATABASE_MIGRATION_SSL_CA_PEM`, `DATABASE_MIGRATION_SSL_SERVERNAME` | Optional TLS settings for the migration connection only. |
+| `DATABASE_SCHEMA` | Optional schema name; defaults to `public`. Migrations and runtime must use the same schema. |
+| `SESSION_TTL_HOURS`, `MAX_BODY_BYTES`, `DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS` | Optional limits with defaults in `.env.example`. |
+| `RATE_LIMIT_AUTH_PER_MINUTE`, `RATE_LIMIT_MUTATIONS_PER_MINUTE` | Optional throttling limits. |
 
-If either required proxy variable is missing or invalid, or a preview deployment has not explicitly opted in, the proxy fails closed: static files still load, but `/api/*` and `/auth/*` return `503` with `error.code = "proxy_not_configured"` and `Cache-Control: no-store`. When `/api/session` cannot be reached (static-only Vercel 404, proxy `503`, network error) or returns a malformed/HTML `200` response, the sign-in page reports that the backend is unavailable and does not claim Google/OIDC is unconfigured; the OIDC-not-configured message appears only after a valid session response with `auth.google: false`. Preview deployments do not receive production variables unless preview variables are also configured; see the preview isolation caveat above.
+Keep `AUTH_DEV_MODE` unset or `false` in production. Requests fail configuration loading if `AUTH_DEV_MODE=true` with `NODE_ENV=production`.
 
-### Railway service
+## Migrations
 
-Create the backend service in the same Railway project/environment as PostgreSQL so it can use the private `postgres.railway.internal` endpoint. Set:
-
-| Variable | Value | Notes |
-| --- | --- | --- |
-| `NODE_ENV` | `production` | Enables production checks: HTTPS base URL, PostgreSQL required, verified TLS required, no `AUTH_DEV_MODE`. |
-| `APP_BASE_URL` | `https://family-gateway.vercel.app` | Single public origin. Session/state cookies are `Secure`, `HttpOnly`, `SameSite=Lax` on this host. |
-| `HOST` | `0.0.0.0` | Railway containers must bind outside loopback. |
-| `PORT` | Railway-provided | Do not override; the server reads `PORT`. |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` | Reference the Postgres service variable. Use the private endpoint; do not expose Postgres publicly. |
-| `DATABASE_SCHEMA` | `public` | Must match the migration target. |
-| `DATABASE_SSL_MODE` | `verify-full` (production default) | Production rejects `require` and insecure `sslmode` values for non-loopback hosts and refuses `disable`. Verified TLS uses system CAs or a configured CA. See TLS notes below. |
-| `DATABASE_SSL_CA_PATH` / `DATABASE_SSL_CA_PEM` | Optional runtime CA | PEM file path or PEM text; requires `verify-full`; set at most one. Do not commit CA material. |
-| `DATABASE_MIGRATION_URL` | Optional owner/migrator URL | Used only by `npm run db:migrate` (including `preDeployCommand`); must resolve to the same PostgreSQL cluster and database name as `DATABASE_URL`. If unset, `db:migrate` uses `DATABASE_URL`, which then needs DDL privileges. |
-| `DATABASE_MIGRATION_SSL_CA_PATH` / `DATABASE_MIGRATION_SSL_CA_PEM` | Optional migration CA | Independent from the runtime CA; requires `verify-full`; requires `DATABASE_MIGRATION_URL`. |
-| `FAMILY_GATEWAY_ENCRYPTION_KEY` | `openssl rand -base64 32` output | Required, stable, backed up. Changing it makes stored provider keys unreadable. |
-| `GATEWAY_PROXY_ONLY` | `true` | Split deployment guard: requires `PROXY_SHARED_SECRET` at startup and rejects any request without the matching proxy secret except `GET`/`HEAD /api/health`. Leave unset/`false` for standalone non-proxy backends that do not use a shared proxy secret. |
-| `PROXY_SHARED_SECRET` | Same value as Vercel `GATEWAY_PROXY_SECRET` | Required when `GATEWAY_PROXY_ONLY=true`; enables proxy authentication and trusted client-IP forwarding. Mutually exclusive with `TRUST_PROXY`. |
-| `TRUST_PROXY` | `false` (default) | Do not enable together with `PROXY_SHARED_SECRET`; the server rejects that combination. |
-| `OIDC_ISSUER` | `https://accounts.google.com` | Default. |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Google OAuth Web client credentials | Required for Google sign-in; use secrets, never commit. |
-| `OIDC_REDIRECT_URI` | `https://family-gateway.vercel.app/auth/callback` | Register this exact URI in Google Cloud. Defaults to `<APP_BASE_URL>/auth/callback`. |
-| `AUTH_DEV_MODE` | `false` | Production refuses `true`. |
-| `OPENCODE_PILOT_ENABLED` | `false` | Experimental pilot is fail-closed on PostgreSQL. |
-| `RAILPACK_NODE_VERSION` | Optional, e.g. `26` | `package.json` requires Node `>=22.13`; tested on Node 26.10. |
-
-Conventional provider base URLs default to HTTPS (`https://openrouter.ai/api/v1`, `https://api.anthropic.com`, `https://api.openai.com`). Do not override them in production.
-
-#### PostgreSQL TLS notes
-
-Production requires verified TLS with hostname and certificate verification (`verify-full`). `DATABASE_SSL_MODE=require` and URL `sslmode` values `require`, `prefer`, `allow`, and `no-verify` are rejected in production; the adapter also verifies certificates whenever TLS is enabled. `verify-full` uses system CAs when no CA is configured, or the runtime CA from `DATABASE_SSL_CA_PATH`/`DATABASE_SSL_CA_PEM`. Migration connections use only `DATABASE_MIGRATION_SSL_CA_PATH`/`DATABASE_MIGRATION_SSL_CA_PEM` and fail with clear errors naming the offending variable. A CA setting with any mode other than `verify-full` is rejected.
-
-The existing Railway PostgreSQL service has no public domain and uses an internally generated server certificate and CA for its private hostname; that CA is not exposed as a service variable. Because the backend service does not receive database storage, verified TLS requires staging the CA in the backend service (for example as the `DATABASE_SSL_CA_PEM` secret, plus `DATABASE_MIGRATION_SSL_CA_PEM` if a separate migration connection is used) or using a certificate chain verifiable through system CAs. Obtaining the CA requires explicit approval from the database operator; never put CA material or credentials in the repository. Local tests use disposable loopback PostgreSQL instances, including disposable TLS servers for the `verify-full`/CA integration tests, and simulated HTTPS edges for production-like flows; they never contact a live database.
-
-## Migrations and secrets safety
-
-- Serving processes never create schemas, run migrations, or execute DDL. They perform read-only schema/grant readiness checks and fail closed if migrations or runtime grants are missing.
-- `railway.json` runs `npm run db:migrate` as `preDeployCommand` before the new deployment receives traffic. It takes a PostgreSQL advisory lock before schema DDL, applies each migration transactionally, verifies cluster/database identity, and verifies the runtime role's schema contract and grants after migrating. If it fails, the deployment fails.
-- First deployment will migrate the live database through `preDeployCommand`. Only deploy after explicit approval of that migration; do not run `db:migrate` against the live database from this PR.
-- To use a least-privilege runtime role, create `app_migrator` and `app_runtime` roles and grants as documented in the README, set `DATABASE_MIGRATION_URL` to the migrator URL and `DATABASE_URL` to the runtime URL, then let `preDeployCommand` migrate. Never point tests or local commands at the live database.
-- `.env`, `.env.*`, `*.sqlite*`, data directories, and key/certificate files including `*.pem`, `*.key`, `*.crt`, `*.p12`, and `*.pfx` are ignored by git (`.env.example` remains tracked); `.vercelignore` and `.railwayignore` also exclude those secrets plus test files and local/build artifacts from uploads. The proxy secret is redacted from application logs and is never written to responses; configuration errors do not echo secret values.
-- Rotation: changing `PROXY_SHARED_SECRET` and Vercel `GATEWAY_PROXY_SECRET` together invalidates stale proxies immediately. Rotate immediately if either value may have leaked. Treat database URLs, CA material, OIDC client secret, encryption key, and proxy secret as sensitive in dashboards and CI.
-
-## Read-only live summary (2026-12-20)
-
-- **Railway:** project `family-gateway-db` / environment `production` contains only a private PostgreSQL service. There is no backend app service, no app domain, and no public database domain. Nothing was modified and no credentials were printed.
-- **Vercel:** project `family-gateway` deploys from `main` with root `.`, Node 26.x, framework Other, build `npm run build`, output `dist/client`. At inspection it had no environment variables or routing rules, and the live production alias was static-only: `/` returned 200 HTML, while `/api/health`, `/api/session`, and `/auth/google` returned Vercel `404 NOT_FOUND`. That static-only deployment is why the hosted sign-in page could not reach the session API.
-
-## Prerequisites before going live (approval required)
-
-1. **Railway service (billable resource):** Create a backend service in project `family-gateway-db` / environment `production`, in the same region as the database, connected to the repository's `main` branch with config file `railway.json`. This creates a billable resource and requires explicit approval. Complete the variables, domain, and migration approval below before treating any deployment as live.
-2. **Railway variables:** Attach the Postgres service variables (at minimum reference `${{Postgres.DATABASE_URL}}`) and set every variable in the Railway table above, including `GATEWAY_PROXY_ONLY=true` and `PROXY_SHARED_SECRET`. Provide the PostgreSQL runtime CA through exactly one of `DATABASE_SSL_CA_PEM` or `DATABASE_SSL_CA_PATH` (or use system CAs) and, if a separate migration connection is used, the migration CA through exactly one of `DATABASE_MIGRATION_SSL_CA_PEM` or `DATABASE_MIGRATION_SSL_CA_PATH` (with `DATABASE_MIGRATION_URL`); `DATABASE_SSL_MODE` must be `verify-full` or omitted to use the production default. Production rejects `require`. Generate `FAMILY_GATEWAY_ENCRYPTION_KEY` and `PROXY_SHARED_SECRET` in the dashboard or a secret manager; never commit them.
-3. **Railway domain:** Create a public HTTPS domain for the backend; leave Postgres without a public domain. With `GATEWAY_PROXY_ONLY=true`, only requests carrying `PROXY_SHARED_SECRET` are accepted on the backend domain (plus `GET`/`HEAD /api/health`).
-4. **Google Cloud:** Add `https://family-gateway.vercel.app/auth/callback` as an authorized redirect URI for the OIDC Web client; confirm `OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` on Railway correspond to that client and `APP_BASE_URL` is `https://family-gateway.vercel.app`.
-5. **Vercel variables:** Set production `GATEWAY_BACKEND_ORIGIN` to the Railway app public origin created in step 3 and `GATEWAY_PROXY_SECRET` to the same value as Railway `PROXY_SHARED_SECRET`. Do not set `GATEWAY_ALLOW_PREVIEW_PROXY` in Production. Preview deployments need their own proxy variables, isolated backend/database, and redirect URI, plus the preview-only `GATEWAY_ALLOW_PREVIEW_PROXY=true` opt-in; otherwise they return `503 proxy_not_configured`.
-6. **Migration approval and Railway deploy:** The first Railway deployment runs `npm run db:migrate` via `preDeployCommand`, which will create the schema in the live Postgres database. Approve this explicitly before deploying; if role separation is wanted, provision the roles/grants first. Deploy the Railway backend after approval and confirm the deployment reaches `SUCCESS`; the serving process never migrates.
-7. **Vercel deploy:** Once the split configuration is approved and merged to `main`, deploy the Vercel project using the production variables from step 5. Until then the live Vercel site remains static-only (or unchanged) and the proxy is not configured.
-8. **Post-deploy verification:** Confirm the Vercel production deployment is Ready and `family-gateway.vercel.app` points to it; verify `/api/health` through the Vercel origin returns `200` with `Cache-Control: no-store` and security headers (including for a missing `/api/*` path and `/api/`), including checking a real Vercel platform-generated error path because local tests cannot prove platform error headers; check direct Railway `/api/session` without the proxy secret returns `403`; check `/` provides CSP and `Cache-Control: no-store`; check `/auth/google` redirects instead of returning 404; complete Google sign-in through the Vercel origin; verify a provider connect/refresh/disconnect and group invite flow; verify Railway logs include the resolved client IP (`clientAddress`) and no secrets.
-
-## Local verification
-
-Run the normal suites, then a disposable loopback PostgreSQL instance (never a shared or live database):
+The serving application does not apply migrations. Verify the schema separately before deploying code that changes it:
 
 ```sh
-npm run build
-npm test
-npm run test:e2e
-docker run --rm -d --name fg-pg-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=family_gateway_test -p 127.0.0.1:55432:5432 postgres:17-alpine
-TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/family_gateway_test npm test
-TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/family_gateway_test npm run test:e2e
-docker stop fg-pg-test
+DATABASE_URL=postgresql://... npm run db:migrate
 ```
 
-The PostgreSQL HTTPS E2E and single-origin proxy E2E require `TEST_DATABASE_URL` and skip explicitly otherwise. Those suites run with an allowlisted host environment so variables such as `VERCEL_ENV`, `GATEWAY_*`, `PROXY_SHARED_SECRET`, or `TEST_DATABASE_URL` from the developer shell cannot silently change child process behavior. The sign-in availability E2E runs without PostgreSQL against the built client. `test/unit/deployment-config.test.ts` validates the committed deployment JSON, ignore files, and focused server build configuration; `test/integration/railway-build.test.ts` checks `.railwayignore` with real `git check-ignore --no-index` semantics, stages the repository in an isolated temporary directory, runs `npm ci`, executes the Railway `buildCommand`, and, when `TEST_DATABASE_URL` is set, runs `npm run db:migrate` from the staged context against a disposable loopback PostgreSQL database. `test/integration/vercel-build.test.ts` stages the Vercel upload context with `.vercelignore`, writes temporary fake project metadata under an isolated `HOME` with live credentials removed, and runs the local `vercel build` (the test skips if the `vercel` CLI is unavailable). It checks that generated routes send single- and multi-segment `/api` and `/auth` paths to `api/gateway.ts` with `no-store`/security headers ahead of the rewrites, that emitted function modules contain no unresolved `.ts` import specifiers, and then invokes the actual built function against a local TLS backend to verify forwarding, multi-segment paths, security headers, preserved cookies, path-traversal rejection, and fail-closed `503` behavior without proxy configuration. This local build proof does not deploy or contact live Vercel, Railway, or staging credentials, and it does not verify real Vercel edge routing or platform-generated error headers. The local HTTPS edge in `test/e2e/deployment-proxy.test.ts` models the current `vercel.json` routes by sending `/api`, `/api/*`, `/auth`, and `/auth/*` to the proxy with the original path preserved (including `/auth/callback`), checks the OIDC state and session cookies on the Vercel origin, and simulates Railway TLS termination while exercising the real production proxy handler and backend. These tests do not verify real Vercel routing/header application, platform-generated error headers, preview/staging backend isolation, live Railway/Google/provider endpoints, or DNS/TLS.
+If the runtime role cannot run DDL, set `DATABASE_MIGRATION_URL` to an owner/migration connection and run `npm run db:migrate` with that variable set. The migration and runtime endpoints must resolve to the same PostgreSQL cluster and database name, and both use the same `DATABASE_SCHEMA`.
+
+The repository CI workflow runs a dedicated `migrate` job against a PostgreSQL service and applies migrations with `npm run db:migrate`. For Vercel deployments, run the migration manually (or from your deployment pipeline) before promoting a release that needs new schema objects. The runtime checks the expected schema, constraints, indexes, migration history, and runtime grants on startup; it fails closed if the database is outdated.
+
+Existing PostgreSQL installations can migrate in place. If an older deployment used SQLite, plan a separate data transfer before switching traffic; the migration command only updates PostgreSQL and no SQLite import tool is included.
+
+## Runtime behavior
+
+- Pages, API handlers, and auth routes run on Node.js runtime route handlers in the Next.js app.
+- `proxy.ts` generates a per-request script nonce and sets `Content-Security-Policy` plus `Cache-Control: no-store` on page responses. `next.config.ts` adds `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, and `Strict-Transport-Security`, and keeps `/api` and `/auth` responses `no-store`.
+- Sign-in sessions, CSRF tokens, OIDC state, and rate-limit windows are stored in PostgreSQL, so they work across multiple instances.
+- Client IP addresses for rate limiting come from platform forwarding headers (`x-vercel-forwarded-for`, then `x-real-ip`, then `x-forwarded-for`).
+
+## Data protection
+
+Use separate databases, encryption keys, OAuth credentials, and origins for preview and production environments. Store secrets in environment configuration, never in the repository.
+
+Back up the database and encryption key securely. Disconnecting a provider clears the live stored credential but is not a guarantee of physical erasure: database logs, old row versions, WAL, replicas, backups, and filesystem snapshots can retain older copies until they expire.

@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../../lib/router.tsx';
 import { DocsArticle, DocsCallout, DocsSection } from '../../components/docs-ui.tsx';
 
 export function DocsGoogleSignInPage() {

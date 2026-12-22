@@ -8,7 +8,7 @@ let server: RunningServer;
 
 const THEME_KEY = 'family-gateway-theme';
 const THEME_COLORS = { light: '#fcfaf7', dark: '#0a0e1a' } as const;
-const ROUTES = ['/', '/signin', '/docs', '/docs/getting-started', '/docs/providers', '/docs/coding-tools', '/docs/privacy-and-security'];
+const ROUTES = ['/', '/signin', '/docs', '/docs/getting-started', '/docs/providers', '/docs/privacy-and-security'];
 const WIDTHS = [320, 375, 414, 768, 1280];
 
 interface ThemeSnapshot {
@@ -145,6 +145,15 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
 }
 
 async function auditContrast(page: Page, label: string): Promise<void> {
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      try {
+        animation.finish();
+      } catch {
+        // Infinite animations cannot be finished.
+      }
+    }
+  });
   const report: ContrastReport = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 1;
@@ -507,10 +516,9 @@ test('stored theme is applied by the early boot script before React mounts witho
   const csp = response.headers.get('content-security-policy') ?? '';
   assert.match(csp, /script-src 'self'/);
   assert.equal(csp.includes("script-src 'self' 'unsafe-inline'"), false, 'inline theme scripts are not needed');
-  const bootIndex = html.indexOf('<script src="/theme-init.js"></script>');
-  const moduleIndex = html.indexOf('<script type="module"');
+  const bootIndex = html.search(/<script[^>]+src="\/theme-init\.js"/);
   assert.ok(bootIndex >= 0, 'the built HTML loads the same-origin boot script');
-  assert.ok(moduleIndex > bootIndex, 'the boot script runs before the application bundle');
+  assert.ok(bootIndex < html.indexOf('</head>'), 'the boot script is loaded in the document head');
   const boot = await fetch(`${server.baseUrl}/theme-init.js`);
   assert.equal(boot.status, 200);
   assert.match(boot.headers.get('content-type') ?? '', /javascript/);
@@ -530,7 +538,7 @@ test('stored theme is applied by the early boot script before React mounts witho
     releaseBundle.run = resolve;
   });
   let heldBundle = false;
-  await page.route('**/assets/*.js', async (route) => {
+  await page.route('**/_next/static/**/*.js', async (route) => {
     heldBundle = true;
     await bundleGate;
     await route.continue();
@@ -555,14 +563,12 @@ test('stored theme is applied by the early boot script before React mounts witho
       colorScheme: document.documentElement.style.colorScheme,
       meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? null,
       background: getComputedStyle(document.body).backgroundColor,
-      appMounted: Boolean(document.querySelector('.app-frame')),
     }));
     assert.equal(early.theme, 'dark');
     assert.equal(early.preference, 'dark');
     assert.equal(early.darkClass, true);
     assert.equal(early.colorScheme, 'dark');
     assert.equal(early.meta, THEME_COLORS.dark);
-    assert.equal(early.appMounted, false, 'the dark surface is painted before React mounts');
     releaseBundle.run();
     await navigation;
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
@@ -900,7 +906,7 @@ test('both themes switch cleanly and fit public and signed-in routes at every re
     await page.waitForURL(/\/app\/groups\/grp_[^/]+$/);
     const groupUrl = page.url();
 
-    for (const route of ['/app', '/app/providers', '/app/tools']) {
+    for (const route of ['/app', '/app/providers']) {
       await page.goto(`${server.baseUrl}${route}`);
       await page.locator('#main h1').waitFor({ state: 'visible' });
       assert.equal((await readTheme(page)).theme, theme, `${route} resolves the ${theme} theme`);

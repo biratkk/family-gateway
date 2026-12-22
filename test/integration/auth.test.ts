@@ -211,7 +211,7 @@ test('dev sign-in is unavailable unless explicitly enabled outside production', 
   assert.throws(() =>
     loadConfig({ NODE_ENV: 'test', FAMILY_GATEWAY_ENCRYPTION_KEY: 'too-short' }),
   );
-  assert.throws(() => loadConfig({ NODE_ENV: 'development' }), /FAMILY_GATEWAY_ENCRYPTION_KEY/);
+  assert.throws(() => loadConfig({ NODE_ENV: 'development', DATABASE_URL: 'postgresql://user@localhost/test' }), /FAMILY_GATEWAY_ENCRYPTION_KEY/);
 });
 
 test('Google authorization start and callback routes are rate limited per client', async () => {
@@ -245,64 +245,22 @@ test('Google authorization start and callback routes are rate limited per client
   }
 });
 
-test('forwarded client headers are trusted only when TRUST_PROXY is enabled', async () => {
+test('client addresses trust only valid Vercel forwarding headers on Vercel', async () => {
+  const previous = process.env.VERCEL;
+  delete process.env.VERCEL;
   const untrusted = await createHarness({ env: { RATE_LIMIT_AUTH_PER_MINUTE: '1' } });
   try {
-    const first = await untrusted.app.inject({
-      method: 'GET',
-      url: '/auth/google',
-      headers: { 'x-forwarded-for': '203.0.113.10' },
-    });
-    assert.equal(first.statusCode, 302);
-    const second = await untrusted.app.inject({
-      method: 'GET',
-      url: '/auth/google',
-      headers: { 'x-forwarded-for': '203.0.113.11' },
-    });
-    assert.equal(second.statusCode, 429, 'untrusted forwarding headers do not create separate client buckets');
+    assert.equal((await untrusted.app.inject({ method: 'GET', url: '/auth/google', headers: { 'x-vercel-forwarded-for': '203.0.113.10' } })).statusCode, 302);
+    assert.equal((await untrusted.app.inject({ method: 'GET', url: '/auth/google', headers: { 'x-vercel-forwarded-for': '203.0.113.11' } })).statusCode, 429);
+    process.env.VERCEL = '1';
+    assert.equal((await untrusted.app.inject({ method: 'GET', url: '/auth/google', headers: { 'x-vercel-forwarded-for': '203.0.113.10' } })).statusCode, 302);
+    assert.equal((await untrusted.app.inject({ method: 'GET', url: '/auth/google', headers: { 'x-vercel-forwarded-for': '203.0.113.10' } })).statusCode, 429);
+    assert.equal((await untrusted.app.inject({ method: 'GET', url: '/auth/google', headers: { 'x-vercel-forwarded-for': '203.0.113.11' } })).statusCode, 302);
+    assert.equal((await untrusted.app.inject({ method: 'GET', url: '/auth/google', headers: { 'x-forwarded-for': '203.0.113.12' } })).statusCode, 429);
   } finally {
+    if (previous === undefined) delete process.env.VERCEL; else process.env.VERCEL = previous;
     await untrusted.close();
   }
-
-  const trusted = await createHarness({
-    env: { RATE_LIMIT_AUTH_PER_MINUTE: '1', TRUST_PROXY: 'loopback' },
-  });
-  try {
-    const first = await trusted.app.inject({
-      method: 'GET',
-      url: '/auth/google',
-      headers: { 'x-forwarded-for': '203.0.113.10' },
-    });
-    assert.equal(first.statusCode, 302);
-    const sameClient = await trusted.app.inject({
-      method: 'GET',
-      url: '/auth/google',
-      headers: { 'x-forwarded-for': '203.0.113.10' },
-    });
-    assert.equal(sameClient.statusCode, 429);
-    const otherClient = await trusted.app.inject({
-      method: 'GET',
-      url: '/auth/google',
-      headers: { 'x-forwarded-for': '203.0.113.11' },
-    });
-    assert.equal(otherClient.statusCode, 302, 'trusted proxy client IPs are rate-limited independently');
-  } finally {
-    await trusted.close();
-  }
-});
-
-test('trusted proxy configuration rejects broad forwarding trust', () => {
-  for (const value of ['true', '1', 'yes', '*', '0.0.0.0/0', '::/0', 'not-an-ip', '127.0.0.1/33', '127.0.0.1/0']) {
-    assert.throws(
-      () => makeTestConfig({ TRUST_PROXY: value }),
-      /TRUST_PROXY/,
-      `expected TRUST_PROXY=${value} to fail closed`,
-    );
-  }
-  const explicit = makeTestConfig({ TRUST_PROXY: '127.0.0.1/32, 10.0.0.0/8, ::1' });
-  assert.deepEqual(explicit.trustedProxies, ['127.0.0.1/32', '10.0.0.0/8', '::1']);
-  assert.deepEqual(makeTestConfig({ TRUST_PROXY: 'loopback' }).trustedProxies, ['127.0.0.1/32', '::1/128']);
-  assert.deepEqual(makeTestConfig().trustedProxies, []);
 });
 
 test('production requires https for configured and discovered OIDC endpoints', async () => {

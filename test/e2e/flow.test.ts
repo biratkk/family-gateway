@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
 import { after, before, test } from 'node:test';
 import { chromium, type Browser, type BrowserContext, type Page, type Route } from 'playwright';
 import { startE2EServer, type RunningServer } from '../helpers/e2e-server.ts';
@@ -190,56 +189,20 @@ async function evaluateJson<T>(page: Page, path: string): Promise<T> {
   }, path) as Promise<T>;
 }
 
-function withDatabase<T>(fn: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(server.databasePath);
-  try {
-    db.exec('PRAGMA busy_timeout = 5000;');
-    return fn(db);
-  } finally {
-    db.close();
-  }
+async function queryDatabase(sql: string, values: unknown[] = []) {
+  const client = new pg.Client({ connectionString: server.databaseUrl, options: `-c search_path=${server.schema}` });
+  await client.connect();
+  try { return await client.query(sql, values); } finally { await client.end(); }
 }
 
-test('serves the built client with strict headers, deep links, and no leaked files', async () => {
+test('serves pages with security headers and rejects unknown API paths', async () => {
   const home = await fetch(`${server.baseUrl}/`);
   assert.equal(home.status, 200);
   assert.match(home.headers.get('content-type') ?? '', /^text\/html/);
-  const csp = home.headers.get('content-security-policy') ?? '';
-  assert.match(csp, /default-src 'self'/);
-  assert.match(csp, /script-src 'self'/);
-  assert.match(csp, /frame-ancestors 'none'/);
-  const html = await home.text();
-  assert.match(html, /<div id="root"><\/div>/);
-  const assetPath = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
-  assert.ok(assetPath, 'index.html references a built module script');
-  const asset = await fetch(`${server.baseUrl}${assetPath}`);
-  assert.equal(asset.status, 200);
-  assert.match(asset.headers.get('content-type') ?? '', /javascript/);
-  assert.match(asset.headers.get('cache-control') ?? '', /immutable/);
-
-  const deepLink = await fetch(`${server.baseUrl}/app/providers`);
-  assert.equal(deepLink.status, 200);
-  assert.match(deepLink.headers.get('content-type') ?? '', /^text\/html/);
-  assert.match(deepLink.headers.get('content-security-policy') ?? '', /default-src 'self'/);
-  assert.match(await deepLink.text(), /<div id="root"><\/div>/);
-
-  const font = await fetch(`${server.baseUrl}/fonts/fraunces-latin-full-normal.woff2`);
-  assert.equal(font.status, 200);
-  assert.match(font.headers.get('content-type') ?? '', /font\/woff2/);
-  assert.match(font.headers.get('cache-control') ?? '', /max-age=604800/);
-
+  assert.match(home.headers.get('content-security-policy') ?? '', /default-src 'self'/);
+  assert.match(home.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
   const missingApi = await fetch(`${server.baseUrl}/api/does-not-exist`);
   assert.equal(missingApi.status, 404);
-  assert.equal((await missingApi.json()).error.code, 'not_found');
-
-  const missingAsset = await fetch(`${server.baseUrl}/assets/does-not-exist.js`);
-  assert.equal(missingAsset.status, 404);
-  assert.equal((await missingAsset.json()).error.code, 'not_found');
-
-  const traversal = await fetch(`${server.baseUrl}/%2e%2e/package.json`);
-  assert.equal(traversal.status, 404);
-  assert.equal((await traversal.json()).error.code, 'not_found');
-
   const health = await fetch(`${server.baseUrl}/api/health`);
   assert.equal(health.status, 200);
 });
@@ -747,30 +710,12 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.equal(afterInvalid.body.connections.length, beforeInvalid.body.connections.length);
   assert.equal(await page.locator('article.ledger-row').filter({ hasText: 'Bad key' }).count(), 0);
 
-  const ciphertextBeforeDisconnect = withDatabase((db) => {
-    const row = db
-      .prepare("SELECT credential_ciphertext FROM provider_connections WHERE label = 'Claude key'")
-      .get() as { credential_ciphertext: string };
-    assert.ok(row.credential_ciphertext.length > 0);
-    return row.credential_ciphertext;
-  });
-  const blockingReader = new DatabaseSync(server.databasePath);
-  blockingReader.exec('PRAGMA busy_timeout = 5000;');
-  blockingReader.exec('BEGIN');
-  blockingReader.prepare('SELECT COUNT(*) AS n FROM provider_connections').get();
-  try {
-    await page.getByRole('button', { name: 'Disconnect Claude key' }).click();
-    await page.getByRole('status').filter({ hasText: /Disconnected Claude key\./ }).waitFor({ state: 'visible' });
-    const walPath = `${server.databasePath}-wal`;
-    assert.equal(
-      existsSync(walPath) && readFileSync(walPath).includes(Buffer.from(ciphertextBeforeDisconnect)),
-      true,
-      'a blocking reader keeps old ciphertext in the WAL while the checkpoint is busy',
-    );
-  } finally {
-    blockingReader.exec('COMMIT');
-    blockingReader.close();
-  }
+  const ciphertextBeforeDisconnect = (await queryDatabase(
+    "SELECT credential_ciphertext FROM provider_connections WHERE label = 'Claude key'",
+  )).rows[0].credential_ciphertext as string;
+  assert.ok(ciphertextBeforeDisconnect.length > 0);
+  await page.getByRole('button', { name: 'Disconnect Claude key' }).click();
+  await page.getByRole('status').filter({ hasText: /Disconnected Claude key\./ }).waitFor({ state: 'visible' });
   const disconnectedCard = page.locator('article.ledger-row').filter({ hasText: 'Claude key' });
   await waitForCondition(
     async () => (await disconnectedCard.innerText()).includes('Disconnected'),
@@ -791,29 +736,14 @@ test('provider connections show real OpenRouter usage, refuse to invent balances
   assert.equal(claudeRecord?.status, 'revoked');
   assert.equal(claudeRecord?.provider, 'anthropic');
 
-  const atRest = new DatabaseSync(server.databasePath, { readOnly: true });
-  try {
-    const row = atRest
-      .prepare(
-        "SELECT credential_ciphertext, credential_iv, credential_tag FROM provider_connections WHERE label = 'Claude key'",
-      )
-      .get() as { credential_ciphertext: string; credential_iv: string; credential_tag: string };
-    assert.equal(row.credential_ciphertext, '');
-    assert.equal(row.credential_iv, '');
-    assert.equal(row.credential_tag, '');
-  } finally {
-    atRest.close();
-  }
+  const row = (await queryDatabase(
+    "SELECT credential_ciphertext, credential_iv, credential_tag FROM provider_connections WHERE label = 'Claude key'",
+  )).rows[0];
+  assert.equal(row.credential_ciphertext, '');
+  assert.equal(row.credential_iv, '');
+  assert.equal(row.credential_tag, '');
   const health = await fetch(`${server.baseUrl}/api/health`);
   assert.equal(health.status, 200);
-  for (const path of [server.databasePath, `${server.databasePath}-wal`]) {
-    if (!existsSync(path)) continue;
-    assert.equal(
-      readFileSync(path).includes(Buffer.from(ciphertextBeforeDisconnect)),
-      false,
-      `disconnected ciphertext should not remain in ${path} after contention clears`,
-    );
-  }
 
   for (const width of [320, 375, 414, 768]) {
     await assertFitsViewport(page, width, 'providers');
@@ -865,11 +795,9 @@ test('legacy OpenRouter snapshots stay unverified until refreshed', async () => 
   const card = page.locator('article.ledger-row').filter({ hasText: 'Legacy key' });
   await card.waitFor({ state: 'visible' });
 
-  withDatabase((db) => {
-    db.prepare("UPDATE provider_connections SET provider_meta_json = ? WHERE label = 'Legacy key'").run(
-      JSON.stringify({ resetCadence: 'weekly' }),
-    );
-  });
+  await queryDatabase("UPDATE provider_connections SET provider_meta_json = $1 WHERE label = 'Legacy key'", [
+    JSON.stringify({ resetCadence: 'weekly' }),
+  ]);
   await page.reload();
   await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
   const legacyCard = page.locator('article.ledger-row').filter({ hasText: 'Legacy key' });
@@ -974,11 +902,9 @@ test('dashboard OpenRouter cards refresh in place, keep the last verified snapsh
   await page.getByRole('button', { name: 'Verify and connect' }).click();
   await page.locator('article.ledger-row').filter({ hasText: 'Dash missing' }).waitFor({ state: 'visible' });
 
-  withDatabase((db) => {
-    db.prepare(
-      "UPDATE provider_connections SET verified_at = '2020-01-01T00:00:00.000Z' WHERE label IN ('Dash key', 'Dash missing')",
-    ).run();
-  });
+  await queryDatabase(
+    "UPDATE provider_connections SET verified_at = '2020-01-01T00:00:00.000Z' WHERE label IN ('Dash key', 'Dash missing')",
+  );
 
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
@@ -1189,13 +1115,12 @@ test('stale list loads do not replace newer refreshed figures on dashboard or pr
   await providerStaleCard.waitFor({ state: 'visible' });
   assert.match(await providerStaleCard.innerText(), /Remaining: \$15\.00/);
 
-  withDatabase((db) => {
-    const user = db.prepare('SELECT id FROM users WHERE email = ?').get('stale.load@example.test') as { id: string };
-    db.prepare(
-      `INSERT INTO notifications (id, user_id, kind, title, body, link, created_at)
-       VALUES ('ntf_e2e_stale_load', ?, 'test', 'Stale list load trigger', 'Mark me read.', NULL, ?)`,
-    ).run(user.id, new Date().toISOString());
-  });
+  const user = (await queryDatabase('SELECT id FROM users WHERE email = $1', ['stale.load@example.test'])).rows[0];
+  await queryDatabase(
+    `INSERT INTO notifications (id, user_id, kind, title, body, link, created_at)
+     VALUES ('ntf_e2e_stale_load', $1, 'test', 'Stale list load trigger', 'Mark me read.', NULL, $2)`,
+    [user.id, new Date().toISOString()],
+  );
 
   await page.goto(`${server.baseUrl}/app`);
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible' });
@@ -1302,12 +1227,9 @@ test('refresh cannot overwrite a connection disconnected while it is in flight',
     state: 'visible',
   });
 
-  const stored = withDatabase(
-    (db) =>
-      db
-        .prepare("SELECT status, provider_limit_units, provider_used_units FROM provider_connections WHERE label = 'Race key'")
-        .get() as { status: string; provider_limit_units: number; provider_used_units: number },
-  );
+  const stored = (await queryDatabase(
+    "SELECT status, provider_limit_units, provider_used_units FROM provider_connections WHERE label = 'Race key'",
+  )).rows[0] as { status: string; provider_limit_units: number; provider_used_units: number };
   assert.equal(stored.status, 'revoked');
   assert.equal(stored.provider_limit_units, 20_000_000, 'the in-flight refresh does not update the revoked row');
   assert.equal(stored.provider_used_units, 10_000_000);
@@ -1315,7 +1237,7 @@ test('refresh cannot overwrite a connection disconnected while it is in flight',
   await context.close();
 });
 
-test('allowance requests are refused with an honest reason, change nothing, and coding tools stay gated', async () => {
+test('allowance requests are refused with an honest reason and change nothing', async () => {
   upstream.openRouter = () => ({
     status: 200,
     body: { data: { label: 'Sam key', limit: 20, limit_remaining: 12, usage: 8, limit_reset: 'weekly' } },
@@ -1440,48 +1362,6 @@ test('allowance requests are refused with an honest reason, change nothing, and 
   const samSession = await evaluateJson<{ body: { authenticated: boolean } }>(sam, '/api/session');
   assert.equal(samSession.body.authenticated, true);
 
-  await rita.goto(`${server.baseUrl}/app/tools`);
-  await rita.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
-  const toolsText = await rita.locator('body').innerText();
-  for (const expected of [
-    'The OpenCode pilot is disabled by default.',
-    'It needs explicit operator opt-in on SQLite, is unavailable on PostgreSQL, and never enables allowance sharing.',
-    'OpenCode',
-    'T3Code',
-    'Pi',
-    'Experimental pilot',
-    'Disabled by default',
-    'Not available yet',
-    'No setup steps offered',
-    'OpenCode is an opt-in experimental pilot, off by default and unavailable on PostgreSQL, that uses only your own active OpenRouter connection.',
-    'T3Code stays unavailable until it has its own revocable gateway credential and a verified route.',
-    'Pi stays unavailable until its integration and provider checks exist.',
-    'OpenCode pilot disclosures',
-    'Pilot calls use your own active OpenRouter connection and can incur charges on your own account.',
-    'The configured output cap is a request parameter, not a spending limit or bill guarantee.',
-    'Revoking a credential blocks new calls immediately, but Family Gateway only attempts to cancel calls already active; best-effort cancellation cannot undo charges already incurred.',
-    'The pilot accepts only text content and function tools; images, audio, and files are refused.',
-    'The pilot is disabled by default, requires explicit operator opt-in on SQLite, and fails closed on PostgreSQL deployments.',
-  ]) {
-    assert.ok(toolsText.includes(expected), `tools page should include: ${expected}`);
-  }
-  assert.equal((toolsText.match(/Not available yet/g) ?? []).length, 2, 'T3Code and Pi are honestly marked unavailable');
-  assert.equal(toolsText.includes('Coding tool connections are not available yet.'), false);
-  assert.equal(await rita.locator('input, textarea, select').count(), 0, 'no credential entry is offered');
-  for (const width of [320, 375, 414, 768]) {
-    await assertFitsViewport(rita, width, 'tools');
-  }
-
-  await rita.setViewportSize({ width: 1280, height: 900 });
-  await rita.getByRole('button', { name: 'Sign out' }).click();
-  await rita.waitForURL(/\/signin\?returnTo=%2Fapp%2Ftools$/);
-  await rita.getByRole('heading', { name: 'Sign in to Family Gateway' }).waitFor({ state: 'visible' });
-  const signedOut = await evaluateJson<{ body: { authenticated: boolean } }>(rita, '/api/session');
-  assert.equal(signedOut.body.authenticated, false);
-  await rita.goto(`${server.baseUrl}/app`);
-  await rita.waitForURL(/\/signin\?returnTo=%2Fapp$/);
-  await rita.getByRole('link', { name: 'Continue with Google' }).waitFor({ state: 'visible' });
-
   assert.deepEqual(ritaErrors, []);
   assert.deepEqual(samErrors, []);
   await ritaContext.close();
@@ -1526,34 +1406,21 @@ test('request history is visible only to current group members who are parties',
   await ownerPage.page.getByRole('status').filter({ hasText: /OpenRouter key verified/ }).waitFor({ state: 'visible' });
 
   const message = 'Release week model budget.';
-  const seeded = withDatabase((db) => {
-    const user = (email: string) =>
-      (db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string }).id;
-    const ownerId = user('ivy.owner@example.test');
-    const mayaId = user('maya.member@example.test');
-    const connection = db
-      .prepare("SELECT id FROM provider_connections WHERE user_id = ? AND status = 'active'")
-      .get(ownerId) as { id: string };
-    const requestId = 'req_e2e_visibility';
-    db.prepare(
-      `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
-        total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
-       VALUES (?, ?, ?, ?, ?, 'openrouter', 20, 20000000, 4000000, '2030-01-07T00:00:00.000Z', '2030-01-14T00:00:00.000Z',
-         'pending', ?, ?)`,
-    ).run(requestId, groupId, mayaId, ownerId, connection.id, message, new Date().toISOString());
-    db.prepare(
-      `INSERT INTO audit_events (id, group_id, actor_id, action, subject_type, subject_id, metadata_json, created_at)
-       VALUES (?, ?, ?, 'request.created', 'request', ?, ?, ?)`,
-    ).run(
-      'aud_e2e_visibility',
-      groupId,
-      mayaId,
-      requestId,
-      JSON.stringify({ provider: 'openrouter', percent: 20 }),
-      new Date().toISOString(),
-    );
-    return { requestId };
-  });
+  const ownerId = (await queryDatabase('SELECT id FROM users WHERE email = $1', ['ivy.owner@example.test'])).rows[0].id;
+  const mayaId = (await queryDatabase('SELECT id FROM users WHERE email = $1', ['maya.member@example.test'])).rows[0].id;
+  const connection = (await queryDatabase("SELECT id FROM provider_connections WHERE user_id = $1 AND status = 'active'", [ownerId])).rows[0];
+  const seeded = { requestId: 'req_e2e_visibility' };
+  await queryDatabase(
+    `INSERT INTO requests (id, group_id, requester_id, recipient_id, recipient_connection_id, provider, percent,
+      total_allowance_units, requested_units, window_start, window_end, status, message, created_at)
+     VALUES ($1, $2, $3, $4, $5, 'openrouter', 20, 20000000, 4000000, '2030-01-07T00:00:00.000Z', '2030-01-14T00:00:00.000Z', 'pending', $6, $7)`,
+    [seeded.requestId, groupId, mayaId, ownerId, connection.id, message, new Date().toISOString()],
+  );
+  await queryDatabase(
+    `INSERT INTO audit_events (id, group_id, actor_id, action, subject_type, subject_id, metadata_json, created_at)
+     VALUES ('aud_e2e_visibility', $1, $2, 'request.created', 'request', $3, $4, $5)`,
+    [groupId, mayaId, seeded.requestId, JSON.stringify({ provider: 'openrouter', percent: 20 }), new Date().toISOString()],
+  );
 
   await ownerPage.page.goto(`${server.baseUrl}/app/groups/${groupId}`);
   await ownerPage.page.getByRole('heading', { level: 1, name: groupName }).waitFor({ state: 'visible' });

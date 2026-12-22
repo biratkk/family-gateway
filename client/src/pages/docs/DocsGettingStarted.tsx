@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../../lib/router.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { DocsArticle, DocsCallout, DocsSection } from '../../components/docs-ui.tsx';
 
@@ -93,17 +95,12 @@ export function DocsGettingStartedPage() {
             shown as a balance.
           </li>
           <li>
-            <strong>OpenCode pilot</strong> is experimental and disabled by default. It requires operator opt-in on
-            SQLite and is unavailable on PostgreSQL. T3Code and Pi are not available.
-          </li>
-          <li>
             <strong>Subscriptions are never shared.</strong> Family Gateway never pools logins or treats a subscription
             as transferable.
           </li>
         </ul>
         <p>
-          For details, read <Link to="/docs/sharing">sharing availability</Link> and{' '}
-          <Link to="/docs/coding-tools">coding tools</Link>.
+          For details, read <Link to="/docs/sharing">sharing availability</Link>.
         </p>
       </DocsSection>
     </DocsArticle>

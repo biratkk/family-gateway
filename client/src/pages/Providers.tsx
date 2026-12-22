@@ -1,6 +1,8 @@
+'use client';
+
 import * as React from 'react';
-import { Link, useOutletContext } from 'react-router-dom';
-import type { AppOutletContext } from '../components/layout.tsx';
+import { Link } from '../lib/router.tsx';
+import { useAppOutletContext, type AppOutletContext } from '../components/layout.tsx';
 import { Alert } from '../components/ui/alert.tsx';
 import { Badge } from '../components/ui/badge.tsx';
 import { Button } from '../components/ui/button.tsx';
@@ -197,7 +199,7 @@ function UsageBlock({ connection }: { connection: ConnectionView }) {
 
 export function ProvidersPage() {
   useDocumentTitle('Provider connections');
-  const { session } = useOutletContext<AppOutletContext>();
+  const { session } = useAppOutletContext();
   const [providers, setProviders] = React.useState<ProviderInfo[]>([]);
   const [connections, setConnections] = React.useState<ConnectionView[]>([]);
   const [loading, setLoading] = React.useState(true);

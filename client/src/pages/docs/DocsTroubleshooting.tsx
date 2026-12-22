@@ -1,11 +1,13 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../../lib/router.tsx';
 import { DocsArticle, DocsCallout, DocsSection } from '../../components/docs-ui.tsx';
 
 export function DocsTroubleshootingPage() {
   return (
     <DocsArticle
       title="Troubleshooting"
-      lede="Plain fixes for common sign-in, invitation, provider key, usage, and coding-tool problems."
+      lede="Plain fixes for common sign-in, invitation, provider key, usage problems."
     >
       <DocsSection id="sign-in-problems" title="Sign-in problems">
         <ul className="docs-list">
@@ -86,34 +88,12 @@ export function DocsTroubleshootingPage() {
         </ul>
       </DocsSection>
 
-      <DocsSection id="allowance-and-coding-tool-questions" title="Allowance and coding-tool questions">
+      <DocsSection id="allowance-questions" title="Allowance questions">
         <ul className="docs-list">
           <li>
             <strong>Why can’t I request or approve allowance?</strong> Sharing is gated for every launch provider. There
             is no request form, request creation returns <code>409 sharing_unsupported</code>, and approval is
             unavailable. See <Link to="/docs/sharing">sharing availability</Link>.
-          </li>
-          <li>
-            <strong>Why is Coding tools showing the pilot as disabled?</strong> The OpenCode pilot is off unless an
-            operator explicitly enables it on SQLite. It is unavailable on PostgreSQL. T3Code and Pi are not available.
-          </li>
-          <li>
-            <strong>An OpenCode credential says not usable.</strong> Its OpenRouter connection was disconnected or the
-            pilot’s model settings changed. Reconnect the provider or ask the operator, then revoke the old credential
-            and issue a new one.
-          </li>
-          <li>
-            <strong>Images, audio, or files were refused.</strong> Expected. The pilot accepts only text content and
-            function tools, with SSE streaming and function tool round-trips.
-          </li>
-          <li>
-            <strong>A pilot call returned a rate-limit error.</strong> AI call and estimated token limits are in-memory
-            throttles per process, not spending caps. Wait a moment and try again. The output cap is also not a spending
-            limit.
-          </li>
-          <li>
-            <strong>A revoked credential still incurred charges.</strong> Revocation blocks new calls immediately, but
-            already active calls are only canceled on a best-effort basis. Charges already incurred cannot be undone.
           </li>
         </ul>
         <DocsCallout tone="neutral" title="Where to get help">

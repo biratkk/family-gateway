@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+'use client';
+
+import { Link } from '../../lib/router.tsx';
 import { DocsArticle, DocsCallout, DocsSection } from '../../components/docs-ui.tsx';
 
 export function DocsSharingPage() {
@@ -28,10 +30,6 @@ export function DocsSharingPage() {
           <li>
             <strong>No shared allowance.</strong> There is no approval path, share record, reservation, or way to spend
             another member’s key or allowance.
-          </li>
-          <li>
-            <strong>No routing for sharing.</strong> The OpenCode pilot uses only the signed-in owner’s own active
-            OpenRouter connection and never routes shared allowance. See <Link to="/docs/coding-tools">coding tools</Link>.
           </li>
           <li>
             <strong>No pooled logins or subscription sharing.</strong> Family Gateway never pools subscription logins or

@@ -13,12 +13,11 @@ const PUBLIC_ROUTES = [
   '/docs',
   '/docs/getting-started',
   '/docs/providers',
-  '/docs/coding-tools',
   '/docs/privacy-and-security',
   '/missing-page',
 ];
 
-const APP_ROUTES = ['/app', '/app/providers', '/app/tools'];
+const APP_ROUTES = ['/app', '/app/providers'];
 
 const BUTTON_LIKE_SELECTOR = [
   'button',

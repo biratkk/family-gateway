@@ -8,7 +8,6 @@ import { verifierFor } from '../providers/index.ts';
 import { OPENROUTER_BALANCE_PROVENANCE } from '../providers/openrouter.ts';
 import type { VerificationSnapshot } from '../providers/types.ts';
 import { recordAudit } from './audit.ts';
-import { cancelOpenCodeCallsForConnection } from '../opencode/active-calls.ts';
 import { notify } from './notifications.ts';
 import {
   isProviderId,
@@ -343,11 +342,6 @@ export async function disconnectProvider(
        WHERE id = ?`,
       [now, row.id],
     );
-    await tx.run('UPDATE gateway_credentials SET revoked_at = ? WHERE connection_id = ? AND revoked_at IS NULL', [
-      now,
-      row.id,
-    ]);
-
     const activeShares = await tx.all<{ id: string; requester_id: string }>(
       "SELECT id, requester_id FROM shares WHERE recipient_connection_id = ? AND status = 'active'",
       [row.id],
@@ -402,7 +396,5 @@ export async function disconnectProvider(
       canceledRequests: pendingRequests.length,
     };
   });
-  cancelOpenCodeCallsForConnection(ctx.db, connectionId, 'connection_disconnected');
-  await ctx.db.cleanupAfterSecretRemoval?.();
   return result;
 }

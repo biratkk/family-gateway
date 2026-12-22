@@ -226,6 +226,12 @@ export const POSTGRES_MIGRATIONS: string[] = [
   ALTER TABLE gateway_credentials ADD COLUMN tier_alias TEXT;
   CREATE INDEX gateway_credentials_connection_idx ON gateway_credentials(connection_id);
   `,
+  `CREATE TABLE rate_limit_windows (
+    key text PRIMARY KEY,
+    expires_at bigint NOT NULL,
+    entries jsonb NOT NULL DEFAULT '[]'::jsonb
+  );
+  CREATE INDEX rate_limit_windows_expiry_idx ON rate_limit_windows (expires_at);`,
 ];
 
 export const POSTGRES_APP_TABLES = [
@@ -243,14 +249,15 @@ export const POSTGRES_APP_TABLES = [
   'usage_events',
   'notifications',
   'audit_events',
+  'rate_limit_windows',
 ] as const;
 
 export type PostgresAppTable = (typeof POSTGRES_APP_TABLES)[number];
 
-export const POSTGRES_APP_SEQUENCES = POSTGRES_APP_TABLES.map((table) => `${table}_seq_seq`);
+export const POSTGRES_APP_SEQUENCES = POSTGRES_APP_TABLES.filter((table) => table !== 'rate_limit_windows').map((table) => `${table}_seq_seq`);
 
 export interface PostgresColumnContract {
-  type: 'bigint' | 'integer' | 'text';
+  type: 'bigint' | 'integer' | 'text' | 'jsonb';
   nullable: boolean;
 }
 
@@ -435,6 +442,11 @@ export const POSTGRES_REQUIRED_COLUMNS: Readonly<Record<PostgresAppTable, Readon
     read_at: TEXT_NULLABLE,
     created_at: TEXT_NOT_NULL,
   },
+  rate_limit_windows: {
+    key: TEXT_NOT_NULL,
+    expires_at: BIGINT_NOT_NULL,
+    entries: { type: 'jsonb', nullable: false },
+  },
   audit_events: {
     seq: BIGINT_NOT_NULL,
     id: TEXT_NOT_NULL,
@@ -463,6 +475,7 @@ export const POSTGRES_PRIMARY_KEYS: Readonly<Record<PostgresAppTable, readonly s
   usage_events: ['id'],
   notifications: ['id'],
   audit_events: ['id'],
+  rate_limit_windows: ['key'],
 };
 
 export interface PostgresUniqueContract {
@@ -541,6 +554,7 @@ export const POSTGRES_CHECK_CONSTRAINTS: Readonly<Record<PostgresAppTable, reado
   ],
   notifications: [],
   audit_events: [],
+  rate_limit_windows: [],
 };
 
 export interface PostgresIndexContract {
@@ -551,6 +565,7 @@ export interface PostgresIndexContract {
 }
 
 export const POSTGRES_INDEX_CONTRACT: Readonly<Record<string, PostgresIndexContract>> = {
+  rate_limit_windows_expiry_idx: { table: 'rate_limit_windows', unique: false, predicate: null, keyColumns: ['expires_at'] },
   sessions_user_idx: { table: 'sessions', unique: false, predicate: null, keyColumns: ['user_id'] },
   memberships_user_idx: { table: 'memberships', unique: false, predicate: null, keyColumns: ['user_id'] },
   invitations_group_idx: { table: 'invitations', unique: false, predicate: null, keyColumns: ['group_id'] },

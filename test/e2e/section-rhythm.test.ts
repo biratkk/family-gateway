@@ -335,7 +335,6 @@ test('public and signed-in section spacing roughly doubles outside related contr
 
   for (const [path, label] of [
     ['/app/providers', 'providers'],
-    ['/app/tools', 'tools'],
   ] as const) {
     await page.goto(`${server.baseUrl}${path}`);
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
@@ -357,14 +356,14 @@ test('public and signed-in section spacing roughly doubles outside related contr
 
   await page.setViewportSize({ width: 375, height: 900 });
   await page.waitForTimeout(60);
-  await page.goto(`${server.baseUrl}/app/tools`);
-  await page.getByRole('heading', { name: 'Coding tools' }).waitFor({ state: 'visible' });
-  const toolsMobile = await page.evaluate(() => {
+  await page.goto(`${server.baseUrl}/app/providers`);
+  await page.getByRole('heading', { name: 'Provider connections' }).waitFor({ state: 'visible' });
+  const providersMobile = await page.evaluate(() => {
     const sections = Array.from(document.querySelectorAll('.app-main .dash-section')) as HTMLElement[];
     return sections.map((section) => parseFloat(getComputedStyle(section).marginTop));
   });
-  assert.ok(toolsMobile.length >= 2);
-  for (const margin of toolsMobile) assert.equal(margin, 40, 'mobile section separation doubles from 20px to 40px');
+  assert.ok(providersMobile.length >= 2);
+  for (const margin of providersMobile) assert.equal(margin, 40, 'mobile section separation doubles from 20px to 40px');
 
   await page.goto(`${server.baseUrl}/docs`);
   await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });
