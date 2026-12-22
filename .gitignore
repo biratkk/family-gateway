@@ -15,8 +15,8 @@ dist/
 playwright-report/
 .DS_Store
 coverage/
+.vercel
 
 .next*/
-.next-e2e-*.tsconfig.json
 *.tsbuildinfo
 next-env.d.ts
