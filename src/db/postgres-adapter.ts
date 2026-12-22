@@ -1,3 +1,4 @@
+import { checkServerIdentity } from 'node:tls';
 import pg from 'pg';
 import { assertMigrationHistory } from './migrations.ts';
 import {
@@ -63,16 +64,24 @@ export function translatePlaceholders(sql: string): string {
 
 function sslOptions(connection: PostgresConnectionConfig): pg.PoolConfig['ssl'] {
   if (connection.sslMode === 'disable') {
-    if (connection.sslCa) throw new Error('SSL CA is set while PostgreSQL TLS is disabled.');
+    if (connection.sslCa || connection.sslServerName) {
+      throw new Error('SSL CA or server name is set while PostgreSQL TLS is disabled.');
+    }
     return false;
   }
   if (connection.sslMode === 'verify-full') {
+    const expectedServerName = connection.sslServerName;
     return {
       rejectUnauthorized: true,
       ...(connection.sslCa ? { ca: connection.sslCa } : {}),
+      ...(expectedServerName
+        ? { checkServerIdentity: (_host: string, cert: Parameters<typeof checkServerIdentity>[1]) => checkServerIdentity(expectedServerName, cert) }
+        : {}),
     };
   }
-  if (connection.sslCa) throw new Error('SSL CA requires verify-full certificate verification.');
+  if (connection.sslCa || connection.sslServerName) {
+    throw new Error('SSL CA and server name require verify-full certificate verification.');
+  }
   return { rejectUnauthorized: true };
 }
 

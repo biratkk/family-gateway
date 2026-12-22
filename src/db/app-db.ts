@@ -8,6 +8,7 @@ export interface PostgresConnectionConfig {
   password?: string;
   sslMode: DatabaseSslMode;
   sslCa?: string;
+  sslServerName?: string;
 }
 
 export interface PostgresDatabaseConfig {

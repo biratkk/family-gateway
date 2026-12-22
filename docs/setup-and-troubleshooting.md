@@ -70,7 +70,7 @@ Continuous integration (`.github/workflows/ci.yml`) runs a PostgreSQL `migrate` 
 | `DATABASE_URL is required` | Set `DATABASE_URL` in `.env` or the deployment environment to a `postgres://` or `postgresql://` URL. |
 | `Could not find a production build` | Run `npm run build` before `npm start`, E2E tests, or the docs search index script. |
 | Database schema, migration, or grants error | Run `npm run db:migrate` with migration credentials, set `DATABASE_MIGRATION_URL` if the runtime role lacks DDL rights, and confirm runtime and migrations use the same `DATABASE_SCHEMA`. |
-| Database TLS error | Check the hostname and trusted CA. Production uses `verify-full`; `require` is rejected, and `disable` is rejected for non-loopback hosts. Set `DATABASE_SSL_CA_PATH` or `DATABASE_SSL_CA_PEM` when required. |
+| Database TLS error | Check the hostname and trusted CA. Production uses `verify-full`; `require` is rejected, and `disable` is rejected for non-loopback hosts. Set `DATABASE_SSL_CA_PATH` or `DATABASE_SSL_CA_PEM` when required. For a proxy whose hostname differs from the certificate, set `DATABASE_SSL_SERVERNAME` to the certificate hostname. |
 | `TEST_DATABASE_URL` rejected | Use a numeric loopback host (`127.0.0.1` or `::1`), include user and database names, and remove query parameters or fragments. |
 | E2E server exits early | Check that PostgreSQL is running and `TEST_DATABASE_URL` is set, and that `npm run build` completed successfully. |
 | Google redirect mismatch | Register the exact callback URI, including scheme, host, and port, and check `APP_BASE_URL` and `OIDC_REDIRECT_URI`. |

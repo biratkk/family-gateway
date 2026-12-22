@@ -345,3 +345,42 @@ test('production requires PostgreSQL and verified PostgreSQL TLS', () => {
     (error: unknown) => error instanceof ConfigError && /host and database name/.test(error.message),
   );
 });
+
+test('PostgreSQL TLS server name override requires verify-full and is validated', () => {
+  const database = postgresDatabase(
+    makeTestConfig({
+      DATABASE_URL: 'postgresql://user:secret@proxy.example:48930/railway?sslmode=verify-full',
+      DATABASE_SSL_SERVERNAME: ' PostgresStaging.Railway.Internal ',
+      DATABASE_MIGRATION_URL: 'postgresql://owner:secret@proxy.example:48930/railway?sslmode=verify-full',
+      DATABASE_MIGRATION_SSL_SERVERNAME: 'postgresstaging.railway.internal',
+    }),
+  );
+  assert.equal(database.connection.sslServerName, 'postgresstaging.railway.internal');
+  assert.equal(database.migrationConnection?.sslServerName, 'postgresstaging.railway.internal');
+
+  assert.throws(
+    () =>
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@proxy.example:48930/railway',
+        DATABASE_SSL_MODE: 'require',
+        DATABASE_SSL_SERVERNAME: 'postgresstaging.railway.internal',
+      }),
+    /DATABASE_SSL_SERVERNAME requires verified TLS/,
+  );
+  assert.throws(
+    () =>
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@proxy.example:48930/railway?sslmode=verify-full',
+        DATABASE_SSL_SERVERNAME: 'https://postgresstaging.railway.internal',
+      }),
+    /DATABASE_SSL_SERVERNAME must be a hostname/,
+  );
+  assert.throws(
+    () =>
+      makeTestConfig({
+        DATABASE_URL: 'postgresql://user:secret@proxy.example:5432/railway?sslmode=verify-full',
+        DATABASE_MIGRATION_SSL_SERVERNAME: 'postgresstaging.railway.internal',
+      }),
+    /DATABASE_MIGRATION_SSL_SERVERNAME requires DATABASE_MIGRATION_URL/,
+  );
+});

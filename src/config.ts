@@ -99,6 +99,10 @@ const SSL_CA_ENV: Record<DatabaseUrlEnvName, { path: string; pem: string }> = {
   DATABASE_URL: { path: 'DATABASE_SSL_CA_PATH', pem: 'DATABASE_SSL_CA_PEM' },
   DATABASE_MIGRATION_URL: { path: 'DATABASE_MIGRATION_SSL_CA_PATH', pem: 'DATABASE_MIGRATION_SSL_CA_PEM' },
 };
+const SSL_SERVER_NAME_ENV: Record<DatabaseUrlEnvName, string> = {
+  DATABASE_URL: 'DATABASE_SSL_SERVERNAME',
+  DATABASE_MIGRATION_URL: 'DATABASE_MIGRATION_SSL_SERVERNAME',
+};
 
 function parseSslMode(
   env: NodeJS.ProcessEnv,
@@ -188,6 +192,25 @@ function loadSslCa(
   return pem;
 }
 
+function loadSslServerName(
+  env: NodeJS.ProcessEnv,
+  urlEnvName: DatabaseUrlEnvName,
+  mode: DatabaseSslMode,
+): string | undefined {
+  const name = SSL_SERVER_NAME_ENV[urlEnvName];
+  const value = env[name]?.trim();
+  if (!value) return undefined;
+  if (mode !== 'verify-full') {
+    throw new ConfigError(
+      `${name} requires verified TLS; use DATABASE_SSL_MODE=verify-full or ${urlEnvName} sslmode=verify-full.`,
+    );
+  }
+  if (value.length > 253 || !/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(value)) {
+    throw new ConfigError(`${name} must be a hostname without a scheme, port, or path.`);
+  }
+  return value.toLowerCase();
+}
+
 function parsePostgresConnectionUrl(
   rawUrl: string | undefined,
   appEnv: AppEnv,
@@ -228,6 +251,7 @@ function parsePostgresConnectionUrl(
   }
   const sslMode = parseSslMode(env, url, appEnv, urlEnvName);
   const sslCa = loadSslCa(env, urlEnvName, sslMode);
+  const sslServerName = loadSslServerName(env, urlEnvName, sslMode);
   return {
     host,
     port,
@@ -236,6 +260,7 @@ function parsePostgresConnectionUrl(
     ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
     sslMode,
     ...(sslCa ? { sslCa } : {}),
+    ...(sslServerName ? { sslServerName } : {}),
   };
 }
 
@@ -268,6 +293,9 @@ export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env, appEnv?
       throw new ConfigError(
         'DATABASE_MIGRATION_SSL_CA_PATH and DATABASE_MIGRATION_SSL_CA_PEM require DATABASE_MIGRATION_URL.',
       );
+    }
+    if (env.DATABASE_MIGRATION_SSL_SERVERNAME?.trim()) {
+      throw new ConfigError('DATABASE_MIGRATION_SSL_SERVERNAME requires DATABASE_MIGRATION_URL.');
     }
   }
   if (migrationConnection && migrationConnection.database !== connection.database) {

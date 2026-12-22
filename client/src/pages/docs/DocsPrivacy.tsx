@@ -55,7 +55,9 @@ export function DocsPrivacyPage() {
             <code>disable</code> for non-loopback hosts. <code>verify-full</code> verifies the server certificate and
             hostname using system CAs or a configured CA via <code>DATABASE_SSL_CA_PATH</code>/
             <code>DATABASE_SSL_CA_PEM</code>. Migration connections use their own{' '}
-            <code>DATABASE_MIGRATION_SSL_CA_PATH</code>/<code>DATABASE_MIGRATION_SSL_CA_PEM</code>.
+            <code>DATABASE_MIGRATION_SSL_CA_PATH</code>/<code>DATABASE_MIGRATION_SSL_CA_PEM</code>. When a TCP
+            proxy presents the database certificate under a different hostname, set <code>DATABASE_SSL_SERVERNAME</code>{' '}
+            to the certificate hostname; the CA still has to validate the chain.
           </li>
         </ul>
       </DocsSection>

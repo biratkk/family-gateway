@@ -9,7 +9,7 @@ Family Gateway runs as a single Next.js application with PostgreSQL. Deploy it t
 3. Use `npm run build` as the build command; the script runs `NODE_ENV=production next build`.
 4. Provision a PostgreSQL database (for example, Neon, Supabase, or another managed PostgreSQL service) and set its connection URL as `DATABASE_URL` for Production and Preview environments.
 
-Production requires HTTPS for the application origin, OIDC endpoints, and provider endpoints. Non-loopback PostgreSQL in production uses verified TLS by default (`DATABASE_SSL_MODE=verify-full`). `require` is rejected in production, and `disable` is rejected for non-loopback hosts. If the provider uses a private CA, set `DATABASE_SSL_CA_PATH` to a readable PEM file or `DATABASE_SSL_CA_PEM` to PEM text; both require `verify-full`. Without a CA, system CAs are used.
+Production requires HTTPS for the application origin, OIDC endpoints, and provider endpoints. Non-loopback PostgreSQL in production uses verified TLS by default (`DATABASE_SSL_MODE=verify-full`). `require` is rejected in production, and `disable` is rejected for non-loopback hosts. If the provider uses a private CA, set `DATABASE_SSL_CA_PATH` to a readable PEM file or `DATABASE_SSL_CA_PEM` to PEM text; both require `verify-full`. Without a CA, system CAs are used. When connecting through a TCP proxy whose hostname is not in the database certificate (for example a Railway public proxy), set `DATABASE_SSL_SERVERNAME` to the hostname in the certificate; it requires `verify-full` and the CA must still validate the chain.
 
 ## Environment variables
 
@@ -24,8 +24,9 @@ Set these in Vercel for each environment:
 | `OIDC_ISSUER` | Defaults to `https://accounts.google.com`. |
 | `DATABASE_SSL_MODE` | Optional. Defaults to `verify-full` in production. |
 | `DATABASE_SSL_CA_PATH`, `DATABASE_SSL_CA_PEM` | Optional CA for verified TLS. Set one, not both. |
+| `DATABASE_SSL_SERVERNAME` | Optional certificate hostname override for proxy connections. Requires `verify-full`. |
 | `DATABASE_MIGRATION_URL` | Optional migration-only URL for `npm run db:migrate`. Must target the same database name and schema as `DATABASE_URL`. |
-| `DATABASE_MIGRATION_SSL_CA_PATH`, `DATABASE_MIGRATION_SSL_CA_PEM` | Optional CA for the migration connection only. |
+| `DATABASE_MIGRATION_SSL_CA_PATH`, `DATABASE_MIGRATION_SSL_CA_PEM`, `DATABASE_MIGRATION_SSL_SERVERNAME` | Optional TLS settings for the migration connection only. |
 | `DATABASE_SCHEMA` | Optional schema name; defaults to `public`. Migrations and runtime must use the same schema. |
 | `SESSION_TTL_HOURS`, `MAX_BODY_BYTES`, `DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS` | Optional limits with defaults in `.env.example`. |
 | `RATE_LIMIT_AUTH_PER_MINUTE`, `RATE_LIMIT_MUTATIONS_PER_MINUTE` | Optional throttling limits. |
