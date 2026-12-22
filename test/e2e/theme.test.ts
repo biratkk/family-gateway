@@ -145,6 +145,15 @@ async function assertNoOverflow(page: Page, width: number, label: string): Promi
 }
 
 async function auditContrast(page: Page, label: string): Promise<void> {
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      try {
+        animation.finish();
+      } catch {
+        // Infinite animations cannot be finished.
+      }
+    }
+  });
   const report: ContrastReport = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 1;
