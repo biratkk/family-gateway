@@ -568,6 +568,10 @@ test('existing invitation links still join a family through the sign-in returnTo
   const inviteSection = ownerPage.locator('section[aria-labelledby="invite-title"]');
   await inviteSection.locator('#invite-email').fill('landing.invite.guest@example.test');
   await inviteSection.getByRole('button', { name: 'Create invitation' }).click();
+  await ownerPage.waitForFunction(() => {
+    const input = document.querySelector('#invite-link') as HTMLInputElement | null;
+    return Boolean(input?.value && input.value.includes('/invite/'));
+  });
   const inviteUrl = await inviteSection.locator('#invite-link').inputValue();
   assert.match(inviteUrl, /\/invite\/[A-Za-z0-9_-]+$/);
 
@@ -577,6 +581,7 @@ test('existing invitation links still join a family through the sign-in returnTo
   await guestPage.goto(inviteUrl);
   await guestPage.getByRole('heading', { name: 'Join Landing Invite Family' }).waitFor({ state: 'visible' });
   await guestPage.getByRole('link', { name: 'Sign in to accept' }).click();
+  await guestPage.waitForURL(/\/signin\?returnTo=/);
   const returnTo = new URL(guestPage.url()).searchParams.get('returnTo');
   assert.match(returnTo ?? '', /^\/invite\/[A-Za-z0-9_-]+$/);
   await devSignIn(guestPage, { email: 'landing.invite.guest@example.test', name: 'Invite Guest' }, returnTo ?? '');

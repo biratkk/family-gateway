@@ -71,7 +71,7 @@ async function assertGoogleButtonKeyboardFocus(page: Page, label: string): Promi
 }
 
 test('sign-in page uses the accessible official Google button with a local logo across themes and viewports', async () => {
-  const localLogo = readFileSync(resolve(import.meta.dirname, '../../client/public/brand/google/g-logo.png'));
+  const localLogo = readFileSync(resolve(import.meta.dirname, '../../public/brand/google/g-logo.png'));
   const expectedHash = createHash('sha256').update(localLogo).digest('hex');
   const assetResponse = await fetch(`${server.baseUrl}/brand/google/g-logo.png`);
   assert.equal(assetResponse.status, 200, 'the official Google logo is served locally');
