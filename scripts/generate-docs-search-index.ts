@@ -37,7 +37,7 @@ async function freePort(): Promise<number> {
 
 const port = await freePort();
 const existingBaseUrl = process.env.DOCS_INDEX_BASE_URL;
-const server = existingBaseUrl ? null : spawn(process.execPath, [resolve(ROOT, 'node_modules/next/dist/bin/next'), 'dev', '-H', '127.0.0.1', '-p', String(port)], {
+const server = existingBaseUrl ? null : spawn(process.execPath, [resolve(ROOT, 'node_modules/next/dist/bin/next'), 'start', '-H', '127.0.0.1', '-p', String(port)], {
   cwd: ROOT,
   stdio: 'ignore',
 });
