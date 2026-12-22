@@ -287,6 +287,16 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
 }
 
 export function SiteFooter() {
+  const location = useLocation();
+
+  function focusCurrentPage(path: string, event: React.MouseEvent<HTMLAnchorElement>): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (path !== location.pathname || location.search || location.hash) return;
+    event.preventDefault();
+    scrollToTop();
+    focusMainContent();
+  }
+
   return (
     <footer className="site-footer">
       <div className="container">
@@ -302,16 +312,16 @@ export function SiteFooter() {
             <p className="footer-col-title">Gateway</p>
             <ul className="footer-links">
               <li>
-                <Link to="/">Overview</Link>
+                <Link to="/" onClick={(event) => focusCurrentPage('/', event)}>Overview</Link>
               </li>
               <li>
-                <Link to="/docs">Docs</Link>
+                <Link to="/docs" onClick={(event) => focusCurrentPage('/docs', event)}>Docs</Link>
               </li>
               <li>
-                <Link to="/signin">Sign in</Link>
+                <Link to="/signin" onClick={(event) => focusCurrentPage('/signin', event)}>Sign in</Link>
               </li>
               <li>
-                <Link to="/app">Dashboard</Link>
+                <Link to="/app" onClick={(event) => focusCurrentPage('/app', event)}>Dashboard</Link>
               </li>
             </ul>
           </div>
@@ -411,7 +421,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="nav-sheet" id="app-menu">
             <nav className="container nav-sheet__inner" aria-label="Dashboard menu">
               {APP_LINKS.map((link) => (
-                <NavLink key={link.to} className="nav-link" to={link.to} end={link.end} onClick={() => closeMenu(false)}>
+                <NavLink
+                  key={link.to}
+                  className="nav-link"
+                  to={link.to}
+                  end={link.end}
+                  onClick={() => {
+                    closeMenu(false);
+                    focusMainContent();
+                  }}
+                >
                   {link.label}
                 </NavLink>
               ))}

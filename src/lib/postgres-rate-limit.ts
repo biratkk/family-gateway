@@ -12,15 +12,15 @@ export class PostgresRateLimiter {
   }
 
   async consume(key: string, limit: number, windowMs: number, amount = 1): Promise<RateLimitResult> {
+    const startedAt = this.clock.now().getTime();
+    await this.db.run(
+      `DELETE FROM rate_limit_windows WHERE key IN (
+        SELECT key FROM rate_limit_windows WHERE expires_at <= ? ORDER BY expires_at
+        LIMIT 32 FOR UPDATE SKIP LOCKED
+      )`,
+      [startedAt],
+    );
     return this.db.transaction(async (tx) => {
-      const startedAt = this.clock.now().getTime();
-      await tx.run(
-        `DELETE FROM rate_limit_windows WHERE key IN (
-          SELECT key FROM rate_limit_windows WHERE expires_at <= ? ORDER BY expires_at
-          LIMIT 32 FOR UPDATE SKIP LOCKED
-        )`,
-        [startedAt],
-      );
       await tx.run(
         'INSERT INTO rate_limit_windows (key, expires_at) VALUES (?, ?) ON CONFLICT (key) DO NOTHING',
         [key, startedAt + windowMs],

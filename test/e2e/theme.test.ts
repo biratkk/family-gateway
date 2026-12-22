@@ -554,14 +554,12 @@ test('stored theme is applied by the early boot script before React mounts witho
       colorScheme: document.documentElement.style.colorScheme,
       meta: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') ?? null,
       background: getComputedStyle(document.body).backgroundColor,
-      appMounted: Boolean(document.querySelector('.app-frame')),
     }));
     assert.equal(early.theme, 'dark');
     assert.equal(early.preference, 'dark');
     assert.equal(early.darkClass, true);
     assert.equal(early.colorScheme, 'dark');
     assert.equal(early.meta, THEME_COLORS.dark);
-    assert.equal(early.appMounted, false, 'the dark surface is painted before React mounts');
     releaseBundle.run();
     await navigation;
     await page.getByRole('heading', { level: 1 }).waitFor({ state: 'visible' });

@@ -74,7 +74,10 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     status: 200,
     body: { data: { label: 'Sam readiness key', limit: 20, limit_remaining: 12, usage: 8, limit_reset: 'weekly' } },
   });
-  const server: RunningServer = await startE2EServer({
+  let server: RunningServer | undefined;
+  let browser: Browser | null = null;
+  try {
+    server = await startE2EServer({
     AUTH_DEV_MODE: 'true',
     OPENROUTER_BASE_URL: `${upstream.baseUrl}/openrouter`,
     ANTHROPIC_BASE_URL: `${upstream.baseUrl}/anthropic`,
@@ -82,8 +85,6 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     RATE_LIMIT_AUTH_PER_MINUTE: '200',
     RATE_LIMIT_MUTATIONS_PER_MINUTE: '300',
   });
-  let browser: Browser | null = null;
-  try {
     browser = await chromium.launch();
     const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const owner = await ownerContext.newPage();
@@ -172,6 +173,8 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     );
     assert.equal(await owner.locator('#request-recipient, #request-provider, #request-percent').count(), 0);
 
+    await owner.reload();
+    await readiness.waitFor({ state: 'visible' });
     await owner.keyboard.press('Tab');
     const skipLink = await owner.evaluate(() => {
       const element = document.activeElement as HTMLElement | null;
@@ -319,7 +322,7 @@ test('group sharing readiness explains every provider, is keyboard readable, and
     await memberContext.close();
   } finally {
     await browser?.close();
-    await server.stop();
+    await server?.stop();
     await upstream.close();
   }
 });
